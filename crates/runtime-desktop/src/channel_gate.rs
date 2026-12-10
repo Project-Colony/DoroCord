@@ -696,7 +696,7 @@ fn switch_from_banner(channel: Channel) {
       accent: None,
       ..sticky(
          &format!("DoroCord switches to {} when Discord restarts", channel.label()),
-         &format!("The launcher brings the {} loader.", channel.label()),
+         &format!("Press Apply Updates for {} first; the launcher does not download it.", channel.label()),
          vec![NoticeAction::new("Restart", true, crate::restart_after_update)],
       )
    });

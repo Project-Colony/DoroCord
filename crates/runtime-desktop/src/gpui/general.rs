@@ -287,7 +287,7 @@ fn channel_row(b: &Builder) -> RawDiv {
          "sunbird-channel-restart",
          "Restart Needed",
          &format!(
-            "The launcher fetches DoroCord from {} when it starts Discord again.",
+            "Press Apply Updates for {} before restarting, or Discord starts with the loader it has.",
             chosen.label()
          ),
          "Restart Discord",

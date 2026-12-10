@@ -9,8 +9,8 @@
 #   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- --uninstall
 #   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- --channel prerelease
 #
-# The launcher runs a newer copy of this with --launcher-only, which rewrites
-# the launcher and the desktop entries and keeps the loader it has.
+# --launcher-only rewrites the launcher and the desktop entries and keeps the
+# loader it has. Nothing runs it automatically: rerun the installer to update.
 #
 # --channel stable|prerelease (or SUNBIRD_CHANNEL) picks where DoroCord updates
 # from and saves it in launcher.conf, where DoroCord's settings switch it too.
@@ -380,9 +380,8 @@ else
 fi
 chmod +x "$home/dorocord.new"
 mv -f "$home/dorocord.new" "$home/dorocord"
-# The launcher compares this with the site's installer to know when to
-# replace itself. A piped install has no file to hash, so its first start
-# fetches the installer once.
+# Left from upstream, where the launcher used it to replace itself. Nothing
+# reads it now: the launcher never fetches or replaces itself.
 if [ "${0#*/}" != "$0" ] && [ -f "$0" ]; then
    gzip -c <"$0" | tail -c8 | od -An -N4 -tu4 | tr -d ' \n' >"$home/installer.crc"
 else
