@@ -6,6 +6,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+colony       = { path = "../colony" }
 crc32fast    = { workspace = true }
 flub         = { workspace = true }
 futures      = { workspace = true }

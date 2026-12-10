@@ -3,11 +3,11 @@
 # loader into Discord, and a desktop entry for it. Discord's own files stay
 # untouched apart from its desktop entry, so its updates never undo Sunbird.
 #
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- /path/to/Discord.AppImage
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- --no-runtime
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- --uninstall
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh -s -- --channel prerelease
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh -s -- /path/to/Discord.AppImage
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh -s -- --no-runtime
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh -s -- --uninstall
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh -s -- --channel prerelease
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # the launcher and the desktop entries and keeps the loader it has.
@@ -20,7 +20,7 @@
 # SUNBIRD_SITE points it at a local server for testing.
 set -eu
 
-site=${SUNBIRD_SITE:-https://assets.sunbird.tools}
+site=${SUNBIRD_SITE:-https://github.com/Project-Colony/DoroCord/releases/latest/download}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 home=$data/sunbird
 # Discord rewrites this entry on every start while it has X-Discord-AppImage.
@@ -83,7 +83,7 @@ case $home in
       ;;
 esac
 
-script="curl -fsSL $site/plugins/sunbird-linux.sh | sh -s --"
+script="curl -fsSL $site/sunbird-linux.sh | sh -s --"
 discord=${1:-}
 if [ -n "$discord" ] && [ ! -f "$discord" ]; then
    echo "No file at $discord. Pass the path of Discord Phoenix's AppImage:" >&2
@@ -304,7 +304,7 @@ fi
 case \$build in *[!0-9.]* | .* | *.) build= ;; esac
 # A build the newest loader no longer runs on gets the last one that did,
 # which the site keeps at its root for every channel.
-from=\$base/plugins/\$loader
+from=\$base/\$loader
 want=\$(printf '%s\\n' "\$manifest" | sed -n "s/.*\"\$loader\": *\([0-9]*\).*/\1/p")
 old=
 [ -n "\$build" ] && [ -n "\$version" ] && old=\$(mapped "\$build" "\$platform")

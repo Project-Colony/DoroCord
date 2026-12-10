@@ -91,10 +91,10 @@ mod windows {
    } else {
       "sunbird-windows-x86_64.exe"
    };
-   const SITE: &str = "https://assets.sunbird.tools";
+   const SITE: &str = concat!(colony::repo!(), "releases/latest/download");
    /// The released launchers. Google Safe Browsing flagged the whole site for
    /// serving them unsigned, so GitHub serves them until they are signed.
-   const RELEASES: &str = "https://github.com/sunbird-tools/sunbird/releases/latest/download";
+   const RELEASES: &str = SITE;
    const LOADER_ASSET: &str = if cfg!(target_arch = "aarch64") {
       "phoenix-windows-aarch64.dll"
    } else {
@@ -1092,7 +1092,7 @@ mod windows {
             },
             None => {
                Source {
-                  url:     format!("{site}/plugins/{LOADER_ASSET}"),
+                  url:     format!("{site}/{LOADER_ASSET}"),
                   version: loader_version(&manifest).context("version.json has no loader")?,
                   crc:     listed_crc(&manifest, LOADER_ASSET)
                      .context("version.json lists no CRC-32 for the loader")?,
@@ -1125,7 +1125,7 @@ mod windows {
       let url = if site == SITE {
          format!("{RELEASES}/{LAUNCHER_ASSET}")
       } else {
-         format!("{site}/plugins/{LAUNCHER_ASSET}")
+         format!("{site}/{LAUNCHER_ASSET}")
       };
       let installed = crate::http::download(&url, &fresh, Duration::from_secs(60)).and_then(|()| {
          if !is_launcher(&fs::read(&fresh)?, expected) {

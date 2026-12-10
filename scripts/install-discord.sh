@@ -4,10 +4,10 @@
 # recommends (web/discord.json's `distros`) first, then the latest build on
 # each of Discord's channels. Running it again replaces the build it installed.
 #
-#   curl -fsSL https://assets.sunbird.tools/plugins/install-discord.sh | sh
-#   curl -fsSL https://assets.sunbird.tools/plugins/install-discord.sh | sh -s -- [--no-sunbird] [dir]
-#   curl -fsSL https://assets.sunbird.tools/plugins/install-discord.sh | sh -s -- --uninstall [dir]
-#   curl -fsSL https://assets.sunbird.tools/plugins/install-discord.sh | sh -s -- --channel prerelease
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh -s -- [--no-sunbird] [dir]
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh -s -- --uninstall [dir]
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh -s -- --channel prerelease
 #
 # --uninstall removes the folder and Sunbird, and keeps Discord's data and
 # login.
@@ -21,7 +21,7 @@
 set -eu
 
 main() {
-   site=${SUNBIRD_SITE:-https://assets.sunbird.tools}
+   site=${SUNBIRD_SITE:-https://github.com/Project-Colony/DoroCord/releases/latest/download}
    sunbird=1
    uninstall=
    channel=${SUNBIRD_CHANNEL:-}
@@ -100,7 +100,6 @@ main() {
    fi
    [ "$channel" = prerelease ] || channel=stable
    # Each channel's build publishes the pins its release is tested with.
-   # Stable's archives from before that have none, so stable then takes main's.
    builds=$site/discord.json
    [ "$channel" = stable ] || builds=$site/$channel/discord.json
    # Marks what this script installed, the only thing it replaces or removes,
@@ -151,7 +150,7 @@ main() {
             exit 1
             ;;
       esac
-      script=$(curl -fsSL "$site/plugins/sunbird-$os.sh") ||
+      script=$(curl -fsSL "$site/sunbird-$os.sh") ||
          { echo "Couldn't download Sunbird's installer from $site" >&2; exit 1; }
       printf '%s\n' "$script" | SUNBIRD_CHANNEL=$channel sh -s -- "$@"
    }
@@ -177,7 +176,7 @@ main() {
          sunbird_sh --uninstall
       elif [ "$os" != windows ]; then
          echo "Sunbird was left as it is. To remove it too, run:"
-         echo "  curl -fsSL $site/plugins/sunbird-$os.sh | sh -s -- --uninstall"
+         echo "  curl -fsSL $site/sunbird-$os.sh | sh -s -- --uninstall"
       fi
       exit 0
    fi
@@ -204,10 +203,7 @@ main() {
       fi
    }
    trap cleanup EXIT
-   pins=$(curl -fsSL "$builds" 2>/dev/null) || {
-      [ "$channel" = stable ] && builds=https://update.sunbird.tools/discord.json &&
-         pins=$(curl -fsSL "$builds")
-   } || pins=
+   pins=$(curl -fsSL "$builds" 2>/dev/null) || pins=
    pin=$(printf '%s' "$pins" | tr -d '\n' | sed -n "s/.*\"$os-$arch\": *{\([^}]*\)}.*/\1/p")
    pinned=
    if [ -n "$pin" ]; then

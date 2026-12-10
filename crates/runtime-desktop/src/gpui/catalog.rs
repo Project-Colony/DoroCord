@@ -133,10 +133,7 @@ fn official_items(b: &Builder, root: RawDiv) -> (RawDiv, Vec<Listed>) {
          let mut message = b.card(8.0, 14.0, 8.0, 0.18);
          message = b.push_div(
             message,
-            b.text_block(
-               "Fetching catalog...",
-               "Loading official plugins from assets.sunbird.tools.",
-            ),
+            b.text_block("Fetching catalog...", "Loading official plugins."),
          );
          (b.push_div(root, message), Vec::new())
       },

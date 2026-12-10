@@ -239,6 +239,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "colony"
+version = "0.8.1"
+
+[[package]]
 name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1170,6 +1174,7 @@ dependencies = [
 name = "phoenix-inject"
 version = "0.8.1"
 dependencies = [
+ "colony",
  "crc32fast",
  "misstep",
 ]
@@ -1195,6 +1200,7 @@ dependencies = [
 name = "phoenix-runtime"
 version = "0.8.1"
 dependencies = [
+ "colony",
  "crc32fast",
  "flub",
  "futures",
@@ -1217,6 +1223,7 @@ name = "phoenix-runtime-desktop"
 version = "0.8.1"
 dependencies = [
  "brotli-decompressor",
+ "colony",
  "crc32fast",
  "libc",
  "log",

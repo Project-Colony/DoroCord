@@ -1,0 +1,9 @@
+[package]
+name              = "colony"
+description       = "Where Project Colony's releases live"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
