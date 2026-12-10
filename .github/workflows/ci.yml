@@ -30,9 +30,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo "+$RUST" test --locked -p colony -p phoenix-runtime -p phoenix-runtime-desktop
-      - run: cargo "+$RUST" build --locked --profile dev-fast -p phoenix-loader
-      - run: sh colony/guard.sh target/dev-fast/libphoenix.so
+      - run: cargo "+$RUST" test --locked -p colony -p phoenix-runtime -p phoenix-runtime-desktop -p shader-background -p phoenix-themes
+      - run: cargo "+$RUST" build --locked --profile dev-fast -p phoenix-loader -p shader-background
+      - run: sh colony/guard.sh target/dev-fast/libphoenix.so target/dev-fast/libshader_background.so
   windows:
     runs-on: windows-latest
     env:

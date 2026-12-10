@@ -13,12 +13,12 @@ CI (`.github/workflows/ci.yml`) runs these. Run them before opening a pull reque
 ```sh
 sh colony/guard.sh --tree
 sh colony/launcher-test.sh
-cargo test --locked -p colony -p phoenix-runtime -p phoenix-runtime-desktop
-cargo build --locked --profile dev-fast -p phoenix-loader
-sh colony/guard.sh target/dev-fast/libphoenix.so
+cargo test --locked -p colony -p phoenix-runtime -p phoenix-runtime-desktop -p shader-background -p phoenix-themes
+cargo build --locked --profile dev-fast -p phoenix-loader -p shader-background
+sh colony/guard.sh target/dev-fast/libphoenix.so target/dev-fast/libshader_background.so
 ```
 
-`colony/guard.sh --tree` fails when `Cargo.toml`, `Cargo.lock` or a workflow names a Sunbird host, when the `site=` default of either install script no longer matches the repository in `crates/colony/src/lib.rs`, or when a change undoes one of the fork's network rules, such as the launcher's fetch gate, `verified()` in `crates/runtime/src/update.rs` or the deletion of upstream's `check.yml`, `discord.yml` and `deploy-site.yml` workflows. Its message names the rule that failed. `colony/launcher-test.sh` installs the launcher into a temporary home with `curl` replaced by a logger, and fails if starting the launcher makes a request.
+`colony/guard.sh --tree` fails when `Cargo.toml`, `Cargo.lock`, a crate's `Cargo.toml` or a workflow names a Sunbird host, when the `site=` default of either install script no longer matches the repository in `crates/colony/src/lib.rs`, or when a change undoes one of the fork's network rules, such as the launcher's fetch gate, `verified()` in `crates/runtime/src/update.rs` or the deletion of upstream's `check.yml`, `discord.yml` and `deploy-site.yml` workflows. Its message names the rule that failed. `colony/launcher-test.sh` installs the launcher into a temporary home with `curl` replaced by a logger, and fails if starting the launcher makes a request.
 
 ## Trying shader-background before a release
 
