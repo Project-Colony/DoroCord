@@ -1,0 +1,58 @@
+# DoroCord
+
+DoroCord is a fork of [Sunbird](https://github.com/sunbird-tools/sunbird), a client mod for Discord Phoenix, Discord's native Rust client. This repository builds and publishes its own releases, for Linux on x86-64 and arm64.
+
+The mod itself is Sunbird's. The fork changes where it downloads from and what it checks:
+
+- Release files come from this repository's GitHub releases. Shipped code names no Sunbird server, and CI fails when a built release file, or a source file that releases depend on, names one (`colony/guard.sh`).
+- Each release has a `SHA256SUMS` file signed with Ed25519. The client checks every file it takes from a release (`version.json`, `discord.json`, the plugin index, loaders and plugins). It refuses a file that is missing from the list or does not match it, and a list that no key in `crates/colony/src/lib.rs` signed.
+- The Linux launcher makes no network request when it starts Discord. The "Check for updates on launch" setting is off by default, and a new loader installs only when you click Apply Updates in Sunbird's settings.
+- The plugin catalog leaves out `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for mobile only.
+- Releases hold no macOS, Android or iOS builds, and `install-discord.sh` runs on Linux only.
+
+## Install
+
+```sh
+curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh
+```
+
+The script lists Discord Phoenix builds, with the build the release pins first, and checks the SHA-256 of the one you pick. It installs Discord into `~/.local/opt/discord-phoenix` and the launcher into `~/.local/share/sunbird`, then adds Sunbird and Sunbird (access gate only) to the app menu. Unpacking Discord's package needs `brotli` or `node`. Run the command again to switch builds.
+
+To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. It removes the Discord folder, removes the launcher if it starts that Discord, and keeps your Discord login.
+
+The client, its menus and its install paths still use the Sunbird name. An upstream Sunbird install uses the same paths, so keep only one of the two on a machine.
+
+The install scripts check no signature. They come from GitHub over the same TLS connection as anything they could check, so as with any `curl | sh`, their trust rests on GitHub's HTTPS. The client checks signatures on everything it downloads after the install.
+
+Report problems in this repository's [issues](https://github.com/Project-Colony/DoroCord/issues).
+
+## Release key
+
+The active release key's fingerprint, the SHA-256 of its public key in DER form, is not published yet. The two keys in `crates/colony/src/lib.rs` are all-zero placeholders, and a client built with them rejects every release download.
+
+## Check a release
+
+Take the key from the source at the release's tag, not from the release, so a modified release cannot bring its own key. In bash, with OpenSSL 3.0 or newer, GNU coreutils and the GitHub CLI:
+
+```sh
+tag=colony-v0.1.0
+git clone --depth 1 --branch "$tag" https://github.com/Project-Colony/DoroCord
+gh release download "$tag" -R Project-Colony/DoroCord -D rel
+cd rel
+hex=$(sed -n 's/^ *"\([0-9a-f]\{64\}\)",$/\1/p' ../DoroCord/crates/colony/src/lib.rs | head -n1)
+printf 302a300506032b6570032100%s "$hex" | tr a-f A-F | basenc --base16 -d >../key.der
+sha256sum ../key.der
+openssl pkey -pubin -inform DER -in ../key.der -out ../key.pem
+openssl pkeyutl -verify -pubin -inkey ../key.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum -c --strict --quiet SHA256SUMS
+{ awk '{print $2}' SHA256SUMS; printf 'SHA256SUMS\nSHA256SUMS.sig\n'; } | sort | diff - <(ls | sort)
+sh ../DoroCord/colony/guard.sh *
+```
+
+`sha256sum ../key.der` prints the fingerprint to compare with the one above, and `openssl pkeyutl` prints `Signature Verified Successfully`. The last three commands print nothing when the release passes: every file matches `SHA256SUMS`, the release holds no file the list leaves out, and no file, binaries included, contains a Sunbird host name.
+
+## License and credit
+
+DoroCord is based on Sunbird v0.8.1, and later upstream tags are merged as [CONTRIBUTING.md](CONTRIBUTING.md) describes. The client, its runtime and its plugins are the work of Sunbird's contributors. Both projects are under the European Union Public Licence 1.2, in [LICENSE](../LICENSE).
+
+The `README.md`, `CONTRIBUTING.md` and `AGENTS.md` at the repository root are Sunbird's, kept unchanged so upstream merges stay small. What they say about plugins, settings and the code applies to DoroCord. Their install, update, review and support instructions do not. `nix/` and `flake.nix` are Sunbird's build tooling as well: DoroCord's releases are built by `.github/workflows/release.yml` without Nix.

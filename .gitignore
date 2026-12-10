@@ -22,6 +22,8 @@
 !.github/ISSUE_TEMPLATE/
 !.github/ISSUE_TEMPLATE/*.md
 !.github/pull_request_template.md
+!.github/README.md
+!.github/CONTRIBUTING.md
 !.github/workflows/
 !.github/workflows/*.yml
 !.github/dependabot.yml
