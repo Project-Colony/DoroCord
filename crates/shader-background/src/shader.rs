@@ -1884,4 +1884,23 @@ fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       assert_eq!(buffer_size(25, (3, 1)), (1, 1));
       assert_eq!(buffer_size(100, (1920, 1080)), (1920, 1080));
    }
+
+   /// The bundled theme: a static shader over the stickers picture, and
+   /// its paper colour as the clear while that compiles.
+   #[test]
+   fn the_wallpaper_theme_compiles() {
+      let theme = crate::css::parse_css(include_str!(
+         "../../../colony/themes/doro-wallpaper.theme.css"
+      ));
+      let shader = theme.shader.as_ref().expect("a background shader");
+      assert_eq!(theme.picture().as_deref(), Some("background.webp"));
+      assert_eq!(
+         theme.fallback(),
+         [1.0, 246.0 / 255.0, 239.0 / 255.0, 1.0],
+         "#fff6ef"
+      );
+      spirv(shader, 100).expect("writes SPIR-V");
+      assert!(reads_image(shader));
+      assert!(!animated(shader));
+   }
 }

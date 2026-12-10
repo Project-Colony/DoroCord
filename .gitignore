@@ -104,6 +104,7 @@
 
 !colony/
 !colony/*
+!colony/themes/*.theme.css
 
 # Personal pictures for local builds and tests; never published
 assets/local/

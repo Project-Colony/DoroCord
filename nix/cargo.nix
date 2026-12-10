@@ -16,6 +16,7 @@ let
       ../.cargo
       ../Cargo.toml
       ../Cargo.lock
+      ../colony/themes
       ../crates
       ../wit
     ];

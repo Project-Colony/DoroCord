@@ -1,0 +1,187 @@
+/**
+ * @name Doro · Wallpaper
+ * @description Doro · Sticker book colours with see-through cards over background.webp from your stickers folder, or cream paper with pink dots when that picture is missing. Drawn by the shader-background plugin; without it the app is plain cream. Fan-made, unofficial.
+ * @author DoroCord
+ * @mode light
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    /* Paper left clear for the background, cards at 85% white, popups and inputs opaque */
+    --background-base-lowest: #fff6ef00 !important;
+    --background-base-lower: #ffffffd9 !important;
+    --background-base-low: #ffffffd9 !important;
+    --background-tertiary: #fff6ef00 !important;
+    --background-secondary: #ffffffd9 !important;
+    --background-secondary-alt: #fff0f6 !important;
+    --background-primary: #ffffffd9 !important;
+    --app-frame-background: #fff6ef00 !important;
+    --chat-background: #ffffffd9 !important;
+    --chat-background-default: #ffffffd9 !important;
+    --home-background: #ffffffd9 !important;
+    --background-surface-high: #ffffffd9 !important;
+    --background-surface-higher: #fff7fb !important;
+    --background-surface-highest: #fff0f6 !important;
+    --bg-surface-raised: #ffffff !important;
+    --card-background-default: #fff7fb !important;
+    --deprecated-card-bg: #fff7fb !important;
+    --background-floating: #ffffff !important;
+    --background-nested-floating: #fff7fb !important;
+    --modal-background: #ffffff !important;
+    --modal-footer-background: #fff0f6 !important;
+    --channeltextarea-background: #fff0f6 !important;
+    --input-background: #fff0f6 !important;
+    --input-background-default: #fff0f6 !important;
+    --background-code: #fff0f6 !important;
+    --channel-background-default: #ffffffd9 !important;
+    --background-modifier-hover: #fff0f6 !important;
+    --background-modifier-active: #ffe3f0 !important;
+    --background-modifier-selected: #ffe3f0 !important;
+    --background-modifier-accent: #f7d3e5 !important;
+    --background-mod-subtle: #fff0f6 !important;
+    --background-mod-normal: #ffe3f0 !important;
+    --background-mod-strong: #ffd3e7 !important;
+    --background-mod-muted: #fff7fb !important;
+    --interactive-background-default: #fff7fb !important;
+    --interactive-background-hover: #fff0f6 !important;
+    --interactive-background-active: #ffe3f0 !important;
+    --interactive-background-selected: #ffe3f0 !important;
+
+    /* Ink in deep rose */
+    --text-default: #82406b !important;
+    --text-normal: #82406b !important;
+    --text-primary: #82406b !important;
+    --text-strong: #6e2f57 !important;
+    --header-primary: #6e2f57 !important;
+    --text-secondary: #a5608c !important;
+    --text-subtle: #a5608c !important;
+    --header-secondary: #a5608c !important;
+    --text-muted: #b88aa6 !important;
+    --channels-default: #a5608c !important;
+    --channel-icon: #c79ab6 !important;
+    --channel-text-area-placeholder: #b88aa6 !important;
+    --interactive-normal: #a5608c !important;
+    --interactive-hover: #82406b !important;
+    --interactive-active: #6e2f57 !important;
+    --interactive-muted: #d3afc4 !important;
+    --interactive-text-default: #a5608c !important;
+    --interactive-text-hover: #82406b !important;
+    --interactive-text-active: #6e2f57 !important;
+    --interactive-icon-default: #a5608c !important;
+    --interactive-icon-hover: #82406b !important;
+    --interactive-icon-active: #6e2f57 !important;
+    --icon-default: #a5608c !important;
+    --icon-strong: #6e2f57 !important;
+    --icon-subtle: #b88aa6 !important;
+    --icon-muted: #d3afc4 !important;
+    --input-text-default: #82406b !important;
+    --input-placeholder-text-default: #b88aa6 !important;
+    --input-icon-default: #a5608c !important;
+    --input-border-default: #f7d3e5 !important;
+    --input-border-hover: #f0a8d0 !important;
+    --input-border-active: #7058a8 !important;
+    --text-code: #6e2f57 !important;
+    --text-code-keyword: #b0306a !important;
+    --text-code-string: #3f8a62 !important;
+    --text-code-number: #c86a1a !important;
+    --text-code-comment: #b39aa9 !important;
+    --text-code-title: #5f4a92 !important;
+    --text-code-attribute: #7058a8 !important;
+    --text-code-property: #7058a8 !important;
+    --text-code-variable: #6e2f57 !important;
+    --border-subtle: #f7d3e5 !important;
+    --border-normal: #f0c2da !important;
+    --border-strong: #f0a8d0 !important;
+    --border-muted: #fbe6f0 !important;
+    --border-focus: #7058a8 !important;
+
+    /* Violet accent, orange for warnings and mentions */
+    --brand-360: #8a72c2 !important;
+    --brand-500: #7058a8 !important;
+    --brand-560: #5f4a92 !important;
+    --brand-experiment: #7058a8 !important;
+    --text-brand: #7058a8 !important;
+    --text-link: #7058a8 !important;
+    --icon-brand: #7058a8 !important;
+    --icon-link: #7058a8 !important;
+    --control-brand-foreground: #7058a8 !important;
+    --control-primary-background-default: #7058a8 !important;
+    --control-primary-background-hover: #5f4a92 !important;
+    --control-primary-background-active: #4f3d7c !important;
+    --control-secondary-background-default: #ffe3f0 !important;
+    --control-secondary-background-hover: #ffd3e7 !important;
+    --control-secondary-background-active: #ffc3de !important;
+    --control-secondary-text-default: #82406b !important;
+    --control-secondary-text-hover: #6e2f57 !important;
+    --control-secondary-text-active: #6e2f57 !important;
+    --control-secondary-icon-default: #82406b !important;
+    --control-secondary-icon-hover: #6e2f57 !important;
+    --control-secondary-icon-active: #6e2f57 !important;
+    --control-icon-only-icon-default: #a5608c !important;
+    --control-icon-only-icon-hover: #6e2f57 !important;
+    --control-icon-only-icon-active: #6e2f57 !important;
+    --control-icon-only-background-hover: #fff0f6 !important;
+    --control-icon-only-background-active: #ffe3f0 !important;
+    --interactive-accent-background-default: #efe8fb !important;
+    --interactive-accent-background-hover: #7058a8 !important;
+    --interactive-accent-background-selected: #7058a8 !important;
+    --interactive-accent-background-active: #5f4a92 !important;
+    --status-positive: #4f9d74 !important;
+    --text-positive: #3f8a62 !important;
+    --text-feedback-positive: #3f8a62 !important;
+    --status-warning: #e07a22 !important;
+    --text-warning: #c86a1a !important;
+    --text-feedback-warning: #c86a1a !important;
+    --status-danger: #d24b5a !important;
+    --text-danger: #c23f4e !important;
+    --text-feedback-critical: #c23f4e !important;
+    --info-danger-foreground: #c23f4e !important;
+    --text-feedback-info: #5f4a92 !important;
+}
+
+/* DoroCord: pink frames and rounder corners. shader-background reads the
+   rule above as dark mode only, so the paper colour and the picture name
+   it needs in light mode sit here too. */
+:root {
+    --ui-border-color: #f0a8d0;
+    --radius-scale: 1.6;
+    --background-base-lowest: #fff6ef00;
+    --backdrop-image: "background.webp";
+}
+
+@shader background {
+    // Cream paper with small pink polka dots, under the picture in the stickers folder.
+    const PAPER = vec3f(1.0, 0.965, 0.937);
+    const DOT = vec4f(0.941, 0.659, 0.816, 0.28);
+    // Laid over the picture. Alpha 0 leaves the picture as it is.
+    const VEIL = vec4f(1.0, 0.965, 0.937, 0.0);
+    // Dot spacing in logical pixels.
+    const CELL = 18.0;
+
+    fn paper(p: vec2f) -> vec3f {
+        let row = floor(p.y / CELL);
+        let q = vec2f(p.x + 0.5 * CELL * (row % 2.0), p.y);
+        let d = length(q - CELL * floor(q / CELL) - 0.5 * CELL);
+        return mix(PAPER, DOT.rgb, DOT.a * (1.0 - smoothstep(2.4, 3.2, d)));
+    }
+
+    @fragment
+    fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+        var color = paper(pos.xy / sunbird.scale);
+        // A picture that is missing or failed to load reads as one pixel.
+        if any(sunbird_image_size() > vec2f(1.0)) {
+            let picture = sunbird_image(sunbird_cover(pos.xy));
+            color = mix(color, picture.rgb, picture.a);
+            color = mix(color, VEIL.rgb, VEIL.a);
+        }
+        return vec4f(color, 1.0);
+    }
+}

@@ -241,4 +241,28 @@ mod tests {
          "{high:?}"
       );
    }
+
+   /// Without shader-background the bundled wallpaper theme is plain cream
+   /// paper, and its frame and corner settings survive the `@shader` block.
+   #[test]
+   fn the_wallpaper_theme_falls_back_to_cream() {
+      let spec = ThemeSpec::parse_css(include_str!(
+         "../../../colony/themes/doro-wallpaper.theme.css"
+      ));
+      assert!(spec.has_shader);
+      assert_eq!(spec.meta.name, "Doro · Wallpaper");
+      assert_eq!(spec.meta.mode, Some(ThemeMode::Light));
+      assert_eq!(
+         spec.root.get("--ui-border-color").map(String::as_str),
+         Some("#f0a8d0")
+      );
+      assert_eq!(spec.radius_scale, Some(1.6));
+      let opaque = spec.resolve(ThemeMode::Dark).opaque(Color::rgb(0, 0, 0));
+      assert_eq!(opaque.mode, ThemeMode::Light);
+      assert_eq!(
+         opaque.tokens[LOWEST_BACKGROUND],
+         Color::rgb(0xFF, 0xF6, 0xEF)
+      );
+      assert!(opaque.tokens.values().all(|color| color.a == u8::MAX));
+   }
 }
