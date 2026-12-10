@@ -415,7 +415,7 @@ fn get(
 ) -> misstep::Result<()> {
    let deadline = Instant::now() + limit;
    let target = Target::parse(url)?;
-   let agent = wide("Sunbird");
+   let agent = wide("DoroCord");
    // SAFETY: `agent` is NUL-terminated.
    let session = Handle::new(
       unsafe {

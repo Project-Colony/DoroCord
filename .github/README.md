@@ -6,7 +6,7 @@ The mod itself is Sunbird's. The fork changes where it downloads from and what i
 
 - Release files come from this repository's GitHub releases. Shipped code names no Sunbird server, and CI fails when a built release file, or a source file that releases depend on, names one (`colony/guard.sh`).
 - Each release has a `SHA256SUMS` file signed with Ed25519. The client checks every file it takes from a release (`version.json`, `discord.json`, the plugin index, loaders and plugins). It refuses a file that is missing from the list or does not match it, and a list that no key in `crates/colony/src/lib.rs` signed.
-- The Linux launcher makes no network request when it starts Discord. The "Check for updates on launch" setting is off by default, and a new loader installs only when you click Apply Updates in Sunbird's settings. The Windows launcher downloads `phoenix.dll` only when it is missing or the update channel changed, and checks it against the signed `SHA256SUMS` before using it. It never replaces itself.
+- The Linux launcher makes no network request when it starts Discord. The "Check for updates on launch" setting is off by default, and a new loader installs only when you click Apply Updates in DoroCord's settings. The Windows launcher downloads `phoenix.dll` only when it is missing or the update channel changed, and checks it against the signed `SHA256SUMS` before using it. It never replaces itself.
 - The plugin catalog leaves out `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for mobile only.
 - Releases hold no macOS, Android or iOS builds, and `install-discord.sh` runs on Linux only.
 
@@ -16,13 +16,13 @@ The mod itself is Sunbird's. The fork changes where it downloads from and what i
 curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh
 ```
 
-The script lists Discord Phoenix builds, with the build the release pins first, and checks the SHA-256 of the one you pick. It installs Discord into `~/.local/opt/discord-phoenix` and the launcher into `~/.local/share/sunbird`, then adds Sunbird and Sunbird (access gate only) to the app menu. Unpacking Discord's package needs `brotli` or `node`. Run the command again to switch builds.
+The script lists Discord Phoenix builds, with the build the release pins first, and checks the SHA-256 of the one you pick. It installs Discord into `~/.local/opt/discord-phoenix` and the launcher into `~/.local/share/dorocord`, then adds DoroCord and DoroCord (access gate only) to the app menu. Unpacking Discord's package needs `brotli` or `node`. Run the command again to switch builds.
 
 To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. It removes the Discord folder, removes the launcher if it starts that Discord, and keeps your Discord login.
 
-On Windows, run `sunbird-windows-x86_64.exe` or `sunbird-windows-aarch64.exe` from the [latest release](https://github.com/Project-Colony/DoroCord/releases/latest). It copies itself to `%LOCALAPPDATA%\Sunbird\sunbird.exe` with Start Menu and Desktop shortcuts. It then starts the Discord Phoenix install it finds under `%LOCALAPPDATA%`, and asks which one when it finds several. `sunbird.exe --uninstall` removes it.
+On Windows, run `dorocord-windows-x86_64.exe` or `dorocord-windows-aarch64.exe` from the [latest release](https://github.com/Project-Colony/DoroCord/releases/latest). It copies itself to `%LOCALAPPDATA%\DoroCord\dorocord.exe` with Start Menu and Desktop shortcuts. It then starts the Discord Phoenix install it finds under `%LOCALAPPDATA%`, and asks which one when it finds several. `dorocord.exe --uninstall` removes it.
 
-The client, its menus and its install paths still use the Sunbird name. An upstream Sunbird install uses the same paths, so keep only one of the two on a machine.
+Settings, plugins and themes still live in a `sunbird` folder inside Discord Phoenix's data directory, the same one an upstream Sunbird install uses. Both also rewrite Discord's own app menu entry on Linux, so keep only one of the two on a machine.
 
 Nothing checks a signature on the install scripts or on the Windows launcher you download. They come from GitHub over the same TLS connection as anything they could check, so as with any `curl | sh`, their trust rests on GitHub's HTTPS. The client checks signatures on everything it downloads after the install.
 

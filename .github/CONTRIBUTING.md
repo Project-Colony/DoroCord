@@ -59,7 +59,7 @@ Resolve conflicts this way:
 - `Cargo.toml`: keep the Project-Colony sunhook URL and take upstream's `rev`.
 - `Cargo.lock`: `git checkout --theirs Cargo.lock && cargo metadata --format-version 1 >/dev/null && git add Cargo.lock`. `cargo metadata` adds the `colony` crate's dependencies back and points sunhook at the mirror.
 - A workflow that upstream changed and DoroCord deleted: `git rm .github/workflows/<file>`. Read any new upstream workflow as well. The guard only looks for Sunbird host names in it.
-- `crates/runtime/src/update.rs`, `scripts/sunbird-linux.sh`, `scripts/install-discord.sh` and `crates/inject/src/main.rs`: keep the fork's hunks (the release URL, `verified()`, the launcher's fetch gate, the removed self-update code) and take upstream's side everywhere else.
+- `crates/runtime/src/update.rs`, `scripts/dorocord-linux.sh` (upstream's `scripts/sunbird-linux.sh`), `scripts/install-discord.sh` and `crates/inject/src/main.rs`: keep the fork's hunks (the release URL, `verified()`, the launcher's fetch gate, the removed self-update code) and take upstream's side everywhere else.
 
 Upstream commit 08e9084 adds `State::Available(distro) if crate::config::load().auto_update =>` to `crates/runtime-desktop/src/discord_update.rs`. That arm downloads the Discord package, about 346 MB, at start without asking. Delete it in the merge that brings it in.
 

@@ -90,7 +90,7 @@ jobs:
       - run: cargo "+$RUST-$ARCH-pc-windows-msvc" build --locked --release -p phoenix-loader -p phoenix-inject
       - run: |
           cp target/release/phoenix.dll "phoenix-windows-$ARCH.dll"
-          cp target/release/phoenix-inject.exe "sunbird-windows-$ARCH.exe"
+          cp target/release/phoenix-inject.exe "dorocord-windows-$ARCH.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-windows-${{ matrix.arch }}
@@ -99,7 +99,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: launcher-windows-${{ matrix.arch }}
-          path: sunbird-windows-${{ matrix.arch }}.exe
+          path: dorocord-windows-${{ matrix.arch }}.exe
           if-no-files-found: error
   # Plugins, manifests and the release's file list. No secrets here.
   assemble:

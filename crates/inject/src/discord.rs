@@ -1,5 +1,5 @@
 //! Installs the Discord build that Sunbird's Updater tab downloaded and
-//! unpacked into `%LOCALAPPDATA%\Sunbird\discord\<version>` (or `manual` for
+//! unpacked into `%LOCALAPPDATA%\DoroCord\discord\<version>` (or `manual` for
 //! an explicit developer manifest install)
 //! (`crates/runtime-desktop/src/discord_update.rs`), while Discord is closed.
 //! Normal pinned updates never downgrade a newer Discord; an explicit `manual`
@@ -226,12 +226,12 @@ fn swap(staged: &Path, app: &Path) -> misstep::Result<()> {
       }
       if !stuck.is_empty() {
          misstep::bail!(
-            "Sunbird couldn't install the Discord update ({err}) or put these files back, so \
+            "DoroCord couldn't install the Discord update ({err}) or put these files back, so \
              reinstall Discord: {}",
             stuck.join(", ")
          );
       }
-      misstep::bail!("Sunbird couldn't install the Discord update: {err}");
+      misstep::bail!("DoroCord couldn't install the Discord update: {err}");
    }
    // A helper Discord left running keeps its old copy until it exits.
    for old in moved.into_iter().filter_map(|(_, _, old)| old) {

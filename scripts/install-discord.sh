@@ -1,23 +1,23 @@
 #!/bin/sh
 # Installs or updates Discord Phoenix in a per-user folder (on macOS, its app
-# in ~/Applications) and installs Sunbird for it. Lists the build Sunbird
+# in ~/Applications) and installs DoroCord for it. Lists the build DoroCord
 # recommends (web/discord.json's `distros`) first, then the latest build on
 # each of Discord's channels. Running it again replaces the build it installed.
 #
 #   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh
-#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh -s -- [--no-sunbird] [dir]
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh -s -- [--no-dorocord] [dir]
 #   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh -s -- --uninstall [dir]
 #   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh -s -- --channel prerelease
 #
-# --uninstall removes the folder and Sunbird, and keeps Discord's data and
+# --uninstall removes the folder and DoroCord, and keeps Discord's data and
 # login.
 #
 # --channel stable|prerelease (or SUNBIRD_CHANNEL) recommends the build that
-# Sunbird channel is tested with and installs Sunbird on it. Without one, an
+# DoroCord channel is tested with and installs DoroCord on it. Without one, an
 # install keeps the channel its launcher.conf names.
 #
 # Needs curl, tar, and `brotli` or node to unpack Discord's package. SUNBIRD_SITE
-# points the pins and the Sunbird install at a local server for testing.
+# points the pins and the DoroCord install at a local server for testing.
 set -eu
 
 main() {
@@ -27,7 +27,7 @@ main() {
    channel=${SUNBIRD_CHANNEL:-}
    while :; do
       case ${1:-} in
-         --no-sunbird) sunbird= ;;
+         --no-dorocord) sunbird= ;;
          --uninstall) uninstall=1 ;;
          --channel=*) channel=${1#--channel=} ;;
          --channel)
@@ -41,7 +41,7 @@ main() {
    case $channel in
       '' | stable | prerelease) ;;
       *)
-         echo "There is no Sunbird channel named '$channel'. Use stable or prerelease." >&2
+         echo "There is no DoroCord channel named '$channel'. Use stable or prerelease." >&2
          exit 1
          ;;
    esac
@@ -49,7 +49,7 @@ main() {
    case $(uname -s) in
       Linux) os=linux platform=linux ;;
       Darwin | MINGW* | MSYS* | CYGWIN*)
-         echo "This installer supports Linux only. On Windows, download sunbird-windows-*.exe from ${site%/latest/download}." >&2
+         echo "This installer supports Linux only. On Windows, download dorocord-windows-*.exe from ${site%/latest/download}." >&2
          exit 1
          ;;
       *) echo "No Discord Phoenix build for $(uname -s)" >&2; exit 1 ;;
@@ -91,7 +91,7 @@ main() {
    dir=${1:-$dir}
 
    # The channel an existing Sunbird install updates from (`launcher.conf`, as
-   # sunbird-linux.sh and sunbird-macos.sh read it).
+   # dorocord-linux.sh and sunbird-macos.sh read it).
    if [ -z "$channel" ]; then
       case $os in
          linux) conf=${LIBDISCORD_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/discord-phoenix} ;;
@@ -131,7 +131,7 @@ main() {
       installed=$(cat "$dir/$stamp" 2>/dev/null || true)
    fi
 
-   # What Sunbird's Updater tab leaves beside the folder (scripts/sunbird-linux.sh),
+   # What Sunbird's Updater tab leaves beside the folder (scripts/dorocord-linux.sh),
    # removed only when it carries the marker: a staged build would otherwise
    # replace a fresh install on the next start.
    clear_staged() {
@@ -152,8 +152,8 @@ main() {
             exit 1
             ;;
       esac
-      script=$(curl -fsSL "$site/sunbird-$os.sh") ||
-         { echo "Couldn't download Sunbird's installer from $site" >&2; exit 1; }
+      script=$(curl -fsSL "$site/dorocord-$os.sh") ||
+         { echo "Couldn't download DoroCord's installer from $site" >&2; exit 1; }
       printf '%s\n' "$script" | SUNBIRD_CHANNEL=$channel sh -s -- "$@"
    }
 
@@ -173,12 +173,12 @@ main() {
       fi
       # Sunbird goes too only when its launcher starts this Discord: one set up for
       # another Discord (an AppImage, say) stays.
-      launcher=${XDG_DATA_HOME:-$HOME/.local/share}/sunbird/sunbird
+      launcher=${XDG_DATA_HOME:-$HOME/.local/share}/dorocord/dorocord
       if [ "$os" = linux ] && grep -qF "discord='$dir/" "$launcher" 2>/dev/null; then
          sunbird_sh --uninstall
       elif [ "$os" != windows ]; then
-         echo "Sunbird was left as it is. To remove it too, run:"
-         echo "  curl -fsSL $site/sunbird-$os.sh | sh -s -- --uninstall"
+         echo "DoroCord was left as it is. To remove it too, run:"
+         echo "  curl -fsSL $site/dorocord-$os.sh | sh -s -- --uninstall"
       fi
       exit 0
    fi
@@ -212,7 +212,7 @@ main() {
       url=$(echo "$pin" | field url)
       version=$(echo "$pin" | field version)
       allowed "$url" && pinned=1 &&
-         echo "$version (recommended, Sunbird supported)|$version|$url|$(echo "$pin" | field sha256)|$(echo "$pin" | field size)" >>"$list"
+         echo "$version (recommended, DoroCord supported)|$version|$url|$(echo "$pin" | field sha256)|$(echo "$pin" | field size)" >>"$list"
    fi
    # Discord's release channels, kept apart from the Sunbird `channel`.
    for release in stable ptb canary development; do
@@ -249,7 +249,7 @@ main() {
             line = sprintf("%s %s", NR == p ? "(*)" : "( )", $1)
             printf (NR == c ? "\033[1;36m> %s\033[0m" : "  %s"), line; printf "\033[K\n"
          }' "$list" >&3
-         line="[$([ -n "$sunbird" ] && echo x || echo ' ')] Install Sunbird for it"
+         line="[$([ -n "$sunbird" ] && echo x || echo ' ')] Install DoroCord for it"
          if [ "$cursor" = "$box" ]; then
             printf '\n\033[1;36m> %s\033[0m\033[K\n' "$line" >&3
          else
@@ -278,7 +278,7 @@ main() {
       done
       printf '\033[?25h' >&3
    elif [ -z "$pinned" ]; then
-      echo "Couldn't fetch the build Sunbird supports from $builds" >&2
+      echo "Couldn't fetch the build DoroCord supports from $builds" >&2
       exit 1
    fi
    build=$(sed -n "${pick}p" "$list")
@@ -323,7 +323,7 @@ EOF
       if [ -n "$legacy" ] && [ -n "$sunbird" ]; then
          rm -rf "$legacy"
       elif [ -n "$legacy" ]; then
-         echo "$legacy stays: Sunbird may still start the app in it. Remove it once nothing does."
+         echo "$legacy stays: DoroCord may still start the app in it. Remove it once nothing does."
       fi
       printf '%s\n%s\n' "$version" "$name" >"$dir/$stamp"
       app=$(cd "$app" && pwd -P)
@@ -347,12 +347,12 @@ EOF
          ;;
       macos) ;;
       windows)
-         echo "On Windows, install Sunbird with its launcher from $site instead."
+         echo "On Windows, install DoroCord with its launcher from $site instead."
          exit 0
          ;;
    esac
    [ -n "$app" ] || { echo "Couldn't find Discord's executable in $dir" >&2; exit 1; }
-   echo "Installing Sunbird..."
+   echo "Installing DoroCord..."
    sunbird_sh "$app"
 }
 

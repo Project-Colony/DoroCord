@@ -7,7 +7,7 @@ set -eu
 REPO=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 TARGET="${CARGO_TARGET_DIR:-$REPO/target}"
 DATA="${LIBDISCORD_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/discord-phoenix}/sunbird"
-AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/sunbird.desktop"
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/dorocord.desktop"
 LOG="${SUNBIRD_LOG:-/tmp/sunbird-dev.log}"
 
 find_discord() {
@@ -100,10 +100,10 @@ case "$cmd" in
       ;;
    install-launcher)
       app=$(find_discord)
-      sh "$REPO/scripts/sunbird-linux.sh" "$app"
+      sh "$REPO/scripts/dorocord-linux.sh" "$app"
       ;;
    uninstall)
-      sh "$REPO/scripts/sunbird-linux.sh" --uninstall
+      sh "$REPO/scripts/dorocord-linux.sh" --uninstall
       ;;
    -h|--help|help)
       cat <<HELP
@@ -117,7 +117,7 @@ Usage: $0 <command>
   logs [n]          Show last n runtime log lines (default: 40)
   status            Show running PIDs, launcher.conf, and autostart entry
   test              Run Rust unit tests
-  install-launcher  Install ~/.local/share/sunbird/sunbird from local script
+  install-launcher  Install ~/.local/share/dorocord/dorocord from local script
   uninstall         Uninstall launcher and autostart entry
 
 Environment:

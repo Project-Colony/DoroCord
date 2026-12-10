@@ -131,8 +131,8 @@ fn startup_card(b: &Builder) -> RawDiv {
       start_card,
       b.switch_row(
          "sunbird-auto-start",
-         "Start Sunbird on login",
-         Some("Open Discord with Sunbird when you sign in to your computer."),
+         "Start DoroCord on login",
+         Some("Open Discord with DoroCord when you sign in to your computer."),
          config.auto_start,
          Action::SetStartupSetting(|config, on| config.auto_start = on),
       ),
@@ -145,7 +145,7 @@ fn startup_card(b: &Builder) -> RawDiv {
          b.switch_row(
             "sunbird-start-minimized",
             "Start minimized on login",
-            Some("Open Discord in the system tray when Sunbird starts at Windows sign-in."),
+            Some("Open Discord in the system tray when DoroCord starts at Windows sign-in."),
             config.start_minimized,
             Action::SetStartupSetting(|config, on| config.start_minimized = on),
          ),
@@ -179,7 +179,7 @@ fn startup_card(b: &Builder) -> RawDiv {
             "Patch Health",
             &format!(
                "Some features did not hook on this Discord build and are off: {names}. The rest \
-                of Sunbird works."
+                of DoroCord works."
             ),
          ),
       );
@@ -196,7 +196,7 @@ pub(super) fn updater_card(b: &Builder) -> RawDiv {
       card,
       b.action_row(
          "sunbird-updates",
-         "Sunbird Updates",
+         "DoroCord Updates",
          &desc,
          button,
          variant,
@@ -237,8 +237,8 @@ fn channel_row(b: &Builder) -> RawDiv {
    let desc = match (&gate, chosen, active) {
       (Gate::Checking, ..) => "Checking which Discord build Prerelease needs...".to_owned(),
       (_, Channel::Stable, Channel::Stable) => {
-         "Get Sunbird builds from the prerelease branch before they reach a release. They can \
-          break: if one won't start, run Sunbird's installer or launcher with --channel stable."
+         "Get DoroCord builds from the prerelease branch before they reach a release. They can \
+          break: if one won't start, run DoroCord's installer or launcher with --channel stable."
             .to_owned()
       },
       (_, Channel::Prerelease, Channel::Prerelease) => {
@@ -287,7 +287,7 @@ fn channel_row(b: &Builder) -> RawDiv {
          "sunbird-channel-restart",
          "Restart Needed",
          &format!(
-            "The launcher fetches Sunbird from {} when it starts Discord again.",
+            "The launcher fetches DoroCord from {} when it starts Discord again.",
             chosen.label()
          ),
          "Restart Discord",
@@ -365,13 +365,13 @@ pub(super) fn confirm_developer_mode() {
    let page_id = Arc::new(OnceLock::<u64>::new());
    let close_id = Arc::clone(&page_id);
    let id = crate::modal::open_page(PageModalSpec {
-      title:    "Enable Sunbird Developer Mode?".to_owned(),
+      title:    "Enable DoroCord Developer Mode?".to_owned(),
       sections: vec![
          ModalSection::Text {
             title: Some("No support while enabled".to_owned()),
             text:  "Developer Mode unlocks unsupported tools such as installing unverified or \
                     older Discord builds from manifests. Builds installed this way can break \
-                    Sunbird patches or crash Discord.\n\nYou will not receive support while \
+                    DoroCord patches or crash Discord.\n\nYou will not receive support while \
                     Developer Mode is enabled."
                .to_owned(),
          },
@@ -444,7 +444,7 @@ fn discord_manifest_row(b: &Builder) -> RawDiv {
             b.action_row(
                "sunbird-discord-manifest-loading",
                "Discord Manifest Builds",
-               "Fetching live Discord manifests (canary, development, ptb, stable) and Sunbird's \
+               "Fetching live Discord manifests (canary, development, ptb, stable) and DoroCord's \
                 pinned build...",
                "Loading...",
                BtnVariant::Secondary,
@@ -669,8 +669,8 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
          && crate::update_is_staged(&found)
       {
          return (
-            format!("Sunbird {version} is ready. Restart to apply it."),
-            "Restart Sunbird",
+            format!("DoroCord {version} is ready. Restart to apply it."),
+            "Restart DoroCord",
             BtnVariant::Primary,
             Action::RestartSunbird,
          );
@@ -682,7 +682,7 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
          return (
             status.unwrap_or_else(|| {
                format!(
-                  "Sunbird {version} was installed, but the restart did not load it: {}.",
+                  "DoroCord {version} was installed, but the restart did not load it: {}.",
                   why.describe()
                )
             }),
@@ -708,7 +708,7 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
                } else {
                   " (restart to update)"
                };
-               format!("Plugin updates ready: {plugins} · Sunbird {version} available{hint}")
+               format!("Plugin updates ready: {plugins} · DoroCord {version} available{hint}")
             },
          );
          return (
@@ -721,14 +721,14 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
       if let Some(version) = found.loader {
          if crate::recovery::installs_loader() {
             return (
-               status.unwrap_or_else(|| format!("Sunbird {version} is available.")),
+               status.unwrap_or_else(|| format!("DoroCord {version} is available.")),
                "Apply Updates",
                BtnVariant::Primary,
                Action::ApplyUpdates,
             );
          }
          return (
-            format!("Sunbird {version} is available — restart Sunbird to update."),
+            format!("DoroCord {version} is available — restart DoroCord to update."),
             "Check for Updates",
             BtnVariant::Secondary,
             Action::CheckUpdates,
@@ -740,11 +740,11 @@ fn update_state() -> (String, &'static str, BtnVariant, Action) {
          development_note().map_or_else(
             || {
                format!(
-                  "Sunbird {RELEASE} is up to date (build {}).",
+                  "DoroCord {RELEASE} is up to date (build {}).",
                   update::VERSION
                )
             },
-            |note| format!("{note}. Sunbird {RELEASE} (build {}).", update::VERSION),
+            |note| format!("{note}. DoroCord {RELEASE} (build {}).", update::VERSION),
          )
       }),
       "Check for Updates",

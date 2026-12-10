@@ -139,7 +139,7 @@ impl TrayAction {
          Self::CopyUrl => {
             let url = (config.devtools_url)();
             if copy(&url).is_ok() {
-               Os::notify("Sunbird", &format!("Copied {url}"));
+               Os::notify("DoroCord", &format!("Copied {url}"));
             }
          },
          Self::OpenPlugins => {
@@ -238,8 +238,8 @@ trait DesktopHost {
       false
    }
 
-   /// The installed Sunbird launcher that starts Discord with the loader:
-   /// `sunbird.exe`, the Linux `sunbird` script, or `Sunbird.app`.
+   /// The installed DoroCord launcher that starts Discord with the loader:
+   /// `dorocord.exe`, the Linux `dorocord` script, or `Sunbird.app`.
    fn launcher() -> Option<PathBuf> {
       None
    }
@@ -356,12 +356,12 @@ pub struct Pick {
 
 impl Pick {
    pub const PLUGIN: Self = Self {
-      title:      "Install Sunbird Plugin (.js, .wasm)",
-      label:      "Sunbird Plugins",
+      title:      "Install DoroCord Plugin (.js, .wasm)",
+      label:      "DoroCord Plugins",
       extensions: &["js", "wasm"],
    };
    pub const THEME: Self = Self {
-      title:      "Import Sunbird Theme (.css, .json)",
+      title:      "Import DoroCord Theme (.css, .json)",
       label:      "Themes",
       extensions: &["css", "json"],
    };
@@ -511,7 +511,7 @@ pub fn progress(progress: &Progress<'_>) -> bool {
 pub fn toast(message: &str) {
    log::info!("[toast] {message}");
    if !in_app(message, None) {
-      Os::notify("Sunbird", message);
+      Os::notify("DoroCord", message);
    }
 }
 
@@ -527,7 +527,7 @@ pub fn notify(title: &str, body: Option<&str>) {
       _ => {
          log::info!("[notify] {title}");
          if !in_app(title, None) {
-            Os::notify("Sunbird", title);
+            Os::notify("DoroCord", title);
          }
       },
    }
@@ -555,7 +555,7 @@ mod tests {
 
    #[test]
    fn dashboard_html_is_embedded() {
-      assert!(DASHBOARD_HTML.contains("<title>Sunbird"));
+      assert!(DASHBOARD_HTML.contains("<title>DoroCord"));
       assert!(DASHBOARD_HTML.contains("/eval"));
       assert!(DASHBOARD_HTML.contains("/logs"));
    }

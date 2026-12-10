@@ -16,11 +16,11 @@ if [ "${1:-}" != --tree ]; then
    exit 0
 fi
 base=$(sed -n 's/^ *"\(https:\/\/github\.com\/[^"]*\)"$/\1/p' crates/colony/src/lib.rs)releases/latest/download
-for script in scripts/sunbird-linux.sh scripts/install-discord.sh; do
+for script in scripts/dorocord-linux.sh scripts/install-discord.sh; do
    grep -qF "site=\${SUNBIRD_SITE:-$base}" "$script" || fail "$script: site= default is not $base"
 done
-grep -qF '[ -n "\${SUNBIRD_INSTALLING:-}" ] && curl' scripts/sunbird-linux.sh || fail 'launcher fetch gate is gone'
-! grep -qF 'sh "\$tmp"' scripts/sunbird-linux.sh || fail 'launcher runs a downloaded script again'
+grep -qF '[ -n "\${SUNBIRD_INSTALLING:-}" ] && curl' scripts/dorocord-linux.sh || fail 'launcher fetch gate is gone'
+! grep -qF 'sh "\$tmp"' scripts/dorocord-linux.sh || fail 'launcher runs a downloaded script again'
 grep -qF 'update_launcher(&BTreeMap::new())' crates/runtime-desktop/src/recovery.rs || fail 'runtime refreshes launchers again'
 [ "$(grep -c 'fetch::get' crates/runtime/src/update.rs)" = 3 ] || fail 'update.rs fetches outside verified()'
 ! grep -q 'crate::install(' crates/runtime/src/update.rs || fail 'catalog install bypasses verified()'

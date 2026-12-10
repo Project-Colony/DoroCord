@@ -98,7 +98,7 @@ fn notify_caps() -> NotifyCaps {
          .iter()
          .all(|flag| help.contains(flag))
       {
-         log::info!("notifications: notify-send has no buttons or ids, Sunbird's pages show them");
+         log::info!("notifications: notify-send has no buttons or ids, DoroCord's pages show them");
          return NotifyCaps::default();
       }
       let call = |method: &str| {
@@ -134,7 +134,7 @@ fn notify_caps() -> NotifyCaps {
 /// `notify-send` with `flags`, in place of `tag`'s notification if it shows.
 fn notify_send(tag: &str, flags: Vec<String>, title: &str, body: &str) -> Command {
    let mut send = Command::new("notify-send");
-   send.args(["--app-name=Sunbird", "--print-id"]).args(flags);
+   send.args(["--app-name=DoroCord", "--print-id"]).args(flags);
    if let Some(id) = replace(tag) {
       send.arg(format!("--replace-id={id}"));
    }
@@ -231,8 +231,8 @@ try:
 except (ValueError, ImportError):
     gi.require_version("AppIndicator3", "0.1")
     from gi.repository import AppIndicator3 as AI
-tray = AI.Indicator.new("sunbird", sys.argv[1], AI.IndicatorCategory.APPLICATION_STATUS)
-tray.set_title("Sunbird")
+tray = AI.Indicator.new("dorocord", sys.argv[1], AI.IndicatorCategory.APPLICATION_STATUS)
+tray.set_title("DoroCord")
 menu = Gtk.Menu()
 for at, label in enumerate(sys.argv[2:]):
     item = Gtk.MenuItem(label=label) if label else Gtk.SeparatorMenuItem()
@@ -296,13 +296,13 @@ fn data_home() -> Option<PathBuf> {
       .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
 }
 
-/// `$XDG_CONFIG_HOME/autostart/sunbird.desktop`, or under `~/.config`.
+/// `$XDG_CONFIG_HOME/autostart/dorocord.desktop`, or under `~/.config`.
 fn autostart_entry() -> Option<PathBuf> {
    env::var_os("XDG_CONFIG_HOME")
       .filter(|dir| !dir.is_empty())
       .map(PathBuf::from)
       .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-      .map(|config| config.join("autostart/sunbird.desktop"))
+      .map(|config| config.join("autostart/dorocord.desktop"))
 }
 
 const fn platform(message: String) -> Error {
@@ -324,7 +324,7 @@ impl DesktopHost for Host {
       .or_else(|| dialog("kdialog", &["--title", title, "--sorry", body]));
       if shown.is_none() {
          let _ = dialog("notify-send", &[
-            "--app-name=Sunbird",
+            "--app-name=DoroCord",
             "--urgency=critical",
             "--",
             title,
@@ -347,7 +347,7 @@ impl DesktopHost for Host {
    }
 
    fn launcher() -> Option<PathBuf> {
-      let launcher = data_home()?.join("sunbird/sunbird");
+      let launcher = data_home()?.join("dorocord/dorocord");
       launcher.is_file().then_some(launcher)
    }
 
@@ -362,12 +362,12 @@ impl DesktopHost for Host {
          };
       }
       let launcher = Self::launcher()
-         .ok_or_else(|| platform("the Sunbird launcher is not installed".to_owned()))?;
-      // `sunbird-linux.sh` refuses homes with spaces or quotes, so the path
+         .ok_or_else(|| platform("the DoroCord launcher is not installed".to_owned()))?;
+      // `dorocord-linux.sh` refuses homes with spaces or quotes, so the path
       // needs no escaping inside the quotes.
       let text = format!(
-         "[Desktop Entry]\nType=Application\nName=Sunbird\nComment=Discord with \
-          Sunbird\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+         "[Desktop Entry]\nType=Application\nName=DoroCord\nComment=Discord with \
+          DoroCord\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
          launcher.display()
       );
       if let Some(dir) = entry.parent() {
@@ -430,7 +430,7 @@ impl DesktopHost for Host {
 
    fn notify(title: &str, body: &str) {
       let mut send = Command::new("notify-send");
-      send.args(["--app-name=Sunbird", "--", title, body]);
+      send.args(["--app-name=DoroCord", "--", title, body]);
       if let Err(err) = spawn_reaped(&mut send) {
          log::debug!("notify: {err}");
       }
@@ -452,7 +452,7 @@ impl DesktopHost for Host {
       static STARTED: Once = Once::new();
       STARTED.call_once(|| {
          if let Err(err) = start_indicator() {
-            log::info!("tray: {err}, press Ctrl+Shift+X in Discord for Sunbird DevTools");
+            log::info!("tray: {err}, press Ctrl+Shift+X in Discord for DoroCord DevTools");
          }
       });
    }
@@ -513,7 +513,7 @@ fn start_indicator() -> Result<(), Error> {
          if child.wait().is_ok_and(|status| !status.success()) {
             log::info!(
                "tray: needs python3 with GTK 3 and AppIndicator bindings; press Ctrl+Shift+X in \
-                Discord for Sunbird DevTools"
+                Discord for DoroCord DevTools"
             );
          }
       })

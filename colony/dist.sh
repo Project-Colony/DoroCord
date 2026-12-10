@@ -14,7 +14,7 @@ jq 'del(.android)' web/discord.json >"$out/discord.json"
 jq -r '.[] | "\(.name).\(.format // "js")"' "$out/index.json" | while IFS= read -r f; do cp "web/plugins/$f" "$out/"; done
 cp web/plugins/libphoenix-linux-*.so "$out/"
 for dll in web/plugins/phoenix-windows-*.dll; do [ ! -e "$dll" ] || cp "$dll" "$out/"; done
-cp scripts/sunbird-linux.sh scripts/install-discord.sh "$@" "$out/"
+cp scripts/dorocord-linux.sh scripts/install-discord.sh "$@" "$out/"
 jq -e '.launcher_crcs == {} and .discord_loaders == {}' "$out/version.json" >/dev/null || fail 'version.json lists launchers or old loaders'
 loader=$(jq -r .loader "$out/version.json")
 for f in "$out"/libphoenix-*.so "$out"/phoenix-*.dll; do

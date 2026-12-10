@@ -31,7 +31,7 @@ use phoenix_ui_desktop::{
 
 use crate::managed;
 
-const TITLE: &str = "Sunbird - Patch Error";
+const TITLE: &str = "DoroCord - Patch Error";
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
@@ -65,16 +65,16 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "Sunbird {VERSION} could not patch this Discord build:\n\n{failed}\n\nThis is a \
-             development build{from}, which Sunbird does not update. Build a newer one, or start \
-             Discord through the installed Sunbird launcher."
+            "DoroCord {VERSION} could not patch this Discord build:\n\n{failed}\n\nThis is a \
+             development build{from}, which DoroCord does not update. Build a newer one, or start \
+             Discord through the installed DoroCord launcher."
          ),
       );
       return;
    }
    let asked = format!(
-      "Sunbird {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
-       updated before Sunbird did. Check for a Sunbird update and install it now?"
+      "DoroCord {VERSION} could not patch this Discord build:\n\n{failed}\n\nDiscord most likely \
+       updated before DoroCord did. Check for a DoroCord update and install it now?"
    );
    if !confirm(TITLE, &asked) {
       log::info!("recovery: update declined");
@@ -86,7 +86,7 @@ fn run() {
          alert(
             TITLE,
             &format!(
-               "The update check failed: {err}\n\nTry again later from the Sunbird tray menu."
+               "The update check failed: {err}\n\nTry again later from the DoroCord tray menu."
             ),
          );
          return;
@@ -97,8 +97,8 @@ fn run() {
       alert(
          TITLE,
          &format!(
-            "Sunbird {VERSION} is already the latest release. Discord likely updated before a \
-             Sunbird build for it shipped.\n\nUntil one does, start Sunbird in access-gate-only \
+            "DoroCord {VERSION} is already the latest release. Discord likely updated before a \
+             DoroCord build for it shipped.\n\nUntil one does, start DoroCord in access-gate-only \
              mode (--gate-only) to use Discord without plugins, or wait for an update."
          ),
       );
@@ -108,7 +108,7 @@ fn run() {
       log::error!("recovery: {err}");
       alert(
          TITLE,
-         &format!("Installing Sunbird {version} failed: {err}"),
+         &format!("Installing DoroCord {version} failed: {err}"),
       );
       return;
    }
@@ -122,13 +122,13 @@ fn run() {
    // An old Windows launcher ignores `--wait-pid` and would find this
    // Discord still running.
    refresh_launcher();
-   log::info!("recovery: installed Sunbird {version}, restarting");
+   log::info!("recovery: installed DoroCord {version}, restarting");
    if let Err(err) = restart() {
       alert(
          TITLE,
          &format!(
-            "Sunbird updated to {version}, but Discord could not be restarted ({err}). Quit \
-             Discord and open Sunbird again."
+            "DoroCord updated to {version}, but Discord could not be restarted ({err}). Quit \
+             Discord and open DoroCord again."
          ),
       );
    }
@@ -137,7 +137,7 @@ fn run() {
 /// Spawns the launcher to start Discord again once this process exits, then
 /// exits. Returns only when it could not.
 pub fn restart() -> Result<(), String> {
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the DoroCord launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
    std::process::exit(0);
@@ -206,17 +206,17 @@ pub fn update_launcher(crcs: &BTreeMap<String, u32>) -> Result<bool, String> {
    let home = loader
       .parent()
       .ok_or("the loader path has no parent directory")?;
-   let launcher = phoenix_ui_desktop::launcher().ok_or("the Sunbird launcher is not installed")?;
+   let launcher = phoenix_ui_desktop::launcher().ok_or("the DoroCord launcher is not installed")?;
    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
    replace_launcher(home, &launcher, expected)
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-const LAUNCHER: &str = "sunbird-windows-x86_64.exe";
+const LAUNCHER: &str = "dorocord-windows-x86_64.exe";
 #[cfg(all(windows, target_arch = "aarch64"))]
-const LAUNCHER: &str = "sunbird-windows-aarch64.exe";
+const LAUNCHER: &str = "dorocord-windows-aarch64.exe";
 #[cfg(target_os = "linux")]
-const LAUNCHER: &str = "sunbird-linux.sh";
+const LAUNCHER: &str = "dorocord-linux.sh";
 #[cfg(target_os = "macos")]
 const LAUNCHER: &str = "sunbird-macos.sh";
 
@@ -230,7 +230,7 @@ fn replace_launcher(_home: &Path, launcher: &Path, expected: u32) -> Result<bool
    let bytes = update::download_released(LAUNCHER, b"MZ", expected)?;
    swap(launcher, &bytes)?;
    // Held only when a launcher still runs; its next start removes it then.
-   let _ = std::fs::remove_file(launcher.with_file_name("sunbird.exe.old"));
+   let _ = std::fs::remove_file(launcher.with_file_name("dorocord.exe.old"));
    Ok(true)
 }
 
@@ -357,11 +357,11 @@ pub fn install_loader(version: &str, update: &Update) -> Result<(), String> {
       return Err(match managed::loader() {
          managed::Loader::Development(Some(path)) => {
             format!(
-               "{} was not installed by the Sunbird launcher, so it is left alone",
+               "{} was not installed by the DoroCord launcher, so it is left alone",
                path.display()
             )
          },
-         _ => "this loader was not installed by the Sunbird launcher".to_owned(),
+         _ => "this loader was not installed by the DoroCord launcher".to_owned(),
       });
    };
    let stamp = dest.with_file_name(managed::STAMP);

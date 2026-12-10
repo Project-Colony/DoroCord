@@ -90,18 +90,18 @@ fn spec() -> PageModalSpec {
          }
       };
    PageModalSpec {
-      title:    "Welcome to Sunbird".to_owned(),
+      title:    "Welcome to DoroCord".to_owned(),
       sections: vec![
          ModalSection::Text {
             title: None,
-            text:  "Sunbird is running inside Discord. Choose how it starts; you can change this \
-                    any time in User Settings -> Sunbird -> General."
+            text:  "DoroCord is running inside Discord. Choose how it starts; you can change this \
+                    any time in User Settings -> DoroCord -> General."
                .to_owned(),
          },
          switch(
             "sunbird-onboard-auto-start",
-            "Start Sunbird on login",
-            "Open Discord with Sunbird when you sign in to your computer.",
+            "Start DoroCord on login",
+            "Open Discord with DoroCord when you sign in to your computer.",
             config.auto_start,
             |config, on| config.auto_start = on,
          ),

@@ -105,7 +105,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 #[cfg(windows)]
 fn managed_path() -> Option<PathBuf> {
    let local = std::env::var_os("LOCALAPPDATA").filter(|dir| !dir.is_empty())?;
-   Some(PathBuf::from(local).join("Sunbird").join("phoenix.dll"))
+   Some(PathBuf::from(local).join("DoroCord").join("phoenix.dll"))
 }
 
 /// Where the launcher keeps the loader it installs: its `home`, which the
@@ -121,7 +121,7 @@ fn managed_path() -> Option<PathBuf> {
          .filter(|dir| !dir.is_empty())
          .map(PathBuf::from)
          .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))?;
-      Some(data.join("sunbird"))
+      Some(data.join("dorocord"))
    })?;
    Some(home.join("libphoenix.so"))
 }
@@ -236,7 +236,7 @@ impl Kept {
             auto_update: true,
          } => {
             format!(
-               "Sunbird's launcher replaced it with {by} when Discord restarted, the loader the \
+               "DoroCord's launcher replaced it with {by} when Discord restarted, the loader the \
                 site lists for the {} channel and this Discord build (auto update is on in \
                 launcher.conf)",
                Channel::of_version(by).label()
@@ -247,7 +247,7 @@ impl Kept {
             auto_update: false,
          } => {
             format!(
-               "Sunbird's launcher replaced it with {by} when Discord restarted. Auto update is \
+               "DoroCord's launcher replaced it with {by} when Discord restarted. Auto update is \
                 off in launcher.conf, so the launcher only does that when the channel there \
                 differs from the installed loader's"
             )
@@ -255,7 +255,7 @@ impl Kept {
          Self::NotLoaded { running } => {
             format!(
                "it is installed, but Discord started with {running}. Quit Discord from the tray \
-                and open Sunbird again"
+                and open DoroCord again"
             )
          },
       }

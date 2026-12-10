@@ -1,37 +1,37 @@
 #!/bin/sh
-# Installs Sunbird for Desktop Phoenix on Linux: a launcher that preloads the
+# Installs DoroCord for Desktop Phoenix on Linux: a launcher that preloads the
 # loader into Discord, and a desktop entry for it. Discord's own files stay
-# untouched apart from its desktop entry, so its updates never undo Sunbird.
+# untouched apart from its desktop entry, so its updates never undo DoroCord.
 #
-#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh
-#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh -s -- /path/to/Discord.AppImage
-#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh -s -- --no-runtime
-#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh -s -- --uninstall
-#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/sunbird-linux.sh | sh -s -- --channel prerelease
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- /path/to/Discord.AppImage
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- --no-runtime
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- --uninstall
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- --channel prerelease
 #
 # The launcher runs a newer copy of this with --launcher-only, which rewrites
 # the launcher and the desktop entries and keeps the loader it has.
 #
-# --channel stable|prerelease (or SUNBIRD_CHANNEL) picks where Sunbird updates
-# from and saves it in launcher.conf, where Sunbird's settings switch it too.
+# --channel stable|prerelease (or SUNBIRD_CHANNEL) picks where DoroCord updates
+# from and saves it in launcher.conf, where DoroCord's settings switch it too.
 # The launcher takes SUNBIRD_CHANNEL as well, so a prerelease that won't start
-# goes back with `SUNBIRD_CHANNEL=stable ~/.local/share/sunbird/sunbird`.
+# goes back with `SUNBIRD_CHANNEL=stable ~/.local/share/dorocord/dorocord`.
 #
 # SUNBIRD_SITE points it at a local server for testing.
 set -eu
 
 site=${SUNBIRD_SITE:-https://github.com/Project-Colony/DoroCord/releases/latest/download}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
-home=$data/sunbird
+home=$data/dorocord
 # Discord rewrites this entry on every start while it has X-Discord-AppImage.
 entry=$data/applications/com.discord.libdiscord.desktop
-old_entry=$data/applications/sunbird.desktop
-gate_entry=$data/applications/sunbird-gate-only.desktop
+old_entry=$data/applications/dorocord.desktop
+gate_entry=$data/applications/dorocord-gate-only.desktop
 
 if [ "${1:-}" = --uninstall ]; then
-   # The login entry Sunbird's settings add (`crates/ui-desktop/src/linux.rs`).
-   rm -rf "$home" "$entry" "$old_entry" "$gate_entry" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/sunbird.desktop"
-   echo "Sunbird is uninstalled. Discord itself was not changed."
+   # The login entry DoroCord's settings add (`crates/ui-desktop/src/linux.rs`).
+   rm -rf "$home" "$entry" "$old_entry" "$gate_entry" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/dorocord.desktop"
+   echo "DoroCord is uninstalled. Discord itself was not changed."
    exit 0
 fi
 
@@ -54,7 +54,7 @@ done
 case $channel in
    '' | stable | prerelease) ;;
    *)
-      echo "There is no Sunbird channel named '$channel'. Use stable or prerelease." >&2
+      echo "There is no DoroCord channel named '$channel'. Use stable or prerelease." >&2
       exit 1
       ;;
 esac
@@ -78,12 +78,12 @@ esac
 # need escaping for the rest.
 case $home in
    *[[:space:]:\"\$\`\\\']*)
-      echo "Sunbird can't be installed under $home: set XDG_DATA_HOME to a path without spaces, colons or quotes." >&2
+      echo "DoroCord can't be installed under $home: set XDG_DATA_HOME to a path without spaces, colons or quotes." >&2
       exit 1
       ;;
 esac
 
-script="curl -fsSL $site/sunbird-linux.sh | sh -s --"
+script="curl -fsSL $site/dorocord-linux.sh | sh -s --"
 discord=${1:-}
 if [ -n "$discord" ] && [ ! -f "$discord" ]; then
    echo "No file at $discord. Pass the path of Discord Phoenix's AppImage:" >&2
@@ -171,7 +171,7 @@ case ${machine:-$(uname -m)} in
    3e00 | x86_64 | amd64) platform=linux-x86_64 ;;
    b700 | aarch64 | arm64) platform=linux-aarch64 ;;
    *)
-      echo "Sunbird has Linux loaders for x86-64 and arm64 only, and $discord is neither." >&2
+      echo "DoroCord has Linux loaders for x86-64 and arm64 only, and $discord is neither." >&2
       exit 1
       ;;
 esac
@@ -202,7 +202,7 @@ mkdir -p "$home" "$data/applications"
 # with SUNBIRD_INSTALLING=1) and Sunbird's Updater replaces it after checking its
 # signature. It is written beside and renamed into place, since a running
 # launcher may be what rewrites it.
-cat >"$home/sunbird.new" <<EOF
+cat >"$home/dorocord.new" <<EOF
 #!/bin/sh
 home=$(q "$home")
 site=$(q "$site")
@@ -320,8 +320,8 @@ fi
 [ "\${1:-}" = --update ] && exit 0
 # Without the loader Discord would only show its access gate.
 if [ ! -f "\$home/libphoenix.so" ]; then
-   msg="Sunbird isn't installed. Run its installer again."
-   command -v notify-send >/dev/null 2>&1 && notify-send -a Sunbird Sunbird "\$msg"
+   msg="DoroCord isn't installed. Run its installer again."
+   command -v notify-send >/dev/null 2>&1 && notify-send -a DoroCord DoroCord "\$msg"
    echo "\$msg" >&2
    exit 1
 fi
@@ -374,12 +374,12 @@ fi
 export LD_PRELOAD="\$home/libphoenix.so\${LD_PRELOAD:+:\$LD_PRELOAD}"
 EOF
 if [ -n "$runner" ]; then
-   echo "exec $(q "$runner") \"\$discord\" \"\$@\"" >>"$home/sunbird.new"
+   echo "exec $(q "$runner") \"\$discord\" \"\$@\"" >>"$home/dorocord.new"
 else
-   echo 'exec "$discord" "$@"' >>"$home/sunbird.new"
+   echo 'exec "$discord" "$@"' >>"$home/dorocord.new"
 fi
-chmod +x "$home/sunbird.new"
-mv -f "$home/sunbird.new" "$home/sunbird"
+chmod +x "$home/dorocord.new"
+mv -f "$home/dorocord.new" "$home/dorocord"
 # The launcher compares this with the site's installer to know when to
 # replace itself. A piped install has no file to hash, so its first start
 # fetches the installer once.
@@ -395,9 +395,9 @@ rm -f "$old_entry"
 cat >"$entry" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Sunbird
-Comment=Discord with Sunbird
-Exec="$home/sunbird"$exec_args %U
+Name=DoroCord
+Comment=Discord with DoroCord
+Exec="$home/dorocord"$exec_args %U
 Icon=com.discord.libdiscord
 StartupWMClass=com.discord.libdiscord
 Terminal=false
@@ -408,9 +408,9 @@ EOF
 cat >"$gate_entry" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Sunbird (access gate only)
+Name=DoroCord (access gate only)
 Comment=Discord past the access gate, without plugins
-Exec="$home/sunbird" --no-runtime %U
+Exec="$home/dorocord" --no-runtime %U
 Icon=com.discord.libdiscord
 Terminal=false
 Categories=Network;InstantMessaging;
@@ -418,18 +418,18 @@ EOF
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" || true
 
 if [ -n "$launcher_only" ] && [ -f "$home/libphoenix.so" ]; then
-   echo "Sunbird's launcher is refreshed."
+   echo "DoroCord's launcher is refreshed."
    exit 0
 fi
 
 # First download now, so a missing network shows up here rather than as a
 # Discord without Sunbird.
-echo "Downloading Sunbird${channel:+ ($channel)}..."
+echo "Downloading DoroCord${channel:+ ($channel)}..."
 rm -f "$home/version"
-SUNBIRD_INSTALLING=1 SUNBIRD_CHANNEL=$channel "$home/sunbird" --update
+SUNBIRD_INSTALLING=1 SUNBIRD_CHANNEL=$channel "$home/dorocord" --update
 if [ -f "$home/libphoenix.so" ]; then
-   echo "Sunbird is installed. Open \"Sunbird\" from your app menu to start Discord with it."
+   echo "DoroCord is installed. Open \"DoroCord\" from your app menu to start Discord with it."
 else
-   echo "Installed, but downloading Sunbird failed. Run this installer again to retry." >&2
+   echo "Installed, but downloading DoroCord failed. Run this installer again to retry." >&2
 fi
 echo "It runs Discord from $discord: if you move or replace that file, run this again."

@@ -4,7 +4,7 @@
 //! and SHA-256 and unpacked beside Discord, and the launcher puts it in place
 //! on the next start: on Windows into Discord's folder
 //! (`crates/inject/src/discord.rs`), on Linux in place of the folder
-//! `scripts/install-discord.sh` made (`scripts/sunbird-linux.sh`), the only
+//! `scripts/install-discord.sh` made (`scripts/dorocord-linux.sh`), the only
 //! Linux install that can be updated in place.
 
 use std::{
@@ -556,7 +556,7 @@ fn fetch_pinned_entry() -> Result<Option<ManifestEntry>, String> {
       return Ok(None);
    };
    Ok(Some(ManifestEntry {
-      label:   format!("Pinned {} (Sunbird supported)", distro.version),
+      label:   format!("Pinned {} (DoroCord supported)", distro.version),
       channel: "pinned".to_owned(),
       version: distro.version,
       url:     distro.url,
@@ -755,7 +755,7 @@ pub fn restart() {
 fn staging() -> Result<PathBuf, String> {
    std::env::var_os("LOCALAPPDATA")
       .filter(|dir| !dir.is_empty())
-      .map(|dir| PathBuf::from(dir).join("Sunbird").join("discord"))
+      .map(|dir| PathBuf::from(dir).join("DoroCord").join("discord"))
       .ok_or_else(|| "LOCALAPPDATA is unset".to_owned())
 }
 
@@ -764,7 +764,7 @@ fn staging() -> Result<PathBuf, String> {
 #[cfg(target_os = "linux")]
 fn staging() -> Result<PathBuf, String> {
    let root = managed_root()
-      .ok_or("Sunbird can only update a Discord installed with install-discord.sh")?;
+      .ok_or("DoroCord can only update a Discord installed with install-discord.sh")?;
    let mut dir = root.into_os_string();
    dir.push(".update");
    Ok(PathBuf::from(dir))
@@ -944,7 +944,7 @@ pub fn describe(state: &State) -> (String, Option<f32>) {
    match state {
       State::Unchecked | State::Checking => {
          (
-            "Checking for the Discord build Sunbird supports...".to_owned(),
+            "Checking for the Discord build DoroCord supports...".to_owned(),
             None,
          )
       },
@@ -954,7 +954,7 @@ pub fn describe(state: &State) -> (String, Option<f32>) {
       State::Unmanaged => {
          (
             format!(
-               "{summary} Sunbird updates Discord when it was installed with `curl -fsSL \
+               "{summary} DoroCord updates Discord when it was installed with `curl -fsSL \
                 {}install-discord.sh | sh`. An AppImage can't be updated in place.",
                colony::STABLE
             )
