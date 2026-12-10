@@ -1,0 +1,22 @@
+[package]
+name              = "shader-background"
+description       = "Draws a theme's background shader behind the Discord window"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lib]
+crate-type = [ "cdylib" ]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+base64     = { workspace = true }
+libc       = { workspace = true }
+naga       = { features = [ "spv-out", "wgsl-in" ], version = "30" }
+png        = "0.18"
+serde      = { workspace = true }
+serde_json = { workspace = true }
+zune-core  = "0.5"
+zune-jpeg  = "0.5"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+naga = { features = [ "msl-out", "spv-out" ], version = "30" }

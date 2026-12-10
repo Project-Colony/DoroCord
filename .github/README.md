@@ -63,4 +63,6 @@ sh ../DoroCord/colony/guard.sh *
 
 DoroCord is based on Sunbird v0.8.1, and later upstream tags are merged as [CONTRIBUTING.md](CONTRIBUTING.md) describes. The client, its runtime and its plugins are the work of Sunbird's contributors. Both projects are under the European Union Public Licence 1.2, in [LICENSE](../LICENSE).
 
+The background drawer in `crates/shader-background` comes from the `shader-background` plugin in [sunbird-tools/plugins](https://github.com/sunbird-tools/plugins) v0.3.0, written by acasamit and mantikafasi under the same licence.
+
 The `README.md`, `CONTRIBUTING.md` and `AGENTS.md` at the repository root are Sunbird's, kept unchanged so upstream merges stay small. What they say about plugins, settings and the code applies to DoroCord. Their install, update, review and support instructions do not. `nix/` and `flake.nix` are Sunbird's build tooling as well: DoroCord's releases are built by `.github/workflows/release.yml` without Nix.
