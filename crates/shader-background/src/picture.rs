@@ -1,7 +1,7 @@
-//! The picture a theme's `@image` names, which its background shader reads
-//! with `sunbird_image`. It comes from a file in the themes folder or a
-//! `data:` URL, is decoded from PNG or JPEG to RGBA, and shrinks to fit what
-//! every GPU can read.
+//! The picture a theme's `@image` or `--backdrop-image` names, which its
+//! background shader reads with `sunbird_image`. It comes from a file in the
+//! stickers folder or a `data:` URL, is decoded from PNG, JPEG, WebP or the
+//! first frame of a GIF to RGBA, and shrinks to fit what every GPU can read.
 
 use std::{
    fs,
@@ -42,6 +42,8 @@ impl std::fmt::Debug for Picture {
 
 /// The longest side a picture keeps, which every Vulkan device can sample.
 const MAX_SIDE: u32 = 4096;
+/// The longest side a picture file may have; longer ones aren't decoded.
+const MAX_DECODE_SIDE: u32 = 8192;
 /// The largest picture file read.
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 /// The most pixels decoded, a bit more than an 8K photo.
@@ -87,7 +89,7 @@ fn from_data_url(url: &str) -> Result<Vec<u8>, String> {
 }
 
 fn read_contained(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
-   let missing = || format!("no {name} in the themes folder");
+   let missing = || format!("no {name} in the stickers folder");
    // Anything but plain names could lead out before the check below, and
    // Windows signs in to a network share just to look at a path on it.
    let plain = !name.contains(':')
@@ -98,7 +100,7 @@ fn read_contained(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
       return Err(missing());
    }
    let canonical_dir =
-      fs::canonicalize(dir).map_err(|err| format!("reading the themes folder: {err}"))?;
+      fs::canonicalize(dir).map_err(|err| format!("reading the stickers folder: {err}"))?;
    let file = fs::canonicalize(dir.join(name)).map_err(|_| missing())?;
    if !file.starts_with(&canonical_dir) || !file.is_file() {
       return Err(missing());
@@ -117,13 +119,23 @@ fn decode(bytes: &[u8]) -> Result<Picture, String> {
       decode_png(bytes)
    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
       decode_jpeg(bytes)
+   } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+      decode_webp(bytes)
+   } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+      decode_gif(bytes)
    } else {
-      Err("it isn't a PNG or JPEG picture".to_owned())
+      Err("it isn't a PNG, JPEG, WebP or GIF picture".to_owned())
    }
 }
 
+/// Refuses sizes no picture should have, before any pixel is allocated.
 fn check_size(width: u32, height: u32) -> Result<(), String> {
-   if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_PIXELS {
+   if width == 0
+      || height == 0
+      || width > MAX_DECODE_SIDE
+      || height > MAX_DECODE_SIDE
+      || u64::from(width) * u64::from(height) > MAX_PIXELS
+   {
       return Err(format!("a {width}x{height} picture is too big"));
    }
    Ok(())
@@ -178,6 +190,63 @@ fn decode_jpeg(bytes: &[u8]) -> Result<Picture, String> {
       .output_colorspace()
       .map_or(4, |space| space.num_components());
    to_rgba(&pixels, channels, width, height)
+}
+
+/// Reads a WebP picture, or the first frame of an animated one.
+fn decode_webp(bytes: &[u8]) -> Result<Picture, String> {
+   let mut decoder = image_webp::WebPDecoder::new(Cursor::new(bytes))
+      .map_err(|err| format!("reading the WebP: {err}"))?;
+   let (width, height) = decoder.dimensions();
+   check_size(width, height)?;
+   let size = decoder.output_buffer_size().ok_or("the WebP is too big")?;
+   let mut pixels = vec![0; size];
+   decoder
+      .read_image(&mut pixels)
+      .map_err(|err| format!("decoding the WebP: {err}"))?;
+   let channels = if decoder.has_alpha() { 4 } else { 3 };
+   to_rgba(&pixels, channels, width, height)
+}
+
+/// Reads the first frame of a GIF, placed where it sits on the GIF's screen
+/// and transparent around it.
+fn decode_gif(bytes: &[u8]) -> Result<Picture, String> {
+   let mut options = gif::DecodeOptions::new();
+   options.set_color_output(gif::ColorOutput::RGBA);
+   let mut decoder = options
+      .read_info(bytes)
+      .map_err(|err| format!("reading the GIF: {err}"))?;
+   let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
+   check_size(width, height)?;
+   let frame = decoder
+      .next_frame_info()
+      .map_err(|err| format!("reading the GIF: {err}"))?
+      .ok_or("the GIF has no frame")?;
+   let (left, top) = (usize::from(frame.left), usize::from(frame.top));
+   let (frame_width, frame_height) = (u32::from(frame.width), u32::from(frame.height));
+   check_size(frame_width, frame_height)?;
+   let mut pixels = vec![0; decoder.buffer_size()];
+   decoder
+      .read_into_buffer(&mut pixels)
+      .map_err(|err| format!("decoding the GIF: {err}"))?;
+   let (screen_width, screen_height) = (width as usize, height as usize);
+   let mut rgba = vec![0; screen_width * screen_height * 4];
+   // Rows and columns past the screen's edge are dropped.
+   let span = (frame_width as usize).min(screen_width.saturating_sub(left)) * 4;
+   let rows = if span == 0 {
+      0
+   } else {
+      screen_height.saturating_sub(top)
+   };
+   let frame_rows = pixels.chunks_exact(frame_width as usize * 4).take(rows);
+   for (y, row) in frame_rows.enumerate() {
+      let at = ((top + y) * screen_width + left) * 4;
+      rgba[at..at + span].copy_from_slice(&row[..span]);
+   }
+   Ok(Picture {
+      width,
+      height,
+      rgba,
+   })
 }
 
 /// Spreads `channels` samples a pixel (gray, gray and alpha, RGB or RGBA) to
@@ -279,11 +348,18 @@ mod tests {
       assert!(load("data:image/png,raw", Path::new(".")).is_err());
    }
 
+   /// A fresh folder for one test, with a `stickers` folder in it.
+   fn scratch(test: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+      let root = std::env::temp_dir().join(format!("sunbird-{test}-{}", std::process::id()));
+      let _ = fs::remove_dir_all(&root);
+      let dir = root.join("stickers");
+      fs::create_dir_all(dir.join("pics")).expect("stickers dir");
+      (root, dir)
+   }
+
    #[test]
-   fn files_stay_in_the_themes_folder() {
-      let root = std::env::temp_dir().join(format!("sunbird-picture-{}", std::process::id()));
-      let dir = root.join("themes");
-      fs::create_dir_all(dir.join("pics")).expect("themes dir");
+   fn files_stay_in_the_stickers_folder() {
+      let (root, dir) = scratch("picture");
       fs::write(dir.join("in.png"), png(2, 1)).expect("write");
       fs::write(dir.join("pics").join("in.png"), png(2, 1)).expect("write");
       fs::write(root.join("out.png"), png(2, 1)).expect("write");
@@ -305,8 +381,85 @@ mod tests {
    }
 
    #[test]
+   fn symlinks_may_not_lead_out() {
+      let (root, dir) = scratch("picture-links");
+      fs::write(dir.join("in.png"), png(2, 1)).expect("write");
+      fs::write(root.join("out.png"), png(2, 1)).expect("write");
+      std::os::unix::fs::symlink(root.join("out.png"), dir.join("out.png")).expect("link out");
+      std::os::unix::fs::symlink(dir.join("in.png"), dir.join("pics").join("in.png"))
+         .expect("link in");
+      assert!(load("out.png", &dir).is_err());
+      assert!(load("pics/in.png", &dir).is_ok());
+      let _ = fs::remove_dir_all(&root);
+   }
+
+   #[test]
+   fn files_over_32_mb_are_refused() {
+      let (root, dir) = scratch("picture-big");
+      let file = fs::File::create(dir.join("big.png")).expect("create");
+      file.set_len(MAX_BYTES + 1).expect("grow");
+      let err = load("big.png", &dir).expect_err("refused");
+      assert!(err.contains("over 32 MB"), "{err}");
+      let _ = fs::remove_dir_all(&root);
+   }
+
+   #[test]
+   fn sides_over_8192_are_refused() {
+      let err = decode(&png(MAX_DECODE_SIDE + 1, 1)).expect_err("refused");
+      assert!(err.contains("too big"), "{err}");
+      assert!(check_size(MAX_DECODE_SIDE, 1).is_ok());
+   }
+
+   #[test]
+   fn a_webp_reads_as_rgba() {
+      let rgba = [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 64];
+      let mut file = Vec::new();
+      image_webp::WebPEncoder::new(&mut file)
+         .encode(&rgba, 3, 1, image_webp::ColorType::Rgba8)
+         .expect("encode");
+      let picture = decode(&file).expect("decodes");
+      assert_eq!((picture.width, picture.height), (3, 1));
+      assert_eq!(picture.rgba, rgba);
+      let mut opaque = Vec::new();
+      image_webp::WebPEncoder::new(&mut opaque)
+         .encode(&[1, 2, 3, 4, 5, 6], 2, 1, image_webp::ColorType::Rgb8)
+         .expect("encode");
+      let picture = decode(&opaque).expect("decodes");
+      assert_eq!(picture.rgba, [1, 2, 3, 255, 4, 5, 6, 255]);
+   }
+
+   #[test]
+   fn a_gif_reads_its_first_frame_where_it_sits() {
+      let palette = [0, 0, 0, 255, 0, 0, 0, 255, 0];
+      let mut file = Vec::new();
+      {
+         let mut encoder = gif::Encoder::new(&mut file, 4, 4, &palette).expect("header");
+         let mut first = gif::Frame::from_indexed_pixels(2, 2, vec![1, 1, 1, 1], None);
+         (first.left, first.top) = (1, 1);
+         encoder.write_frame(&first).expect("first frame");
+         let second = gif::Frame::from_indexed_pixels(4, 4, vec![2; 16], None);
+         encoder.write_frame(&second).expect("second frame");
+      }
+      let picture = decode(&file).expect("decodes");
+      assert_eq!((picture.width, picture.height), (4, 4));
+      for y in 0..4 {
+         for x in 0..4 {
+            let at = (y * 4 + x) * 4;
+            let expected = if (1..3).contains(&x) && (1..3).contains(&y) {
+               [255, 0, 0, 255]
+            } else {
+               [0, 0, 0, 0]
+            };
+            assert_eq!(picture.rgba[at..at + 4], expected, "pixel {x},{y}");
+         }
+      }
+   }
+
+   #[test]
    fn other_files_are_refused() {
+      assert!(decode(b"BM......").is_err());
       assert!(decode(b"GIF89a....").is_err());
+      assert!(decode(b"RIFF....WEBP broken").is_err());
       assert!(decode(b"\x89PNG\r\n\x1a\n broken").is_err());
    }
 

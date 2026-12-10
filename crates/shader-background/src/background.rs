@@ -50,7 +50,7 @@ struct Shared {
    source:     Option<ShaderSource>,
    /// The percent of the window's size the shader draws at.
    resolution: u8,
-   /// What the theme's `@image` names.
+   /// What the theme's `@image` or `--backdrop-image` names.
    image:      Option<String>,
    program:    Program,
    fallback:   [f32; 4],
@@ -73,8 +73,8 @@ static TURNED_OFF: AtomicU64 = AtomicU64::new(0);
 /// Whether that shader compiled and draws, so it needs frames of its own.
 /// Only changed under the `SHARED` lock.
 static READY: AtomicBool = AtomicBool::new(false);
-/// Sunbird's themes folder, for `@image` files.
-static THEMES: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Sunbird's stickers folder, which the theme's picture is read from.
+static STICKERS: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Whether Sunbird was told this library draws behind the window since it
 /// last stopped.
@@ -116,7 +116,7 @@ pub fn start() {
       warn!("theme shader: Sunbird gave no home folder, so no theme is read");
       return;
    };
-   *THEMES.lock().unwrap_or_else(PoisonError::into_inner) = Some(crate::theme::themes_dir(&home));
+   *STICKERS.lock().unwrap_or_else(PoisonError::into_inner) = Some(home.join("stickers"));
    if crate::query("draw-hooked").as_deref() != Some("true") {
       cannot_draw("Sunbird didn't hook how this Discord build draws its window.");
    } else if !crate::observe_draw(Some(crate::draw_callback)) {
@@ -354,14 +354,17 @@ fn build(generation: u64, source: &ShaderSource, resolution: u8, image: Option<&
 }
 
 /// The picture a shader reading `sunbird_image` gets: what the theme's
-/// `@image` names, or one black pixel when it names none or that can't be
-/// read.
+/// `@image` or `--backdrop-image` names, or one black pixel when it names
+/// none or that can't be read.
 fn load_picture(image: Option<&str>) -> Picture {
    let Some(image) = image else {
-      warn!("theme shader: the shader reads sunbird_image but the theme has no @image");
+      warn!(
+         "theme shader: the shader reads sunbird_image but the theme has no @image or \
+          --backdrop-image"
+      );
       return Picture::missing();
    };
-   let dir = THEMES
+   let dir = STICKERS
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .clone()
@@ -380,7 +383,7 @@ fn load_picture(image: Option<&str>) -> Picture {
          } else {
             image
          };
-         warn!("theme shader: @image {named}: {err}, reading black instead");
+         warn!("theme shader: picture {named}: {err}, reading black instead");
          Picture::missing()
       },
    }

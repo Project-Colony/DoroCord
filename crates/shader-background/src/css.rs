@@ -1,7 +1,8 @@
 //! What this library reads of a theme: its `@shader background { ... }`, the
 //! `@resolution`, `@image`, `@backdrop` and `@mode` header tags, and enough
-//! of its custom properties for the opaque base color. `@shader` extraction
-//! and the tag parsing are Sunbird's `phoenix-themes` (PR 395) as written.
+//! of its custom properties for the opaque base color and the
+//! `--backdrop-image` picture. `@shader` extraction and the tag parsing are
+//! Sunbird's `phoenix-themes` (PR 395) as written.
 //!
 //! Custom properties are read from top-level rules only: `:root`, `html` and
 //! `body` count for both modes, `.theme-dark`, `.theme-darker` and
@@ -76,6 +77,26 @@ impl Theme {
       self
    }
 
+   /// The picture the shader reads: what the `@image` tag names, else the
+   /// `--backdrop-image` custom property.
+   #[must_use]
+   pub fn picture(&self) -> Option<String> {
+      self
+         .image
+         .clone()
+         .or_else(|| parse_image(self.var("--backdrop-image")?))
+   }
+
+   /// Custom property `name` as the theme's `@mode` (dark when it names
+   /// none) sees it: its own mode's rules first, then rules of both.
+   fn var(&self, name: &str) -> Option<&String> {
+      let scoped = match self.mode.unwrap_or(Mode::Dark) {
+         Mode::Dark => &self.dark,
+         Mode::Light => &self.light,
+      };
+      scoped.get(name).or_else(|| self.root.get(name))
+   }
+
    /// The opaque clear standing in for a shader that can't draw: the theme's
    /// `background-base-lowest` (or the tertiary background Sunbird derives it
    /// from), else Discord's own base, in the theme's `@mode` (dark when it
@@ -88,16 +109,11 @@ impl Theme {
          "--background-tertiary",
          "--bg-base-tertiary",
       ];
-      let mode = self.mode.unwrap_or(Mode::Dark);
-      let scoped = match mode {
-         Mode::Dark => &self.dark,
-         Mode::Light => &self.light,
-      };
-      let lookup = |name: &str| scoped.get(name).or_else(|| self.root.get(name));
+      let lookup = |name: &str| self.var(name);
       let base = NAMES
          .iter()
          .find_map(|name| resolve(lookup(name)?, &lookup))
-         .unwrap_or(match mode {
+         .unwrap_or(match self.mode.unwrap_or(Mode::Dark) {
             Mode::Dark => DARK_INK,
             Mode::Light => WHITE,
          });
@@ -421,8 +437,8 @@ fn resolution_percent(percent: f64) -> Option<u8> {
    (percent >= 1.0).then(|| percent.round().clamp(25.0, 100.0) as u8)
 }
 
-/// Reads `@image` as a file name or a `data:` URL, bare, quoted or in
-/// `url(...)` as CSS writes it.
+/// Reads `@image` or `--backdrop-image` as a file name or a `data:` URL,
+/// bare, quoted or in `url(...)` as CSS writes it.
 fn parse_image(value: &str) -> Option<String> {
    let value = value.trim();
    let value = value
@@ -720,6 +736,20 @@ mod tests {
       assert_eq!(dark.fallback(), [0.2, 0.4, 0.0, 1.0]);
       let plain = parse_css(":root { --other: #fff; }").fallback();
       assert_eq!(plain, [17.0 / 255.0, 18.0 / 255.0, 20.0 / 255.0, 1.0]);
+   }
+
+   #[test]
+   fn the_picture_comes_from_the_tag_or_the_custom_property() {
+      let root = parse_css(":root { --backdrop-image: \"background.webp\"; }");
+      assert_eq!(root.picture().as_deref(), Some("background.webp"));
+      let light = "/* @mode light */\n.theme-light { --backdrop-image: url('light.png'); }";
+      assert_eq!(parse_css(light).picture().as_deref(), Some("light.png"));
+      let dark = ".theme-light { --backdrop-image: light.png; }";
+      assert_eq!(parse_css(dark).picture(), None);
+      let tagged = parse_css("/* @image tag.png */\n:root { --backdrop-image: \"prop.png\"; }");
+      assert_eq!(tagged.picture().as_deref(), Some("tag.png"));
+      let empty = parse_css(":root { --backdrop-image: \"\"; }");
+      assert_eq!(empty.picture(), None);
    }
 
    #[test]

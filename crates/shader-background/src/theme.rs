@@ -140,7 +140,7 @@ fn look(home: &Path, seen: &mut Option<Seen>) {
    background::set(
       theme.shader.as_ref(),
       theme.resolution.unwrap_or(100),
-      theme.image.as_deref(),
+      theme.picture().as_deref(),
       theme.fallback(),
    );
 }
