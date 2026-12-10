@@ -31,7 +31,7 @@ use super::{
    register_action,
 };
 
-pub(super) const SERVER_INVITE: &str = "https://discord.gg/qbgpUg4ZFj";
+pub(super) const SERVER_INVITE: &str = concat!(colony::repo!(), "issues");
 
 pub(super) fn render_tab(b: &Builder, mut root: RawDiv) -> RawDiv {
    root = heading(b, root, "Developer");
@@ -645,9 +645,9 @@ fn discord_info_row(b: &Builder) -> Option<RawDiv> {
 fn server_row(b: &Builder) -> RawDiv {
    b.action_row(
       "sunbird-join-server",
-      "Sunbird Discord Server",
-      "Get help, report bugs, and follow new releases.",
-      "Join Server",
+      "Report a problem",
+      "Get help and report bugs on GitHub.",
+      "Open Issues",
       BtnVariant::Secondary,
       BtnSize::Medium,
       Action::JoinServer,
