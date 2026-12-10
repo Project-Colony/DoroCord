@@ -52,16 +52,25 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install "$RUST" --profile minimal
       - run: cargo "+$RUST" build --locked --release -p phoenix-loader
+      # The shader-background plugin's library, for x86_64 only, as its manifest says.
+      - if: matrix.arch == 'x86_64'
+        run: |
+          cargo "+$RUST" build --locked --release -p shader-background
+          cp target/release/libshader_background.so shader-background-linux-x86_64.so
       - run: |
-          max=$(objdump -T target/release/libphoenix.so | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n1)
-          [ "$(printf '%s\nGLIBC_2.35\n' "$max" | sort -V | tail -n1)" = GLIBC_2.35 ] || { echo "::error::libphoenix.so needs $max"; exit 1; }
+          for so in target/release/*.so; do
+            max=$(objdump -T "$so" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n1)
+            [ "$(printf '%s\nGLIBC_2.35\n' "$max" | sort -V | tail -n1)" = GLIBC_2.35 ] || { echo "::error::$so needs $max"; exit 1; }
+          done
       - env:
           ARCH: ${{ matrix.arch }}
         run: cp target/release/libphoenix.so "libphoenix-linux-$ARCH.so"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-linux-${{ matrix.arch }}
-          path: libphoenix-linux-${{ matrix.arch }}.so
+          path: |
+            libphoenix-linux-${{ matrix.arch }}.so
+            shader-background-linux-x86_64.so
           if-no-files-found: error
   # crt-static links the C runtime in, so neither file needs the Visual C++
   # redistributable.
@@ -143,10 +152,15 @@ jobs:
       - run: rustup toolchain install "$RUST" --profile minimal && (cd plugins && rustup toolchain install)
       # As nix/plugins.nix does: no plugins from other repositories' releases.
       - run: echo '[]' > web/external.json
+      # Pins shader-background's library to the copy this release uploads.
       - env:
           ESBUILD: node_modules/.bin/esbuild
           RUSTUP_TOOLCHAIN: ${{ env.RUST }}
-        run: node web/tools/bundle-plugins.ts
+          SHADER_BACKGROUND_NATIVE_LINUX_X86_64_URL: https://github.com/${{ github.repository }}/releases/download/${{ needs.release-please.outputs.tag }}/shader-background-linux-x86_64.so
+        run: |
+          sum=$(sha256sum web/plugins/shader-background-linux-x86_64.so)
+          export SHADER_BACKGROUND_NATIVE_LINUX_X86_64_SHA256=${sum%% *}
+          node web/tools/bundle-plugins.ts
       - run: test -f web/version.json && git diff --exit-code Cargo.lock plugins/Cargo.lock
       - run: sh colony/dist.sh dist launchers/*.exe
       - run: sh colony/guard.sh dist/*
