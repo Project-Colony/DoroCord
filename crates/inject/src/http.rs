@@ -325,6 +325,16 @@ pub fn text(url: &str, limit: Duration) -> misstep::Result<String> {
    Ok(String::from_utf8(body).context("the response is not UTF-8")?)
 }
 
+/// `url`'s body as bytes, within `limit` and [`TEXT_LIMIT`].
+pub fn bytes(url: &str, limit: Duration) -> misstep::Result<Vec<u8>> {
+   let mut body = Vec::new();
+   get(url, limit, TEXT_LIMIT, |chunk| {
+      body.extend_from_slice(chunk);
+      Ok(())
+   })?;
+   Ok(body)
+}
+
 /// Writes `url`'s body to `dest`, within `limit`.
 pub fn download(url: &str, dest: &Path, limit: Duration) -> misstep::Result<()> {
    let mut file = BufWriter::new(File::create(dest).context("creating the download")?);
