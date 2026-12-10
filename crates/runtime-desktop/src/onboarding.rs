@@ -107,8 +107,9 @@ fn spec() -> PageModalSpec {
          ),
          switch(
             "sunbird-onboard-auto-update",
-            "Auto-update Sunbird on launch",
-            "Download the newest Sunbird loader each time the launcher starts Discord.",
+            "Check for updates on launch",
+            "Check for loader and plugin updates when Discord starts. A new loader installs only \
+             when you click Apply.",
             config.auto_update,
             |config, on| config.auto_update = on,
          ),

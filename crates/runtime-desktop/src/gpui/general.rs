@@ -156,8 +156,11 @@ fn startup_card(b: &Builder) -> RawDiv {
       start_card,
       b.switch_row(
          "sunbird-auto-update",
-         "Auto-update Sunbird on launch",
-         Some("Download the newest Sunbird loader each time the launcher starts Discord."),
+         "Check for updates on launch",
+         Some(
+            "Check for loader and plugin updates when Discord starts. A new loader installs only \
+             when you click Apply.",
+         ),
          config.auto_update,
          Action::SetStartupSetting(|config, on| config.auto_update = on),
       ),

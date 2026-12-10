@@ -24,7 +24,7 @@ pub struct LauncherConfig {
    pub auto_start:         bool,
    /// Windows opens Discord in the tray at login.
    pub start_minimized:    bool,
-   /// The launcher downloads a newer loader before each start.
+   /// Each start checks for loader and plugin updates; Apply installs them.
    pub auto_update:        bool,
    /// The loader rewrites `build_expiry`'s state so the build never reads
    /// as expired. On by default; an alpha install outlives its build stamp.
@@ -43,7 +43,7 @@ impl Default for LauncherConfig {
          onboarded:          false,
          auto_start:         true,
          start_minimized:    false,
-         auto_update:        true,
+         auto_update:        false,
          patch_build_expiry: true,
          developer_mode:     false,
          channel:            Channel::Stable,
@@ -215,7 +215,7 @@ mod tests {
          !defaults.onboarded
             && defaults.auto_start
             && !defaults.start_minimized
-            && defaults.auto_update
+            && !defaults.auto_update
             && defaults.patch_build_expiry
             && !defaults.developer_mode
             && defaults.channel == Channel::Stable
@@ -228,17 +228,17 @@ mod tests {
          onboarded:          true,
          auto_start:         false,
          start_minimized:    true,
-         auto_update:        false,
+         auto_update:        true,
          patch_build_expiry: false,
          developer_mode:     true,
          channel:            Channel::Prerelease,
       };
       assert_eq!(LauncherConfig::parse(&config.render()), config);
       let parsed = LauncherConfig::parse(
-         "# comment\r\nauto_update = false\r\nonboarded=yes\nother=true\nauto_start\n",
+         "# comment\r\nauto_update = true\r\nonboarded=yes\nother=true\nauto_start\n",
       );
       assert_eq!(parsed, LauncherConfig {
-         auto_update: false,
+         auto_update: true,
          ..LauncherConfig::default()
       });
       assert_eq!(
