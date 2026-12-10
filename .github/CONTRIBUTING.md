@@ -20,6 +20,39 @@ sh colony/guard.sh target/dev-fast/libphoenix.so
 
 `colony/guard.sh --tree` fails when `Cargo.toml`, `Cargo.lock` or a workflow names a Sunbird host, when the `site=` default of either install script no longer matches the repository in `crates/colony/src/lib.rs`, or when a change undoes one of the fork's network rules, such as the launcher's fetch gate, `verified()` in `crates/runtime/src/update.rs` or the deletion of upstream's `check.yml`, `discord.yml` and `deploy-site.yml` workflows. Its message names the rule that failed. `colony/launcher-test.sh` installs the launcher into a temporary home with `curl` replaced by a logger, and fails if starting the launcher makes a request.
 
+## Trying shader-background before a release
+
+Released builds of the `shader-background` plugin load `libshader_background.so` from the GitHub release, pinned by SHA-256. The runtime downloads nothing when `<home>/native/<sha256>.so` already holds a file with that hash, so a local build can take the place of the release copy. On Linux, `<home>` is `~/.local/share/discord-phoenix/sunbird`. The plugin and the release build cover Linux x86_64 only. The crate itself builds everywhere: Linux arm64 gets the full drawer, and other systems get a stub that refuses to start.
+
+1. Build the library and keep its hash:
+
+   ```sh
+   cargo build --locked --release -p shader-background
+   sha=$(sha256sum target/release/libshader_background.so | cut -d' ' -f1)
+   ```
+
+2. Copy it where the runtime keeps saved libraries:
+
+   ```sh
+   install -Dm644 target/release/libshader_background.so ~/.local/share/discord-phoenix/sunbird/native/"$sha".so
+   ```
+
+3. Bundle the plugin with that hash. The URL has to be https, but the runtime never fetches it while the saved copy matches, so a made-up release name works. Set `ESBUILD` if esbuild is not on `PATH`.
+
+   ```sh
+   SHADER_BACKGROUND_NATIVE_LINUX_X86_64_URL=https://github.com/Project-Colony/DoroCord/releases/download/local/shader-background-linux-x86_64.so \
+   SHADER_BACKGROUND_NATIVE_LINUX_X86_64_SHA256="$sha" \
+     node web/tools/bundle-plugins.ts --out /tmp/shader-dev shader-background
+   ```
+
+4. Install `/tmp/shader-dev/shader-background.js` with the + File button in Settings > Plugins, or copy it into `<home>/plugins/` and restart DoroCord. + File starts the plugin right away and does not save a bundle that throws while starting.
+
+5. Allow the plugin's native code when DoroCord asks, then restart when it asks again. The library adds a Vulkan layer before Discord's own code runs, so it draws from the next start on.
+
+6. Put a picture at `<home>/stickers/background.webp`, copy `colony/themes/doro-wallpaper.theme.css` into `<home>/themes/`, and pick Doro · Wallpaper in the Themes tab. The library reads the format from the file's contents, so any PNG, JPEG, WebP or GIF (first frame only) works under that name, up to 32 MB, 8192 px a side and 40 million pixels. Without one the theme draws cream paper with pink dots.
+
+Every new build of the library has a new hash, so DoroCord asks about its native code again. Once a release ships the plugin, the Updater may offer the released copy in place of the local one.
+
 ## Merging an upstream tag
 
 Sunbird's tags are merged one at a time, each through its own pull request. The commands below use `v0.9.0` as the example. Once per clone:

@@ -144,6 +144,18 @@ const wasmManifest = (bytes: Buffer): Packed['manifest'] | undefined => {
   return scan(0, bytes.length);
 };
 
+// shader-background's library, pinned into its bundle as SHADER_BACKGROUND_NATIVE. Without both variables the
+// bundle has no library and the plugin fails to start.
+const shaderBackgroundNative = (): string[] => {
+  const url = process.env.SHADER_BACKGROUND_NATIVE_LINUX_X86_64_URL;
+  const sha256 = process.env.SHADER_BACKGROUND_NATIVE_LINUX_X86_64_SHA256;
+  if (!url && !sha256) return [];
+  if (!url?.startsWith('https://') || !/^[0-9a-f]{64}$/i.test(sha256 ?? '')) {
+    throw new Error('SHADER_BACKGROUND_NATIVE_LINUX_X86_64_URL must be https and _SHA256 64 hex digits, set together');
+  }
+  return [`--define:SHADER_BACKGROUND_NATIVE=${JSON.stringify({ url, sha256 })}`];
+};
+
 const index: Listed[] = [];
 const wasm: string[] = [];
 for (const name of readdirSync(`${root}plugins`).sort()) {
@@ -152,7 +164,8 @@ for (const name of readdirSync(`${root}plugins`).sort()) {
   const manifest: Phoenix.Manifest = (await import(pathToFileURL(`${root}plugins/${name}/manifest.ts`).href)).default;
   // Unlisted plugins, like the API demo, ship only in dev builds.
   if (manifest.unlisted && !dev) continue;
-  const r = spawnSync(esbuild, [entry, '--bundle', '--format=iife', '--target=es2023', '--log-level=warning', `--banner:js=${banner(manifest)}`, `--outfile=${out}${name}.js`],
+  const defines = name === 'shader-background' ? shaderBackgroundNative() : [];
+  const r = spawnSync(esbuild, [entry, '--bundle', '--format=iife', '--target=es2023', '--log-level=warning', `--banner:js=${banner(manifest)}`, ...defines, `--outfile=${out}${name}.js`],
     { stdio: 'inherit' });
   if (r.status !== 0) process.exit(r.status ?? 1);
   index.push({
