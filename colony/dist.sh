@@ -1,0 +1,22 @@
+#!/bin/sh
+# Builds a release's files in $1 from web/ after bundle-plugins.ts, plus the extra files given after it
+# (the Windows launchers). Explicit list: web/plugins also holds Android Frida gadgets, which never ship.
+set -eu
+out=$1; shift
+# global-badges calls badges.equicord.org at start; no-haptics is mobile-only.
+exclude='["global-badges","no-haptics"]'
+fail() { echo "dist: $1" >&2; exit 1; }
+mkdir -p "$out"
+jq --argjson ex "$exclude" 'map(select(.name as $n | $ex | index($n) | not))' web/plugins/index.json >"$out/index.json"
+jq --argjson ex "$exclude" '.plugins |= with_entries(select(.key as $k | $ex | index($k) | not))
+   | .wasm_plugins |= with_entries(select(.key as $k | $ex | index($k) | not))' web/version.json >"$out/version.json"
+jq 'del(.android)' web/discord.json >"$out/discord.json"
+jq -r '.[] | "\(.name).\(.format // "js")"' "$out/index.json" | while IFS= read -r f; do cp "web/plugins/$f" "$out/"; done
+cp web/plugins/libphoenix-linux-*.so "$out/"
+for dll in web/plugins/phoenix-windows-*.dll; do [ ! -e "$dll" ] || cp "$dll" "$out/"; done
+cp scripts/sunbird-linux.sh scripts/install-discord.sh "$@" "$out/"
+jq -e '.launcher_crcs == {} and .discord_loaders == {}' "$out/version.json" >/dev/null || fail 'version.json lists launchers or old loaders'
+loader=$(jq -r .loader "$out/version.json")
+for f in "$out"/libphoenix-*.so "$out"/phoenix-*.dll; do
+   [ ! -e "$f" ] || grep -qaF "phoenix-version:$loader;" "$f" || fail "$f is not loader $loader"
+done
