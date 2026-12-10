@@ -258,8 +258,8 @@ if (dev) process.exit(0);
 writeFileSync(`${out}index.json`, JSON.stringify(index, null, 2) + '\n');
 // crates/runtime/src/update.rs marks the version as `phoenix-version:<version>;`. An older loader has none: `0`
 // is older than every build, so nobody is told to update to it.
-// Without the Android loader (a desktop-only build, `scripts/dev.ps1 -Desktop`) there is no version to ship.
-const so = `${out}libphoenix-android-arm64.so`;
+// Without the x86_64 Linux loader there is no version to ship.
+const so = `${out}libphoenix-linux-x86_64.so`;
 if (existsSync(so)) {
   const loader = readFileSync(so, 'latin1').match(/phoenix-version:([\w.-]+);/)?.[1] ?? '0';
   // Loaders up to 0.6.0 cap downloads at 8 MiB and fetch these names, so they get the 0.5.1 release's
@@ -308,6 +308,6 @@ if (existsSync(so)) {
     JSON.stringify({ loader, loader_crcs, launcher_crcs, plugins, wasm_plugins, discord_loaders }, null, 2) + '\n',
   );
 } else {
-  console.log('no libphoenix-android-arm64.so, leaving web/version.json as it is');
+  console.log('no libphoenix-linux-x86_64.so, leaving web/version.json as it is');
 }
 console.log(`bundled ${index.map((p) => p.name).join(', ')}`);
