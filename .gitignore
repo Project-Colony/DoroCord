@@ -104,3 +104,6 @@
 
 !colony/
 !colony/*
+
+# Personal pictures for local builds and tests; never published
+assets/local/
