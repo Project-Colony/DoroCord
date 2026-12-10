@@ -7,7 +7,6 @@
 mod accessories;
 mod avatar_viewer;
 mod backdrop;
-mod badges;
 mod builtins;
 mod cache;
 mod call_buttons;
@@ -515,7 +514,6 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(target_os = "linux")]
    feature("titlebar", || titlebar::install(&image, &ix));
    feature("toolbar", || toolbar::install(&image, &ix));
-   feature("badges", || badges::install(&image, &ix));
    feature("emoji", || emoji::install(&image, &ix));
    feature("sticker", || sticker::install(&image, &ix));
    #[cfg(any(x86_desktop, arm64_desktop))]
