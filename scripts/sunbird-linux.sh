@@ -198,10 +198,10 @@ fi
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 
 mkdir -p "$home" "$data/applications"
-# The launcher brings the loader up to the site's version before each start,
-# and keeps the one it has when offline. Each run downloads to its own file, so
-# two starts at once never load a half-written one. It is written beside and
-# renamed into place, since a running launcher may be what rewrites it.
+# The launcher never downloads: the installer fetches the loader once (--update
+# with SUNBIRD_INSTALLING=1) and Sunbird's Updater replaces it after checking its
+# signature. It is written beside and renamed into place, since a running
+# launcher may be what rewrites it.
 cat >"$home/sunbird.new" <<EOF
 #!/bin/sh
 home=$(q "$home")
@@ -209,7 +209,8 @@ site=$(q "$site")
 discord=$(q "$discord")
 loader=$(q "$loader")
 platform=$(q "$platform")
-fetch() { curl -fsSL --proto $proto --proto-redir =https "\$@" 2>/dev/null; }
+# Only the installer's --update run downloads; a start makes no request, whatever calls fetch.
+fetch() { [ -n "\${SUNBIRD_INSTALLING:-}" ] && curl -fsSL --proto $proto --proto-redir =https "\$@" 2>/dev/null; }
 # CRC-32 as version.json lists it: gzip's trailer holds it, little-endian.
 crc32() { gzip -c <"\$1" | tail -c8 | od -An -N4 -tu4 | tr -d ' \\n'; }
 # "<release> <version> <crc>" of the loader version.json's discord_loaders
@@ -265,22 +266,6 @@ if [ "\${1:-}" = --update ] || [ ! -f "\$home/libphoenix.so" ] || [ "\$have" != 
    manifest=\$(fetch --max-time 5 "\$base/version.json")
    version=\$(printf '%s\\n' "\$manifest" | sed -n 's/.*"loader": *"\([^"]*\)".*/\1/p')
 fi
-# A changed installer on the site rewrites this launcher, and the new one
-# carries on with this start. Any failure keeps this one.
-crc=\$(printf '%s\\n' "\$manifest" | sed -n 's/.*"sunbird-linux.sh": *\([0-9]*\).*/\1/p')
-if [ -n "\$crc" ] && [ "\${1:-}" != --update ] && [ -z "\${SUNBIRD_SELF_UPDATED:-}" ] &&
-   ! grep -qx 'auto_update=false' "\$conf" 2>/dev/null &&
-   [ "\$crc" != "\$(cat "\$home/installer.crc" 2>/dev/null)" ]; then
-   tmp=\$(mktemp "\$home/installer.XXXXXX")
-   if fetch --max-time 30 -o "\$tmp" "\$base/plugins/sunbird-linux.sh" &&
-      [ "\$(head -c 9 "\$tmp")" = '#!/bin/sh' ] && [ "\$(crc32 "\$tmp")" = "\$crc" ] &&
-      SUNBIRD_SITE=\$site sh "\$tmp" --launcher-only "\$discord" >/dev/null 2>&1; then
-      rm -f "\$tmp"
-      exec env SUNBIRD_SELF_UPDATED=1 "\$home/sunbird" "\$@"
-   fi
-   rm -f "\$tmp"
-fi
-unset SUNBIRD_SELF_UPDATED
 # The Discord build this start runs: one Sunbird's Updater tab staged, which
 # the swap below moves in, else the one install-discord.sh recorded, else the
 # one Sunbird last saw in this AppImage (its runtime keys that by the file's
@@ -335,7 +320,7 @@ fi
 [ "\${1:-}" = --update ] && exit 0
 # Without the loader Discord would only show its access gate.
 if [ ! -f "\$home/libphoenix.so" ]; then
-   msg="Sunbird hasn't been downloaded yet. Check your connection and open Sunbird again."
+   msg="Sunbird isn't installed. Run its installer again."
    command -v notify-send >/dev/null 2>&1 && notify-send -a Sunbird Sunbird "\$msg"
    echo "\$msg" >&2
    exit 1
@@ -441,10 +426,10 @@ fi
 # Discord without Sunbird.
 echo "Downloading Sunbird${channel:+ ($channel)}..."
 rm -f "$home/version"
-SUNBIRD_CHANNEL=$channel "$home/sunbird" --update
+SUNBIRD_INSTALLING=1 SUNBIRD_CHANNEL=$channel "$home/sunbird" --update
 if [ -f "$home/libphoenix.so" ]; then
    echo "Sunbird is installed. Open \"Sunbird\" from your app menu to start Discord with it."
 else
-   echo "Installed, but downloading Sunbird failed. It will retry each time you open it." >&2
+   echo "Installed, but downloading Sunbird failed. Run this installer again to retry." >&2
 fi
 echo "It runs Discord from $discord: if you move or replace that file, run this again."

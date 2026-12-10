@@ -182,9 +182,9 @@ fn spawn_after_exit(launcher: &Path, pid: u32) -> std::io::Result<()> {
       .map(drop)
 }
 
-/// [`update_launcher`] with the last check's CRC-32s, only logged.
+/// Launchers change only when the user reruns the installer: nothing is fetched or run.
 pub fn refresh_launcher() {
-   match update_launcher(&update::launcher_crcs()) {
+   match update_launcher(&BTreeMap::new()) {
       Ok(true) => log::info!("launcher: replaced with the site's"),
       Ok(false) => {},
       Err(err) => log::warn!("launcher: {err}"),
