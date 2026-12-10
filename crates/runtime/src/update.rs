@@ -205,7 +205,7 @@ pub fn discord_builds() -> Result<Vec<u8>, crate::fetch::FetchError> {
 /// channels checks the Discord build the target is tested with first.
 /// Blocks on the network.
 pub fn discord_builds_of(channel: Channel) -> Result<Vec<u8>, crate::fetch::FetchError> {
-   discord_builds_with(channel, crate::fetch::get)
+   discord_builds_with(channel, verified)
 }
 
 /// [`discord_builds`] over `get`.
@@ -351,8 +351,7 @@ pub struct DiscordLoader {
 
 impl Site {
    pub(crate) fn fetch() -> Result<Self, String> {
-      let body =
-         crate::fetch::get(&format!("{}version.json", assets())).map_err(|err| err.to_string())?;
+      let body = verified(&format!("{}version.json", assets())).map_err(|err| err.to_string())?;
       serde_json::from_slice(&body).map_err(|err| format!("version.json: {err}"))
    }
 
@@ -572,7 +571,7 @@ pub fn fetch_catalog() {
       *catalog = Catalog::Loading;
    }
    thread::spawn(|| {
-      let fetched = crate::fetch::get(&format!("{}index.json", assets()))
+      let fetched = verified(&format!("{}index.json", assets()))
          .map_err(|err| err.to_string())
          .and_then(|body| {
             serde_json::from_slice::<Vec<Listed>>(&body).map_err(|err| err.to_string())
@@ -598,7 +597,12 @@ pub fn install_listed(name: &str) -> Result<crate::installer::Installed, crate::
       .iter()
       .any(|plugin| plugin.name == name && plugin.format == Format::Wasm));
    let format = if wasm { Format::Wasm } else { Format::Js };
-   crate::install(&format!("{}{name}.{}", assets(), format.extension()))
+   let file = format!("{name}.{}", format.extension());
+   let url = format!("{}{file}", assets());
+   // add() saves under the name, so it is cleaned as a pasted link's would be.
+   // verified() refuses files the signed SHA256SUMS does not list.
+   let name = crate::installer::name_of(&url, &[&file], None)?;
+   crate::add(name, verified(&url)?, &url, None)
 }
 
 /// Installs `item` from the catalog that lists it: the site's, or the
@@ -765,15 +769,31 @@ pub fn download_verified(asset: &str, magic: &[u8], expected_crc: u32) -> Result
 
 /// [`download_verified`] from the latest GitHub release instead of the site.
 pub fn download_released(asset: &str, magic: &[u8], expected_crc: u32) -> Result<Vec<u8>, String> {
-   let bytes = crate::fetch::get(&format!("{RELEASES}{asset}"))
-      .map_err(|err| format!("download {asset}: {err}"))?;
+   let bytes =
+      verified(&format!("{RELEASES}{asset}")).map_err(|err| format!("download {asset}: {err}"))?;
    verify_asset(asset, magic, expected_crc, &bytes)?;
    Ok(bytes)
 }
 
 fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
-   crate::fetch::get(&format!("{}{asset}", assets()))
-      .map_err(|err| format!("download {asset}: {err}"))
+   verified(&format!("{}{asset}", assets())).map_err(|err| format!("download {asset}: {err}"))
+}
+
+/// GETs `url` and checks it against its release's signed `SHA256SUMS`.
+// shortcut: fetches SHA256SUMS and its .sig again for every file (2 small GETs
+// each); cache them per check if update traffic grows.
+fn verified(url: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
+   let (base, name) = url.rsplit_once('/').unwrap_or(("", url));
+   let sums = crate::fetch::get(&format!("{base}/{}", colony::SUMS))?;
+   let sig = crate::fetch::get(&format!("{base}/{}.sig", colony::SUMS))?;
+   let bytes = crate::fetch::get(url)?;
+   colony::check(&sums, &sig, name, &bytes).map_err(|message| {
+      crate::fetch::FetchError::Platform {
+         url: url.to_owned(),
+         message,
+      }
+   })?;
+   Ok(bytes)
 }
 
 fn verify_asset(asset: &str, magic: &[u8], expected: u32, bytes: &[u8]) -> Result<(), String> {
