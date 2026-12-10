@@ -31,3 +31,17 @@ jobs:
       - run: cargo "+$RUST" test --locked -p colony -p phoenix-runtime -p phoenix-runtime-desktop
       - run: cargo "+$RUST" build --locked --profile dev-fast -p phoenix-loader
       - run: sh colony/guard.sh target/dev-fast/libphoenix.so
+  windows:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST-x86_64-pc-windows-msvc" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo "+$RUST-x86_64-pc-windows-msvc" build --locked --profile dev-fast -p phoenix-loader -p phoenix-inject
+      - run: cargo "+$RUST-x86_64-pc-windows-msvc" test --locked -p phoenix-inject

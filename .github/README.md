@@ -1,12 +1,12 @@
 # DoroCord
 
-DoroCord is a fork of [Sunbird](https://github.com/sunbird-tools/sunbird), a client mod for Discord Phoenix, Discord's native Rust client. This repository builds and publishes its own releases, for Linux on x86-64 and arm64.
+DoroCord is a fork of [Sunbird](https://github.com/sunbird-tools/sunbird), a client mod for Discord Phoenix, Discord's native Rust client. This repository builds and publishes its own releases, for Linux and Windows on x86-64 and arm64.
 
 The mod itself is Sunbird's. The fork changes where it downloads from and what it checks:
 
 - Release files come from this repository's GitHub releases. Shipped code names no Sunbird server, and CI fails when a built release file, or a source file that releases depend on, names one (`colony/guard.sh`).
 - Each release has a `SHA256SUMS` file signed with Ed25519. The client checks every file it takes from a release (`version.json`, `discord.json`, the plugin index, loaders and plugins). It refuses a file that is missing from the list or does not match it, and a list that no key in `crates/colony/src/lib.rs` signed.
-- The Linux launcher makes no network request when it starts Discord. The "Check for updates on launch" setting is off by default, and a new loader installs only when you click Apply Updates in Sunbird's settings.
+- The Linux launcher makes no network request when it starts Discord. The "Check for updates on launch" setting is off by default, and a new loader installs only when you click Apply Updates in Sunbird's settings. The Windows launcher downloads `phoenix.dll` only when it is missing or the update channel changed, and checks it against the signed `SHA256SUMS` before using it. It never replaces itself.
 - The plugin catalog leaves out `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for mobile only.
 - Releases hold no macOS, Android or iOS builds, and `install-discord.sh` runs on Linux only.
 
@@ -20,9 +20,11 @@ The script lists Discord Phoenix builds, with the build the release pins first, 
 
 To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. It removes the Discord folder, removes the launcher if it starts that Discord, and keeps your Discord login.
 
+On Windows, run `sunbird-windows-x86_64.exe` or `sunbird-windows-aarch64.exe` from the [latest release](https://github.com/Project-Colony/DoroCord/releases/latest). It copies itself to `%LOCALAPPDATA%\Sunbird\sunbird.exe` with Start Menu and Desktop shortcuts. It then starts the Discord Phoenix install it finds under `%LOCALAPPDATA%`, and asks which one when it finds several. `sunbird.exe --uninstall` removes it.
+
 The client, its menus and its install paths still use the Sunbird name. An upstream Sunbird install uses the same paths, so keep only one of the two on a machine.
 
-The install scripts check no signature. They come from GitHub over the same TLS connection as anything they could check, so as with any `curl | sh`, their trust rests on GitHub's HTTPS. The client checks signatures on everything it downloads after the install.
+Nothing checks a signature on the install scripts or on the Windows launcher you download. They come from GitHub over the same TLS connection as anything they could check, so as with any `curl | sh`, their trust rests on GitHub's HTTPS. The client checks signatures on everything it downloads after the install.
 
 Report problems in this repository's [issues](https://github.com/Project-Colony/DoroCord/issues).
 
