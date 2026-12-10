@@ -17,7 +17,9 @@ env:
   RUST: 1.99.1
 jobs:
   linux:
-    runs-on: ubuntu-22.04
+    # Tests link executables, which need every symbol: sunhook's shadowhook code calls
+    # strlcpy, which glibc only has from 2.38. Releases still build on 22.04 (release.yml).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
