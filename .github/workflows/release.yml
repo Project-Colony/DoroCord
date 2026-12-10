@@ -1,6 +1,6 @@
 name: release
 # release-please keeps a release PR open from conventional commits. Merging it
-# creates a draft colony-v* release with its tag; the jobs below build its
+# creates a draft dorocord-v* release with its tag; the jobs below build its
 # files, sign SHA256SUMS and publish the draft, so releases/latest moves only
 # once every file is in place.
 on:

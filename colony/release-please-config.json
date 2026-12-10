@@ -7,7 +7,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
-      "component": "colony",
+      "component": "dorocord",
       "initial-version": "0.1.0",
       "changelog-path": "colony/CHANGELOG.md",
       "version-file": "colony/version.txt"

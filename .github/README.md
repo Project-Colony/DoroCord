@@ -43,7 +43,7 @@ fcf3115e1b36e77d5e7dc895e3ca0f82cc500b21dd26b4520722fce47d8eb4c2
 Take the key from the source at the release's tag, not from the release, so a modified release cannot bring its own key. In bash, with OpenSSL 3.0 or newer, GNU coreutils and the GitHub CLI:
 
 ```sh
-tag=colony-v0.1.0
+tag=dorocord-v0.1.0
 git clone --depth 1 --branch "$tag" https://github.com/Project-Colony/DoroCord
 gh release download "$tag" -R Project-Colony/DoroCord -D rel
 cd rel

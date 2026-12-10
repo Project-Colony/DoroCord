@@ -75,4 +75,4 @@ gh pr create --title "feat: merge upstream v0.9.0"
 
 Merge it with "Create a merge commit". A squash or rebase merge leaves upstream's original commits out of `main`'s history, and the next `git merge-base` returns the wrong base. Upstream's commit titles (`area: text`) are not conventional, so release-please skips them, and the `feat:` merge title makes the minor bump.
 
-Push branches only, never `--tags`. Upstream's `v*` tags do not belong in this repository, whose release tags are `colony-v*`.
+Push branches only, never `--tags`. Upstream's `v*` tags do not belong in this repository, whose release tags are `dorocord-v*`.
