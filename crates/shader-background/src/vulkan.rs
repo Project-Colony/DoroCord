@@ -2327,8 +2327,9 @@ unsafe extern "system" fn begin_render_pass(
    ARMED.set(false);
    MISSED.store(0, Ordering::Relaxed);
    let surface = seen.as_ref().map_or(0, |seen| seen.surface);
+   let swapchain = seen.as_ref().and_then(|seen| seen.swapchain);
    if !TOLD_FOUND.swap(true, Ordering::Relaxed) {
-      let into = seen.and_then(|seen| seen.swapchain).map_or_else(
+      let into = swapchain.map_or_else(
          || "a guess".to_owned(),
          |[width, height]| format!("{width}x{height}"),
       );
@@ -2368,7 +2369,7 @@ unsafe extern "system" fn begin_render_pass(
    };
    // SAFETY: the caller's begin info with its clear values replaced, which
    // outlive the call.
-   unsafe { begin_with_background(cmd, next, &ours, contents, pass, surface, &job) };
+   unsafe { begin_with_background(cmd, next, &ours, contents, pass, (surface, swapchain), &job) };
 }
 
 /// Records what the app set while armed, before calling down the chain.
@@ -2408,6 +2409,8 @@ unsafe extern "system" fn set_scissor(cmd: Handle, first: u32, count: u32, sciss
 
 /// Begins the window pass `begin` describes with `next` and draws the
 /// background into it, after the shader's `state` pass when it has one.
+/// `window` is the surface the pass presents to and its swapchain's extent,
+/// when known.
 ///
 /// # Safety
 ///
@@ -2419,7 +2422,7 @@ unsafe fn begin_with_background(
    begin: &RenderPassBeginInfo,
    contents: u32,
    pass: WindowPass,
-   surface: u64,
+   window: (u64, Option<[u32; 2]>),
    job: &Job,
 ) {
    let ready = match &job.program {
@@ -2431,10 +2434,21 @@ unsafe fn begin_with_background(
       unsafe { next(cmd, begin, contents) };
       return;
    };
-   let mut uniforms = window_uniforms(begin.area, surface, job);
+   let (surface, swapchain) = window;
+   // With damage tracking on, a pass may redraw only part of the window, and
+   // the shader still sees all of it.
+   let area = swapchain.map_or(begin.area, |[width, height]| {
+      Rect {
+         x: 0,
+         y: 0,
+         width,
+         height,
+      }
+   });
+   let mut uniforms = window_uniforms(area, surface, job);
    let read = std::panic::catch_unwind(AssertUnwindSafe(|| {
       // SAFETY: forwarded from the caller; no pass is begun yet.
-      unsafe { feed(cmd, begin.area, job, bytecode, &mut uniforms) }
+      unsafe { feed(cmd, area, job, bytecode, &mut uniforms) }
    }))
    .unwrap_or_else(panicked);
    // SAFETY: forwarded from the caller.
@@ -2457,7 +2471,11 @@ unsafe fn begin_with_background(
       .unwrap_or_else(panicked)
    });
    match drawn {
-      Ok(()) => crate::present_again(main_window().is_none_or(|main| input::read(main).focused)),
+      // A static shader draws again only when GPUI does.
+      Ok(()) if job.animated => {
+         crate::present_again(main_window().is_none_or(|main| input::read(main).focused));
+      },
+      Ok(()) => {},
       Err(err) => fail(job.generation, &err),
    }
 }

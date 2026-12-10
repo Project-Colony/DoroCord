@@ -194,11 +194,51 @@ pub fn reads_image(source: &ShaderSource) -> bool {
 #[cfg(any(windows, target_os = "linux", test))]
 #[must_use]
 pub fn reads_audio(source: &ShaderSource) -> bool {
+   reads_field(&uncommented(&source.code), "audio")
+}
+
+/// The `sunbird` fields that change on their own, between GPUI's draws.
+const FRAME_FIELDS: [&str; 15] = [
+   "time",
+   "mouse",
+   "mouse_down",
+   "focused",
+   "frame",
+   "date",
+   "audio",
+   "message",
+   "mention",
+   "dm",
+   "sent",
+   "typing",
+   "voice_changed",
+   "in_voice",
+   "messages",
+];
+
+/// Whether `source` draws something new without GPUI drawing: it reads a
+/// `sunbird` field that changes on its own, or keeps a `state` pass. Such a
+/// shader needs frames of its own; any other draws only when GPUI does.
+/// Fields count as in [`reads_audio`], so a read from a copy does.
+#[must_use]
+pub fn animated(source: &ShaderSource) -> bool {
+   // Theme input: scan nothing that check() refuses anyway.
+   if source.code.len() > MAX_SOURCE_BYTES {
+      return false;
+   }
    let code = uncommented(&source.code);
+   FRAME_FIELDS.iter().any(|field| reads_field(&code, field))
+      || tokens(&code)
+         .windows(2)
+         .any(|pair| matches!(pair, [Token::Word("fn"), Token::Word(STATE_ENTRY)]))
+}
+
+/// Whether `code`, without its comments, reads a field `name` of anything.
+fn reads_field(code: &str, name: &str) -> bool {
    code.match_indices('.').any(|(at, _)| {
       code[at + 1..]
          .trim_start()
-         .strip_prefix("audio")
+         .strip_prefix(name)
          .is_some_and(|rest| !rest.starts_with(|c: char| c == '_' || c.is_alphanumeric()))
    })
 }
@@ -1516,6 +1556,42 @@ fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
       assert!(reads_audio(&main("let s = sunbird; return s . audio;")));
       assert!(!reads_audio(&main("let audio = 1.0; return vec4f(audio);")));
       assert!(!reads_audio(&main("return vec4f(sunbird.audio_ish);")));
+   }
+
+   #[test]
+   fn only_moving_shaders_are_animated() {
+      let main = |body: &str| {
+         source(&format!(
+            "@fragment fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {{ {body} }}"
+         ))
+      };
+      let wallpaper = main(
+         "let dot = fract(pos.xy / (18.0 * sunbird.scale)); let paper = vec4f(1.0, 0.96, 0.94, \
+          1.0); if sunbird_image_size().x > 1.0 { return sunbird_image(sunbird_cover(pos.xy)); } \
+          return paper * dot.x / sunbird.resolution.x;",
+      );
+      assert!(!animated(&wallpaper));
+      assert!(animated(&main("return vec4f(sin(sunbird.time));")));
+      assert!(animated(&main(
+         "let s = sunbird; return vec4f(s.mouse / s.resolution, 0.0, 1.0);"
+      )));
+      assert!(!animated(&main(
+         "// sunbird.time, s.mouse\n/* sunbird.date */ return vec4f(1.0);"
+      )));
+      assert!(!animated(&main(
+         "let frame_ish = sunbird.scale; return vec4f(frame_ish);"
+      )));
+      let state = source(
+         "@fragment fn state(@builtin(position) pos: vec4f) -> @location(0) vec4f { return \
+          sunbird_buffer(pos.xy); }\n@fragment fn main(@builtin(position) pos: vec4f) -> \
+          @location(0) vec4f { return sunbird_buffer(pos.xy); }",
+      );
+      assert!(animated(&state));
+      let oversized = main(&format!(
+         "return vec4f(sin(sunbird.time)); {}",
+         " ".repeat(MAX_SOURCE_BYTES)
+      ));
+      assert!(!animated(&oversized));
    }
 
    /// A shader indexing an array with what it computes.

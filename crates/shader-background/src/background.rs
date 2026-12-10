@@ -52,6 +52,8 @@ struct Shared {
    resolution: u8,
    /// What the theme's `@image` or `--backdrop-image` names.
    image:      Option<String>,
+   /// Whether the source draws something new between GPUI's draws.
+   animated:   bool,
    program:    Program,
    fallback:   [f32; 4],
    started:    Instant,
@@ -70,8 +72,8 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 static UNDRAWABLE: Mutex<Option<String>> = Mutex::new(None);
 /// The last generation turned off, so each shader is told about once.
 static TURNED_OFF: AtomicU64 = AtomicU64::new(0);
-/// Whether that shader compiled and draws, so it needs frames of its own.
-/// Only changed under the `SHARED` lock.
+/// Whether that shader compiled and draws, so it needs frames of its own
+/// when animated. Only changed under the `SHARED` lock.
 static READY: AtomicBool = AtomicBool::new(false);
 /// Sunbird's stickers folder, which the theme's picture is read from.
 static STICKERS: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -101,6 +103,8 @@ pub struct Job {
    pub program:    Program,
    pub fallback:   [f32; 4],
    pub time:       f32,
+   /// Whether to ask for the next frame right after this one.
+   pub animated:   bool,
 }
 
 /// Starts drawing: reads what Sunbird located, registers the draw callback
@@ -218,6 +222,7 @@ pub fn set(source: Option<&ShaderSource>, resolution: u8, image: Option<&str>, f
       source: source.cloned(),
       resolution,
       image: image.map(str::to_owned),
+      animated: source.is_some_and(shader::animated),
       program: Program::Pending,
       fallback,
       started: Instant::now(),
@@ -438,6 +443,7 @@ pub fn job() -> Option<Job> {
             program:    current.program.clone(),
             fallback:   current.fallback,
             time:       current.started.elapsed().as_secs_f32(),
+            animated:   current.animated,
          }
       });
    drop(shared);
@@ -452,9 +458,10 @@ fn drawable() -> bool {
 fn changed() {
    static WARNED: AtomicBool = AtomicBool::new(false);
    // A compile, a theme change and unload can reach here from different threads.
-   let _shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
-   let ready = READY.load(Ordering::Acquire);
-   if !crate::keep_frames(ready) && ready && !WARNED.swap(true, Ordering::Relaxed) {
+   let shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+   // A static shader draws only when GPUI does, which keeps damage tracking.
+   let keep = READY.load(Ordering::Acquire) && shared.as_ref().is_some_and(|s| s.animated);
+   if !crate::keep_frames(keep) && keep && !WARNED.swap(true, Ordering::Relaxed) {
       warn!("theme shader: Sunbird couldn't keep frames running on this build");
    }
 }
