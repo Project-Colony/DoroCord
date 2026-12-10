@@ -6,7 +6,7 @@ The mod itself is Sunbird's. The fork changes where it downloads from and what i
 
 - Release files come from this repository's GitHub releases. Shipped code names no Sunbird server, and CI fails when a built release file, or a source file that releases depend on, names one (`colony/guard.sh`).
 - Each release has a `SHA256SUMS` file signed with Ed25519. The client checks every file it takes from a release (`version.json`, `discord.json`, the plugin index, loaders and plugins). It refuses a file that is missing from the list or does not match it, and a list that no key in `crates/colony/src/lib.rs` signed.
-- The Linux launcher makes no network request when it starts Discord. The "Check for updates on launch" setting is off by default, and a new loader installs only when you click Apply Updates in DoroCord's settings. The Windows launcher downloads `phoenix.dll` only when it is missing or the update channel changed, and checks it against the signed `SHA256SUMS` before using it. It never replaces itself.
+- The Linux launcher makes no network request when it starts Discord. DoroCord itself checks this repository's latest release when Discord starts ("Check for updates on launch", on by default) and tells you when one is out. A new loader installs only when you click Apply Updates, after its signature is checked. The Windows launcher downloads `phoenix.dll` only when it is missing or the update channel changed, and checks it against the signed `SHA256SUMS` before using it. It never replaces itself.
 - The plugin catalog leaves out `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for mobile only.
 - Releases hold no macOS, Android or iOS builds, and `install-discord.sh` runs on Linux only.
 

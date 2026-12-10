@@ -43,7 +43,7 @@ impl Default for LauncherConfig {
          onboarded:          false,
          auto_start:         true,
          start_minimized:    false,
-         auto_update:        false,
+         auto_update:        true,
          patch_build_expiry: true,
          developer_mode:     false,
          channel:            Channel::Stable,
@@ -215,7 +215,7 @@ mod tests {
          !defaults.onboarded
             && defaults.auto_start
             && !defaults.start_minimized
-            && !defaults.auto_update
+            && defaults.auto_update
             && defaults.patch_build_expiry
             && !defaults.developer_mode
             && defaults.channel == Channel::Stable
