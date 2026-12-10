@@ -48,8 +48,10 @@ main() {
 
    case $(uname -s) in
       Linux) os=linux platform=linux ;;
-      Darwin) os=macos platform=osx ;;
-      MINGW* | MSYS* | CYGWIN*) os=windows platform=win ;;
+      Darwin | MINGW* | MSYS* | CYGWIN*)
+         echo "This installer supports Linux only. On Windows, download sunbird-windows-*.exe from ${site%/latest/download}." >&2
+         exit 1
+         ;;
       *) echo "No Discord Phoenix build for $(uname -s)" >&2; exit 1 ;;
    esac
    case $(uname -m) in
