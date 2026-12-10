@@ -1,0 +1,33 @@
+name: ci
+# The host guard, the launcher's no-request test, and the tests of the crates
+# that fetch and verify release files.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+defaults:
+  run:
+    shell: bash
+env:
+  RUST: 1.99.1
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh colony/guard.sh --tree
+      - run: sh colony/launcher-test.sh
+      - run: rustup toolchain install "$RUST" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo "+$RUST" test --locked -p colony -p phoenix-runtime -p phoenix-runtime-desktop
+      - run: cargo "+$RUST" build --locked --profile dev-fast -p phoenix-loader
+      - run: sh colony/guard.sh target/dev-fast/libphoenix.so
