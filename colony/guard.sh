@@ -27,4 +27,5 @@ grep -qF 'update_launcher(&BTreeMap::new())' crates/runtime-desktop/src/recovery
 ! grep -rlE 'update::(assets\(\)|ASSETS|RELEASES)' crates/runtime/src crates/runtime-desktop/src || fail 'release URL used outside update.rs'
 ! grep -lE "$hosts" Cargo.toml Cargo.lock .github/workflows/*.yml || fail 'a build input names a Sunbird host'
 ! grep -qE '"0{64}"' crates/colony/src/lib.rs || fail 'release keys are still placeholders'
+grep -qF "echo '[]' > web/external.json" .github/workflows/release.yml || fail 'release no longer empties web/external.json'
 for gone in check.yml discord.yml deploy-site.yml; do [ ! -e ".github/workflows/$gone" ] || fail "$gone came back"; done
