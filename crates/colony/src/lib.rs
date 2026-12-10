@@ -28,10 +28,9 @@ pub const SUMS: &str = "SHA256SUMS";
 /// The active key is the secret `RELEASE_SIGNING_KEY` of environment `release`;
 /// the offline standby allows rotation. One per line: the publish job and
 /// colony/guard.sh read them with sed.
-// placeholder until the owner runs dorocord-keys.sh
 pub const KEYS: [&str; 2] = [
-   "0000000000000000000000000000000000000000000000000000000000000000",
-   "0000000000000000000000000000000000000000000000000000000000000000",
+   "95ca3323b0c0fdbf99cc053839492a7e97c162eac1da9b225c620a82d07163fc",
+   "a1e080a4e99e46be357f0269d52919b168d0dcb2667a7efd1025e6ea3aab07eb",
 ];
 
 /// Checks that `sig` is a [`KEYS`] signature over `sums` and that `bytes`

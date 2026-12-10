@@ -24,13 +24,19 @@ On Windows, run `dorocord-windows-x86_64.exe` or `dorocord-windows-aarch64.exe` 
 
 Settings, plugins and themes still live in a `sunbird` folder inside Discord Phoenix's data directory, the same one an upstream Sunbird install uses. Both also rewrite Discord's own app menu entry on Linux, so keep only one of the two on a machine.
 
-Nothing checks a signature on the install scripts or on the Windows launcher you download. They come from GitHub over the same TLS connection as anything they could check, so as with any `curl | sh`, their trust rests on GitHub's HTTPS. The client checks signatures on everything it downloads after the install.
+Nothing checks a signature on the install scripts, on the Windows launcher you download, or on the loader the Linux installer fetches during the first install. They come from GitHub over the same TLS connection as anything they could check, so as with any `curl | sh`, their trust rests on GitHub's HTTPS. The client checks signatures on everything it downloads after the install, later loaders included.
 
 Report problems in this repository's [issues](https://github.com/Project-Colony/DoroCord/issues).
 
 ## Release key
 
-The active release key's fingerprint, the SHA-256 of its public key in DER form, is not published yet. The two keys in `crates/colony/src/lib.rs` are all-zero placeholders, and a client built with them rejects every release download.
+Releases are signed with the active key; the standby key is kept offline and only signs after a rotation. Both public keys are in `crates/colony/src/lib.rs`, active first.
+
+Active key fingerprint (SHA-256 of the public key in DER form):
+
+```
+fcf3115e1b36e77d5e7dc895e3ca0f82cc500b21dd26b4520722fce47d8eb4c2
+```
 
 ## Check a release
 
