@@ -2,6 +2,7 @@
 //! background shader reads with `sunbird_image`. It comes from a file in the
 //! stickers folder or a `data:` URL, is decoded from PNG, JPEG, WebP or the
 //! first frame of a GIF to RGBA, and shrinks to fit what every GPU can read.
+//! Also every frame of `walker.gif`, which walks along the window's bottom.
 
 use std::{
    fs,
@@ -317,6 +318,166 @@ fn shrink(picture: Picture) -> Picture {
    }
 }
 
+/// The longest side of `walker.gif`'s screen and of each of its frames.
+const WALKER_SIDE: u32 = 512;
+/// The most frames `walker.gif` may have.
+const WALKER_FRAMES: usize = 64;
+/// The most RGBA bytes its composited frames may take together.
+const WALKER_BYTES: usize = 64 * 1024 * 1024;
+/// The shortest a frame shows, in milliseconds, as browsers stretch shorter
+/// GIF delays.
+const WALKER_MIN_DELAY: u32 = 20;
+
+/// Every frame of `walker.gif`, each composited onto the GIF's screen, packed
+/// left to right then top to bottom into one picture.
+#[derive(Debug)]
+pub struct Walker {
+   pub atlas: Picture,
+   /// One frame's width and height: the GIF's screen.
+   pub frame: [u32; 2],
+   columns:   u32,
+   /// How long each frame shows, in milliseconds.
+   delays:    Vec<u32>,
+}
+
+impl Walker {
+   /// The frame showing `ms` milliseconds in, looping over all of them.
+   pub fn frame_at(&self, ms: u64) -> usize {
+      let total = self
+         .delays
+         .iter()
+         .map(|&delay| u64::from(delay))
+         .sum::<u64>();
+      let mut left = ms % total.max(1);
+      for (at, &delay) in self.delays.iter().enumerate() {
+         if left < u64::from(delay) {
+            return at;
+         }
+         left -= u64::from(delay);
+      }
+      0
+   }
+
+   /// The top left corner of frame `at` in the atlas.
+   pub fn cell(&self, at: usize) -> [u32; 2] {
+      let at = u32::try_from(at).unwrap_or(0);
+      let [width, height] = self.frame;
+      [at % self.columns * width, at / self.columns * height]
+   }
+}
+
+/// Reads every frame of `walker.gif` in `dir`, which mustn't lead out of it.
+pub fn walker(dir: &Path) -> Result<Walker, String> {
+   let bytes = read_contained(dir, "walker.gif")?;
+   if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+      return Err("walker.gif isn't a GIF".to_owned());
+   }
+   decode_walker(&bytes)
+}
+
+/// Refuses a `walker.gif` screen or frame of `width` by `height`, named
+/// `what`, outside 1 to [`WALKER_SIDE`] pixels a side.
+fn walker_side(what: &str, width: u32, height: u32) -> Result<(), String> {
+   let fits = |side| (1..=WALKER_SIDE).contains(&side);
+   if fits(width) && fits(height) {
+      Ok(())
+   } else {
+      Err(format!(
+         "walker.gif's {what} is {width}x{height}, outside 1 to 512 px a side"
+      ))
+   }
+}
+
+fn decode_walker(bytes: &[u8]) -> Result<Walker, String> {
+   let failed = |err: gif::DecodingError| format!("reading walker.gif: {err}");
+   let mut options = gif::DecodeOptions::new();
+   options.set_color_output(gif::ColorOutput::RGBA);
+   let mut decoder = options.read_info(bytes).map_err(failed)?;
+   let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
+   walker_side("screen", width, height)?;
+   let (screen_width, screen_height) = (width as usize, height as usize);
+   let mut canvas = vec![0_u8; screen_width * screen_height * 4];
+   let mut frames = Vec::new();
+   let mut delays = Vec::new();
+   while let Some(frame) = decoder.next_frame_info().map_err(failed)? {
+      let (left, top) = (usize::from(frame.left), usize::from(frame.top));
+      let (frame_width, frame_height) = (frame.width, frame.height);
+      let (delay, dispose) = (frame.delay, frame.dispose);
+      if frames.len() == WALKER_FRAMES {
+         return Err("walker.gif has over 64 frames".to_owned());
+      }
+      if (frames.len() + 1) * canvas.len() > WALKER_BYTES {
+         return Err("walker.gif's frames are over 64 MB".to_owned());
+      }
+      walker_side("frame", u32::from(frame_width), u32::from(frame_height))?;
+      let (frame_width, frame_height) = (usize::from(frame_width), usize::from(frame_height));
+      let mut pixels = vec![0; decoder.buffer_size()];
+      decoder.read_into_buffer(&mut pixels).map_err(failed)?;
+      let before = (dispose == gif::DisposalMethod::Previous).then(|| canvas.clone());
+      // Pixels past the screen's edge are dropped, and transparent ones leave
+      // what the frames before drew.
+      let span = frame_width.min(screen_width.saturating_sub(left));
+      let rows = frame_height.min(screen_height.saturating_sub(top));
+      for y in 0..rows {
+         for x in 0..span {
+            let from = (y * frame_width + x) * 4;
+            let pixel = &pixels[from..from + 4];
+            if pixel[3] != 0 {
+               let to = ((top + y) * screen_width + left + x) * 4;
+               canvas[to..to + 4].copy_from_slice(pixel);
+            }
+         }
+      }
+      frames.push(canvas.clone());
+      delays.push((u32::from(delay) * 10).max(WALKER_MIN_DELAY));
+      match (dispose, before) {
+         (gif::DisposalMethod::Background, _) => {
+            for y in 0..rows {
+               let at = ((top + y) * screen_width + left) * 4;
+               canvas[at..at + span * 4].fill(0);
+            }
+         },
+         (_, Some(before)) => canvas = before,
+         _ => {},
+      }
+   }
+   if frames.is_empty() {
+      return Err("walker.gif has no frame".to_owned());
+   }
+   Ok(pack(&frames, [width, height], delays))
+}
+
+/// Packs `frames` of `frame` pixels into as few rows as fit [`MAX_SIDE`].
+fn pack(frames: &[Vec<u8>], frame: [u32; 2], delays: Vec<u32>) -> Walker {
+   let [width, height] = frame;
+   let count = u32::try_from(frames.len()).unwrap_or(u32::MAX);
+   // At least 8 columns of 512 px frames, so 64 of them fit in 4096x4096.
+   let columns = count.min(MAX_SIDE / width).max(1);
+   let atlas = Picture {
+      width:  columns * width,
+      height: count.div_ceil(columns) * height,
+      rgba:   Vec::new(),
+   };
+   let mut walker = Walker {
+      atlas,
+      frame,
+      columns,
+      delays,
+   };
+   let atlas_width = walker.atlas.width as usize;
+   let mut rgba = vec![0; atlas_width * walker.atlas.height as usize * 4];
+   let row = width as usize * 4;
+   for (at, pixels) in frames.iter().enumerate() {
+      let [x, y] = walker.cell(at).map(|side| side as usize);
+      for (line, pixels) in pixels.chunks_exact(row).enumerate() {
+         let to = ((y + line) * atlas_width + x) * 4;
+         rgba[to..to + row].copy_from_slice(pixels);
+      }
+   }
+   walker.atlas.rgba = rgba;
+   walker
+}
+
 #[cfg(test)]
 mod tests {
    use super::*;
@@ -466,6 +627,130 @@ mod tests {
       assert!(decode(b"GIF89a....").is_err());
       assert!(decode(b"RIFF....WEBP broken").is_err());
       assert!(decode(b"\x89PNG\r\n\x1a\n broken").is_err());
+   }
+
+   /// Black, red and green: index 0 is transparent in [`gif_frame`]s.
+   const PALETTE: [u8; 9] = [0, 0, 0, 255, 0, 0, 0, 255, 0];
+
+   /// A frame at `left`, `top`, `width` pixels wide, of palette indexes.
+   fn gif_frame(
+      (left, top, width): (u16, u16, u16),
+      pixels: &[u8],
+      delay: u16,
+      dispose: gif::DisposalMethod,
+   ) -> gif::Frame<'static> {
+      let height = u16::try_from(pixels.len()).expect("small frame") / width;
+      let mut frame = gif::Frame::from_indexed_pixels(width, height, pixels.to_vec(), Some(0));
+      (frame.left, frame.top, frame.delay, frame.dispose) = (left, top, delay, dispose);
+      frame
+   }
+
+   /// A GIF of a `width` by `height` screen holding `frames`.
+   fn animated(width: u16, height: u16, frames: &[gif::Frame<'_>]) -> Vec<u8> {
+      let mut file = Vec::new();
+      {
+         let mut encoder = gif::Encoder::new(&mut file, width, height, &PALETTE).expect("header");
+         for frame in frames {
+            encoder.write_frame(frame).expect("frame");
+         }
+      }
+      file
+   }
+
+   #[test]
+   fn walker_frames_build_on_each_other() {
+      use gif::DisposalMethod::{
+         Background,
+         Keep,
+         Previous,
+      };
+      const RED: [u8; 4] = [255, 0, 0, 255];
+      const GREEN: [u8; 4] = [0, 255, 0, 255];
+      const CLEAR: [u8; 4] = [0; 4];
+      let file = animated(3, 1, &[
+         gif_frame((0, 0, 3), &[1, 1, 1], 0, Keep),
+         gif_frame((1, 0, 1), &[2], 6, Background),
+         gif_frame((2, 0, 1), &[2], 6, Previous),
+         gif_frame((0, 0, 1), &[0], 6, Keep),
+      ]);
+      let walker = decode_walker(&file).expect("decodes");
+      assert_eq!(walker.frame, [3, 1]);
+      assert_eq!(walker.delays, [20, 60, 60, 60]);
+      let frame = |at| {
+         let [x, y] = walker.cell(at);
+         let start = ((y * walker.atlas.width + x) * 4) as usize;
+         walker.atlas.rgba[start..start + 12].to_vec()
+      };
+      assert_eq!(frame(0), [RED, RED, RED].concat());
+      assert_eq!(frame(1), [RED, GREEN, RED].concat(), "drawn over frame 0");
+      assert_eq!(frame(2), [RED, CLEAR, GREEN].concat(), "frame 1 cleared");
+      assert_eq!(frame(3), [RED, CLEAR, RED].concat(), "frame 2 taken back");
+   }
+
+   #[test]
+   fn walker_frames_loop() {
+      let walker = Walker {
+         atlas:   Picture::missing(),
+         frame:   [1, 1],
+         columns: 3,
+         delays:  vec![20, 60, 60],
+      };
+      let shown = [0, 19, 20, 79, 80, 139, 140, 160].map(|ms| walker.frame_at(ms));
+      assert_eq!(shown, [0, 0, 1, 1, 2, 2, 0, 1]);
+   }
+
+   #[test]
+   fn walker_frames_pack_into_rows_of_4096_px() {
+      let frames = (0..9)
+         .map(|_| gif_frame((0, 0, 512), &[1; 512], 6, gif::DisposalMethod::Keep))
+         .collect::<Vec<_>>();
+      let walker = decode_walker(&animated(512, 1, &frames)).expect("decodes");
+      assert_eq!(walker.columns, 8);
+      assert_eq!((walker.atlas.width, walker.atlas.height), (4096, 2));
+      assert_eq!((walker.cell(7), walker.cell(8)), ([3584, 0], [0, 1]));
+      let alpha = |x: usize, y: usize| walker.atlas.rgba[(y * 4096 + x) * 4 + 3];
+      assert_eq!(
+         (alpha(4095, 0), alpha(511, 1), alpha(512, 1)),
+         (255, 255, 0)
+      );
+   }
+
+   #[test]
+   fn walker_gifs_past_the_caps_are_refused() {
+      let one = || gif_frame((0, 0, 1), &[1], 0, gif::DisposalMethod::Keep);
+      let err = decode_walker(&animated(513, 1, &[one()])).expect_err("too wide");
+      assert!(err.contains("screen is 513x1"), "{err}");
+      let wide = gif_frame((0, 0, 513), &[1; 513], 0, gif::DisposalMethod::Keep);
+      let err = decode_walker(&animated(1, 1, &[wide])).expect_err("frame too wide");
+      assert!(err.contains("frame is 513x1"), "{err}");
+      let many = (0..65).map(|_| one()).collect::<Vec<_>>();
+      let err = decode_walker(&animated(1, 1, &many)).expect_err("too many");
+      assert!(err.contains("over 64 frames"), "{err}");
+      assert!(decode_walker(&animated(1, 1, &many[..64])).is_ok());
+      assert!(decode_walker(&animated(1, 1, &[])).is_err());
+   }
+
+   #[test]
+   fn walker_gif_stays_in_the_stickers_folder() {
+      let (root, dir) = scratch("walker");
+      let missing = "no walker.gif in the stickers folder";
+      assert_eq!(walker(&dir).expect_err("missing"), missing);
+      fs::write(dir.join("walker.gif"), png(2, 1)).expect("write");
+      assert_eq!(walker(&dir).expect_err("a PNG"), "walker.gif isn't a GIF");
+      fs::remove_file(dir.join("walker.gif")).expect("remove");
+      let gif = animated(1, 1, &[gif_frame(
+         (0, 0, 1),
+         &[1],
+         0,
+         gif::DisposalMethod::Keep,
+      )]);
+      fs::write(root.join("out.gif"), &gif).expect("write");
+      std::os::unix::fs::symlink(root.join("out.gif"), dir.join("walker.gif")).expect("link out");
+      assert_eq!(walker(&dir).expect_err("leads out"), missing);
+      fs::remove_file(dir.join("walker.gif")).expect("remove");
+      fs::write(dir.join("walker.gif"), &gif).expect("write");
+      assert!(walker(&dir).is_ok());
+      let _ = fs::remove_dir_all(&root);
    }
 
    #[test]
