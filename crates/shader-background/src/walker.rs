@@ -65,7 +65,10 @@ impl Walk {
       // shortcut: decodes under the walk's lock, which window draws wait on,
       // so a big GIF holds up a frame; decode on a thread if that shows.
       let react = self.react.get_or_insert_with(|| {
-         picture::walker(&background::stickers(), REACT)
+         // A window draw runs this inside a Vulkan hook, where a panic
+         // unwinding into Discord's frames would end Discord.
+         std::panic::catch_unwind(|| picture::walker(&background::stickers(), REACT))
+            .unwrap_or_else(|_| Err(format!("reading {REACT} panicked")))
             .map(Arc::new)
             .map_err(|err| warn!("walker: {err}, Doro won't react during this walk"))
       });
