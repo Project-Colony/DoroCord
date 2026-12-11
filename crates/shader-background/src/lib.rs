@@ -279,9 +279,22 @@ pub unsafe extern "C" fn sunbird_native_early(api: *const Api) -> i32 {
          };
          vulkan::register(std::path::Path::new(&home));
          vulkan::enable();
+         full_redraws();
          0
       })
    })
+}
+
+/// With damage tracking on, GPUI's partial redraws begin no pass into the
+/// window's swapchain, so a static background never finds one to draw under.
+/// `off` makes each GPUI draw a full one without asking for extra frames.
+/// Phoenix reads the variable on first use, after the loader's constructor.
+#[cfg(target_os = "linux")]
+fn full_redraws() {
+   if std::env::var_os("DISCORD_GPUI_DAMAGE").is_none() {
+      // SAFETY: early startup, before Discord uses the environment (see above).
+      unsafe { std::env::set_var("DISCORD_GPUI_DAMAGE", "off") };
+   }
 }
 
 unsafe fn with_api(api: *const Api, start: impl FnOnce() -> i32) -> i32 {

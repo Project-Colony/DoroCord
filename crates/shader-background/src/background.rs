@@ -459,7 +459,7 @@ fn changed() {
    static WARNED: AtomicBool = AtomicBool::new(false);
    // A compile, a theme change and unload can reach here from different threads.
    let shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
-   // A static shader draws only when GPUI does, which keeps damage tracking.
+   // A static shader draws only when GPUI does; `full_redraws` turned damage tracking off at start.
    let keep = READY.load(Ordering::Acquire) && shared.as_ref().is_some_and(|s| s.animated);
    if !crate::keep_frames(keep) && keep && !WARNED.swap(true, Ordering::Relaxed) {
       warn!("theme shader: Sunbird couldn't keep frames running on this build");
