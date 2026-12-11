@@ -332,12 +332,12 @@ const WALKER_MIN_DELAY: u32 = 20;
 /// left to right then top to bottom into one picture.
 #[derive(Debug)]
 pub struct Walker {
-   pub atlas: Picture,
+   pub atlas:   Picture,
    /// One frame's width and height: the GIF's screen.
-   pub frame: [u32; 2],
-   columns:   u32,
+   pub frame:   [u32; 2],
+   pub columns: u32,
    /// How long each frame shows, in milliseconds.
-   delays:    Vec<u32>,
+   pub delays:  Vec<u32>,
 }
 
 impl Walker {

@@ -23,6 +23,10 @@
 //! drew. The textures stay in the general layout, and the state pass's own
 //! dependencies order it against the frames around it.
 //!
+//! While Doro walks ([`crate::walker`]), the window pass also ends with its
+//! frame drawn over GPUI's, uploaded before the pass begins. Walks arm draws
+//! too, so they show with any theme.
+//!
 //! `SUNBIRD_VULKAN_LAYER=0` leaves the layer out. GPUI's OpenGL fallback
 //! draws no background.
 
@@ -72,12 +76,14 @@ use crate::{
    shader::{
       self,
       Bytecode,
+      OVERLAY_PICTURE,
       OverlayConstants,
       Spirv,
       Uniforms,
       buffer_blank,
       buffer_size,
    },
+   walker,
 };
 
 const LAYER_NAME: &str = "VK_LAYER_SUNBIRD_background";
@@ -1150,8 +1156,20 @@ struct Device {
    picture:      Option<Shown>,
    /// Pictures no longer drawn with, and the window draw they stopped at.
    old_pictures: Vec<(Shown, u64)>,
-   /// The overlay pipelines, each with its render pass.
-   overlays:     Vec<(u64, u64)>,
+   /// The frames of the walk drawing, when Doro walks.
+   walker:       Option<Shown>,
+   /// The overlay pipelines, each with its render pass and whether it draws
+   /// a picture.
+   overlays:     Vec<(u64, bool, u64)>,
+}
+
+/// Which picture a device shows.
+#[derive(Clone, Copy)]
+enum Slot {
+   /// The theme's, which its shader reads.
+   Theme,
+   /// The walk's frames.
+   Walker,
 }
 
 impl Device {
@@ -1239,9 +1257,17 @@ impl Device {
       }
    }
 
-   /// Moves the picture to the retired list.
-   fn retire_picture(&mut self, frame: u64) {
-      if let Some(old) = self.picture.take() {
+   /// Where `slot`'s picture is kept.
+   const fn shown(&mut self, slot: Slot) -> &mut Option<Shown> {
+      match slot {
+         Slot::Theme => &mut self.picture,
+         Slot::Walker => &mut self.walker,
+      }
+   }
+
+   /// Moves `slot`'s picture to the retired list.
+   fn retire_picture(&mut self, slot: Slot, frame: u64) {
+      if let Some(old) = self.shown(slot).take() {
          self.old_pictures.push((old, frame));
       }
    }
@@ -1255,6 +1281,12 @@ static SURFACES: Mutex<Vec<(u64, Window)>> = Mutex::new(Vec::new());
 static ENABLED: AtomicBool = AtomicBool::new(false);
 /// Whether the Vulkan loader took the layer.
 static LOADED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the Vulkan loader took the layer, so there is something to draw
+/// with.
+pub fn loaded() -> bool {
+   LOADED.load(Ordering::Acquire)
+}
 /// Outer window draws so far, which time retired pipelines.
 static FRAMES: AtomicU64 = AtomicU64::new(0);
 static MISSED: AtomicUsize = AtomicUsize::new(0);
@@ -1273,6 +1305,24 @@ thread_local! {
    /// buffer: what wgpu set for the window pass, which `state` changes.
    static VIEWPORT: Cell<Option<(usize, Viewport)>> = const { Cell::new(None) };
    static SCISSOR: Cell<Option<(usize, Rect)>> = const { Cell::new(None) };
+   /// The window pass an armed draw began while Doro walks, which draws the
+   /// walk's frame as it ends.
+   static WINDOW_PASS: Cell<Option<WalkPass>> = const { Cell::new(None) };
+}
+
+/// A window pass to draw a walk's frame into before it ends.
+#[derive(Clone, Copy)]
+struct WalkPass {
+   cmd:         usize,
+   pass:        WindowPass,
+   render_pass: u64,
+   /// The whole window.
+   area:        Rect,
+   /// The descriptor set reading the walk's frames.
+   set:         u64,
+   generation:  u64,
+   placed:      walker::Placed,
+   focused:     bool,
 }
 
 fn instances() -> MutexGuard<'static, Vec<Instance>> {
@@ -1530,6 +1580,7 @@ fn device_intercept(name: &CStr) -> Option<VoidFn> {
       b"vkCreateFramebuffer" => create_framebuffer as *const (),
       b"vkDestroyFramebuffer" => destroy_framebuffer as *const (),
       b"vkCmdBeginRenderPass" => begin_render_pass as *const (),
+      b"vkCmdEndRenderPass" => end_render_pass as *const (),
       b"vkCmdSetViewport" => set_viewport as *const (),
       b"vkCmdSetScissor" => set_scissor as *const (),
       _ => return None,
@@ -1744,6 +1795,7 @@ unsafe extern "system" fn create_device(
       old_buffers: Vec::new(),
       picture: None,
       old_pictures: Vec::new(),
+      walker: None,
       overlays: Vec::new(),
    });
    result
@@ -1807,7 +1859,7 @@ unsafe extern "system" fn destroy_device(device: Handle, allocator: *const c_voi
    let next = known.next;
    if let Some(destroy) = next.destroy_pipeline {
       let pipelines = known.pipelines.iter().map(|live| live.handle);
-      let overlays = known.overlays.iter().map(|&(_, pipeline)| pipeline);
+      let overlays = known.overlays.iter().map(|&(_, _, pipeline)| pipeline);
       let retired = known.retired.iter().map(|(pipeline, _)| *pipeline);
       for pipeline in pipelines.chain(overlays).chain(retired) {
          // SAFETY: the layer created `pipeline` on `device`.
@@ -1820,7 +1872,10 @@ unsafe extern "system" fn destroy_device(device: Handle, allocator: *const c_voi
       unsafe { buffer.destroy(device, &next) };
    }
    let pictures = known.old_pictures.iter_mut().map(|(picture, _)| picture);
-   for picture in pictures.chain(known.picture.as_mut()) {
+   for picture in pictures
+      .chain(known.picture.as_mut())
+      .chain(known.walker.as_mut())
+   {
       // SAFETY: as above.
       unsafe { picture.destroy(device, &next) };
    }
@@ -1919,7 +1974,7 @@ unsafe extern "system" fn destroy_render_pass(device: Handle, pass: u64, allocat
          known.passes.retain(|(known_pass, _)| *known_pass != pass);
          // A pipeline outlives its pass, but nothing draws with it anymore.
          known.retire(frame, |live| live.pass != pass);
-         known.overlays.retain(|&(of, pipeline)| {
+         known.overlays.retain(|&(of, _, pipeline)| {
             if of == pass {
                known.retired.push((pipeline, frame));
             }
@@ -2355,6 +2410,8 @@ unsafe extern "system" fn begin_render_pass(
          window_of(surface)
       );
    }
+   // SAFETY: `cmd` records outside any pass, about to begin this one.
+   unsafe { prepare_walk(cmd, pass, begin_info, contents, (surface, swapchain)) };
    let Some(job) = job() else {
       // SAFETY: as above.
       unsafe { next(cmd, begin, contents) };
@@ -2454,16 +2511,7 @@ unsafe fn begin_with_background(
       return;
    };
    let (surface, swapchain) = window;
-   // With damage tracking on, a pass may redraw only part of the window, and
-   // the shader still sees all of it.
-   let area = swapchain.map_or(begin.area, |[width, height]| {
-      Rect {
-         x: 0,
-         y: 0,
-         width,
-         height,
-      }
-   });
+   let area = window_area(begin.area, swapchain);
    let mut uniforms = window_uniforms(area, surface, job);
    let read = std::panic::catch_unwind(AssertUnwindSafe(|| {
       // SAFETY: forwarded from the caller; no pass is begun yet.
@@ -2506,6 +2554,23 @@ unsafe fn begin_with_background(
 
 fn panicked<T>(_: Box<dyn std::any::Any + Send>) -> Result<T, String> {
    Err("drawing panicked".to_owned())
+}
+
+/// The whole window a pass over `area` draws into, from its swapchain's
+/// extent when known. With damage tracking on, a pass may redraw only part
+/// of the window, and the shader still sees all of it.
+const fn window_area(area: Rect, swapchain: Option<[u32; 2]>) -> Rect {
+   match swapchain {
+      Some([width, height]) => {
+         Rect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+         }
+      },
+      None => area,
+   }
 }
 
 /// What the shader reads for the window pass `area` covers.
@@ -2589,8 +2654,8 @@ const _: () = assert!(
    "the overlay pushes within the shared push constant range"
 );
 
-/// The overlay pipeline drawing into `render_pass`, built on first use with
-/// the layout every background shares.
+/// The overlay pipeline drawing into `render_pass`, a picture or one color,
+/// built on first use with the layout every background shares.
 ///
 /// # Safety
 ///
@@ -2599,6 +2664,7 @@ unsafe fn overlay_pipeline(
    cmd: Handle,
    pass: WindowPass,
    render_pass: u64,
+   picture: bool,
 ) -> Result<(u64, u64, Next), String> {
    // SAFETY: forwarded from the caller.
    let (layout, _) = unsafe { layouts(cmd) }?;
@@ -2608,8 +2674,8 @@ unsafe fn overlay_pipeline(
          let live = known
             .overlays
             .iter()
-            .find(|&&(of, _)| of == render_pass)
-            .map(|&(_, pipeline)| pipeline);
+            .find(|&&(of, draws, _)| of == render_pass && draws == picture)
+            .map(|&(_, _, pipeline)| pipeline);
          (live, known.handle, known.next)
       })
    };
@@ -2622,6 +2688,11 @@ unsafe fn overlay_pipeline(
       .as_ref()
       .map_err(Clone::clone)?;
    let device = std::ptr::with_exposed_provenance_mut::<c_void>(device);
+   let fragment = if picture {
+      OVERLAY_PICTURE
+   } else {
+      &spirv.fragment_entry
+   };
    // SAFETY: `device` is live and `layout` and `render_pass` are its own.
    let pipeline = unsafe {
       create_pipeline(
@@ -2631,12 +2702,16 @@ unsafe fn overlay_pipeline(
          render_pass,
          pass,
          &spirv.words,
-         (&spirv.vertex_entry, &spirv.fragment_entry),
+         (&spirv.vertex_entry, fragment),
          Blend::Over,
       )
    }?;
    // SAFETY: forwarded from the caller.
-   unsafe { with_device(cmd, |known| known.overlays.push((render_pass, pipeline))) };
+   unsafe {
+      with_device(cmd, |known| {
+         known.overlays.push((render_pass, picture, pipeline));
+      });
+   }
    info!("theme shader: built an overlay pipeline for render pass {render_pass:#x}");
    Ok((pipeline, layout, next))
 }
@@ -2660,7 +2735,7 @@ unsafe fn darken(
    dim: f32,
 ) -> Result<(), String> {
    // SAFETY: forwarded from the caller.
-   let (pipeline, layout, next) = unsafe { overlay_pipeline(cmd, pass, render_pass) }?;
+   let (pipeline, layout, next) = unsafe { overlay_pipeline(cmd, pass, render_pass, false) }?;
    let (Some(bind), Some(push), Some(draw)) = (next.bind_pipeline, next.push_constants, next.draw)
    else {
       return Err("the driver has no vkCmdDraw".to_owned());
@@ -2677,6 +2752,157 @@ unsafe fn darken(
    // constants outlive the call that reads them.
    unsafe {
       bind(cmd, PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+      push(
+         cmd,
+         layout,
+         SHADER_STAGE_VERTEX | SHADER_STAGE_FRAGMENT,
+         0,
+         size,
+         std::ptr::from_ref(&constants).cast(),
+      );
+      draw(cmd, 6, 1, 0, 0);
+   }
+   Ok(())
+}
+
+/// Readies the walk's frame, when Doro walks, for the window pass `cmd` is
+/// about to begin: places it, uploads the walk's frames before the pass and
+/// notes what [`end_render_pass`] draws. Ends a walk past the right edge or
+/// one that can't draw. Without a walk, retires the last walk's frames.
+///
+/// # Safety
+///
+/// `cmd` is a live command buffer outside any pass, about to begin the
+/// window pass `begin` describes, shaped as `pass`. `window` is the surface
+/// it presents to and its swapchain's extent, when known.
+unsafe fn prepare_walk(
+   cmd: Handle,
+   pass: WindowPass,
+   begin: &RenderPassBeginInfo,
+   contents: u32,
+   (surface, swapchain): (u64, Option<[u32; 2]>),
+) {
+   WINDOW_PASS.set(None);
+   let Some((walker, elapsed, generation)) = walker::current() else {
+      // SAFETY: forwarded from the caller.
+      let _ = unsafe { show(cmd, Slot::Walker, 0, None) };
+      return;
+   };
+   let area = window_area(begin.area, swapchain);
+   let input = window_of(surface).map_or_else(Input::default, input::read);
+   let size = [area.width, area.height];
+   let Some(placed) = walker::place(&walker, elapsed, size, input.scale) else {
+      walker::finish(generation);
+      return;
+   };
+   // Secondary command buffers record the pass, where nothing inline may.
+   if contents != SUBPASS_CONTENTS_INLINE {
+      return;
+   }
+   let shown = std::panic::catch_unwind(AssertUnwindSafe(|| {
+      // SAFETY: forwarded from the caller.
+      unsafe { show(cmd, Slot::Walker, generation, Some(&walker.atlas)) }
+   }))
+   .unwrap_or_else(panicked);
+   match shown {
+      Ok(Some((_, set))) => {
+         WINDOW_PASS.set(Some(WalkPass {
+            cmd: cmd.addr(),
+            pass,
+            render_pass: begin.render_pass,
+            area,
+            set,
+            generation,
+            placed,
+            focused: input.focused,
+         }));
+      },
+      Ok(None) => {},
+      Err(err) => {
+         warn!("walker: {err}, the walk stopped");
+         walker::finish(generation);
+      },
+   }
+}
+
+/// Ends the pass, drawing the walk's frame first when it is the window pass
+/// [`prepare_walk`] readied.
+unsafe extern "system" fn end_render_pass(cmd: Handle) {
+   let walk = WINDOW_PASS.get().filter(|walk| walk.cmd == cmd.addr());
+   if let Some(walk) = walk {
+      WINDOW_PASS.set(None);
+      let drawn = std::panic::catch_unwind(AssertUnwindSafe(|| {
+         // SAFETY: `cmd` records the window pass `walk` was readied for.
+         unsafe { draw_walk(cmd, &walk) }
+      }))
+      .unwrap_or_else(panicked);
+      match drawn {
+         Ok(()) => crate::present_again(walk.focused),
+         Err(err) => {
+            warn!("walker: {err}, the walk stopped");
+            walker::finish(walk.generation);
+         },
+      }
+   }
+   // SAFETY: the app passes a live command buffer.
+   if let Some(Some(next)) = unsafe { with_device(cmd, |known| known.next.end_render_pass) } {
+      // SAFETY: forwarding the caller's own arguments.
+      unsafe { next(cmd) };
+   }
+}
+
+/// Draws the walk's frame where `walk` places it, blended over what the pass
+/// holds. Sets its own unflipped viewport and scissor over the whole window
+/// without putting wgpu's back: the pass ends right after, and wgpu sets both
+/// before it begins every pass.
+///
+/// # Safety
+///
+/// `cmd` is a live command buffer recording the window pass `walk` was
+/// readied for, with its frames uploaded.
+#[expect(
+   clippy::cast_precision_loss,
+   reason = "render areas are far below 2^24 pixels wide"
+)]
+unsafe fn draw_walk(cmd: Handle, walk: &WalkPass) -> Result<(), String> {
+   // SAFETY: forwarded from the caller.
+   let (pipeline, layout, next) =
+      unsafe { overlay_pipeline(cmd, walk.pass, walk.render_pass, true) }?;
+   let (Some(bind), Some(bind_sets), Some(push), Some(draw)) = (
+      next.bind_pipeline,
+      next.bind_sets,
+      next.push_constants,
+      next.draw,
+   ) else {
+      return Err("the driver lacks a call the walk needs".to_owned());
+   };
+   let (Some(set_viewport), Some(set_scissor)) = (next.set_viewport, next.set_scissor) else {
+      return Err("the driver has no vkCmdSetViewport".to_owned());
+   };
+   let viewport = full_viewport(walk.area);
+   let constants = OverlayConstants {
+      rect: walk.placed.rect,
+      cell: walk.placed.cell,
+      screen: [walk.area.width as f32, walk.area.height as f32],
+      ..OverlayConstants::default()
+   };
+   let size = u32::try_from(size_of::<OverlayConstants>()).unwrap_or(0);
+   // SAFETY: `cmd` is recording a pass the pipeline was built for, and every
+   // struct outlives the call reading it.
+   unsafe {
+      bind(cmd, PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+      bind_sets(
+         cmd,
+         PIPELINE_BIND_POINT_GRAPHICS,
+         layout,
+         0,
+         1,
+         &raw const walk.set,
+         0,
+         std::ptr::null(),
+      );
+      set_viewport(cmd, 0, 1, &raw const viewport);
+      set_scissor(cmd, 0, 1, &raw const walk.area);
       push(
          cmd,
          layout,
@@ -2707,7 +2933,7 @@ unsafe fn feed(
    uniforms: &mut Uniforms,
 ) -> Result<Option<u64>, String> {
    // SAFETY: forwarded from the caller.
-   let picture = unsafe { show(cmd, job.generation, bytecode.image.as_ref()) }?;
+   let picture = unsafe { show(cmd, Slot::Theme, job.generation, bytecode.image.as_ref()) }?;
    if bytecode.state_entry.is_none() {
       let frame = FRAMES.load(Ordering::Relaxed);
       // SAFETY: forwarded from the caller.
@@ -3348,22 +3574,23 @@ unsafe fn make_feedback(
    Ok(())
 }
 
-/// The theme's picture on `cmd`'s device for `generation`: its view and the
+/// `slot`'s picture on `cmd`'s device for `generation`: its view and the
 /// descriptor set reading it, made and uploaded on first use. Without one,
-/// retires the picture shown before.
+/// retires the picture shown there before.
 ///
 /// # Safety
 ///
 /// `cmd` is a live command buffer outside any pass.
 unsafe fn show(
    cmd: Handle,
+   slot: Slot,
    generation: u64,
    picture: Option<&Picture>,
 ) -> Result<Option<(u64, u64)>, String> {
    let frame = FRAMES.load(Ordering::Relaxed);
    let Some(picture) = picture else {
       // SAFETY: forwarded from the caller.
-      unsafe { with_device(cmd, |known| known.retire_picture(frame)) };
+      unsafe { with_device(cmd, |known| known.retire_picture(slot, frame)) };
       return Ok(None);
    };
    // SAFETY: forwarded from the caller.
@@ -3372,14 +3599,17 @@ unsafe fn show(
    let known = unsafe {
       with_device(cmd, |known| {
          let stale = known
-            .picture
+            .shown(slot)
             .as_ref()
             .is_some_and(|shown| shown.generation != generation);
          if stale {
-            known.retire_picture(frame);
+            known.retire_picture(slot, frame);
          }
          (
-            known.picture.as_ref().map(|shown| (shown.view, shown.set)),
+            known
+               .shown(slot)
+               .as_ref()
+               .map(|shown| (shown.view, shown.set)),
             known.handle,
             known.next,
             [known.local_memory, known.host_memory],
@@ -3421,8 +3651,8 @@ unsafe fn show(
    // SAFETY: forwarded from the caller.
    unsafe {
       with_device(cmd, |known| {
-         known.retire_picture(frame);
-         known.picture = Some(shown);
+         known.retire_picture(slot, frame);
+         *known.shown(slot) = Some(shown);
       })
    };
    Ok(Some(live))
@@ -4190,12 +4420,14 @@ fn bury(frame: u64) {
          unsafe { picture.destroy(device, &next) };
          false
       });
-      if let Some(picture) = known.picture.as_mut()
-         && picture.staging != [0; 2]
-         && frame >= picture.made + RETIRE_FRAMES
+      for picture in [known.picture.as_mut(), known.walker.as_mut()]
+         .into_iter()
+         .flatten()
       {
-         // SAFETY: as above; every frame that ran the upload is done.
-         unsafe { picture.drop_staging(device, &next) };
+         if picture.staging != [0; 2] && frame >= picture.made + RETIRE_FRAMES {
+            // SAFETY: as above; every frame that ran the upload is done.
+            unsafe { picture.drop_staging(device, &next) };
+         }
       }
    }
 }
@@ -4226,6 +4458,7 @@ pub fn arm(_renderer: usize) -> bool {
 /// Ends the draw [`arm`] marked, noting when no window pass went through the
 /// layer. Draws of a popout don't count.
 pub fn disarm() {
+   WINDOW_PASS.set(None);
    if ARMED.replace(false)
       && !ELSEWHERE.replace(false)
       && MISSED.fetch_add(1, Ordering::Relaxed) == MISSED_LIMIT
@@ -4253,8 +4486,9 @@ pub fn disarm() {
    }
 }
 
-/// Retires the pipelines of a theme that is gone. Called by renderer draws
-/// while no theme has a background shader.
+/// Retires the pipelines of a theme that is gone and a walk's frames. Called
+/// by renderer draws while no theme has a background shader and Doro doesn't
+/// walk.
 pub fn drop_pipeline() {
    let frame = next_frame();
    for known in devices().iter_mut() {
@@ -4262,6 +4496,7 @@ pub fn drop_pipeline() {
          known.retire(frame, |_| false);
       }
       known.retire_feedback(frame);
-      known.retire_picture(frame);
+      known.retire_picture(Slot::Theme, frame);
+      known.retire_picture(Slot::Walker, frame);
    }
 }

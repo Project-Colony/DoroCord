@@ -4,6 +4,7 @@
 //! D3D11 bytecode, on Linux writes SPIR-V for Vulkan, and on macOS writes
 //! Metal Shading Language, which Metal compiles itself.
 
+#[cfg(any(target_os = "linux", test))] use std::ffi::CStr;
 #[cfg(any(windows, target_os = "linux", test))]
 use std::ffi::CString;
 use std::{
@@ -911,9 +912,11 @@ fn entry_name(name: &str) -> Result<CString, ShaderError> {
 }
 
 /// What the layer draws over the background itself: a rectangle `rect`
-/// (x, y, width, height in framebuffer pixels) in one `color`, which
-/// `screen`, the framebuffer's size, maps to clip space. `overlay_color`
-/// leaves `cell` unread. WGSL reserves `target`, hence `screen`.
+/// (x, y, width, height in framebuffer pixels), which `screen`, the
+/// framebuffer's size, maps to clip space. `overlay_color` fills it with one
+/// `color`. `overlay_picture` fills it with the part of the texture at
+/// binding 2 that `cell` (x, y, width, height in texels) names, stretched
+/// without filtering. WGSL reserves `target`, hence `screen`.
 const OVERLAY: &str = "
 struct Overlay {
    rect:   vec4f,
@@ -923,6 +926,7 @@ struct Overlay {
 }
 
 @group(0) @binding(0) var<uniform> overlay: Overlay;
+@group(0) @binding(2) var overlay_texture: texture_2d<f32>;
 
 @vertex
 fn overlay_vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -936,7 +940,18 @@ fn overlay_vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
 fn overlay_color() -> @location(0) vec4f {
    return overlay.color;
 }
+
+@fragment
+fn overlay_picture(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+   let inside = clamp((pos.xy - overlay.rect.xy) / overlay.rect.zw, vec2f(0.0), vec2f(1.0));
+   let texel = overlay.cell.xy + min(floor(inside * overlay.cell.zw), overlay.cell.zw - 1.0);
+   return textureLoad(overlay_texture, vec2i(texel), 0);
+}
 ";
+
+/// The overlay's entry point drawing a picture.
+#[cfg(any(target_os = "linux", test))]
+pub const OVERLAY_PICTURE: &CStr = c"overlay_picture";
 
 /// What [`OVERLAY`] reads from push constants, laid out as WGSL packs
 /// `Overlay`.
@@ -951,8 +966,8 @@ pub struct OverlayConstants {
    pub padding: [f32; 2],
 }
 
-/// The fixed overlay shader, drawing a rectangle in one color with
-/// `overlay_vertex` and `overlay_color`.
+/// The fixed overlay shader, drawing a rectangle with `overlay_vertex`, in
+/// one color with `overlay_color` or a picture with [`OVERLAY_PICTURE`].
 #[cfg(any(target_os = "linux", test))]
 pub fn overlay() -> Result<Spirv, ShaderError> {
    let module = naga::front::wgsl::parse_str(OVERLAY)
@@ -1429,7 +1444,9 @@ fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
    fn writes_the_overlay_reading_push_constants() {
       const OP_ENTRY_POINT: u32 = 15;
       const OP_VARIABLE: u32 = 59;
+      const OP_DECORATE: u32 = 71;
       const PUSH_CONSTANT: u32 = 9;
+      const BINDING: u32 = 33;
       let spirv = overlay().expect("the overlay shader is valid");
       assert_eq!(spirv.vertex_entry.to_str(), Ok("overlay_vertex"));
       assert_eq!(spirv.fragment_entry.to_str(), Ok("overlay_color"));
@@ -1441,11 +1458,21 @@ fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
          .map(|op| literal(&op[3..]))
          .collect::<Vec<_>>();
       entries.sort();
-      assert_eq!(entries, ["overlay_color", "overlay_vertex"]);
+      assert_eq!(entries, [
+         "overlay_color",
+         "overlay_picture",
+         "overlay_vertex"
+      ]);
+      assert_eq!(OVERLAY_PICTURE.to_str(), Ok("overlay_picture"));
       assert!(
          ops.iter()
             .any(|op| opcode(op) == OP_VARIABLE && op[3] == PUSH_CONSTANT),
          "the overlay block is a push constant block"
+      );
+      assert!(
+         ops.iter()
+            .any(|op| opcode(op) == OP_DECORATE && op[2] == BINDING && op[3] == 2),
+         "the overlay reads its picture at binding 2"
       );
       assert_eq!(size_of::<OverlayConstants>(), 64);
    }

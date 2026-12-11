@@ -2,7 +2,8 @@
 //! Sunbird native library the `shader-background` plugin loads.
 //!
 //! Linux draws inside GPUI's render pass and follows the active theme in
-//! Sunbird's themes folder. Other targets build a stub whose
+//! Sunbird's themes folder. When the plugin asks, it also walks the frames of
+//! `walker.gif` along the window's bottom edge. Other targets build a stub whose
 //! `sunbird_native_init` logs a warning and returns -1.
 //!
 //! Vendored from <https://github.com/sunbird-tools/plugins>, tag v0.3.0,
@@ -54,6 +55,7 @@ macro_rules! warn {
 #[cfg(target_os = "linux")] mod shader;
 #[cfg(target_os = "linux")] mod theme;
 #[cfg(target_os = "linux")] mod vulkan;
+#[cfg(target_os = "linux")] mod walker;
 
 /// The [`Api`] version this library reads.
 const ABI_VERSION: u32 = 1;
@@ -360,6 +362,29 @@ pub unsafe extern "C" fn sunbird_set_dim(arg: *const u8, len: usize, reply: Repl
          Err(err) => err,
       }
    });
+   // SAFETY: forwarded from the caller.
+   unsafe { reply_text(reply, slot, answer) };
+}
+
+/// Sends Doro walking along the bottom of the window, over Discord's UI.
+///
+/// The frames come from `walker.gif` in the stickers folder. Replies "ok",
+/// or why no walk started. A call while Doro walks changes nothing and
+/// replies "ok".
+///
+/// # Safety
+///
+/// `reply` and `slot` are Sunbird's for this call.
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sunbird_walk(
+   _arg: *const u8,
+   _len: usize,
+   reply: Reply,
+   slot: *mut c_void,
+) {
+   let started = guard(Err("starting the walk panicked".to_owned()), walker::start);
+   let answer = started.as_ref().map_or_else(String::as_str, |()| "ok");
    // SAFETY: forwarded from the caller.
    unsafe { reply_text(reply, slot, answer) };
 }

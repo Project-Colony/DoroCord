@@ -151,6 +151,7 @@ pub fn stop() {
    if !RUNNING.swap(false, Ordering::SeqCst) {
       return;
    }
+   crate::walker::stop();
    crate::observe_draw(None);
    crate::theme::stop();
    set(None, 100, None, [0.0, 0.0, 0.0, 1.0]);
@@ -167,7 +168,7 @@ pub fn running() -> bool {
 
 /// Says why backgrounds can't draw on this Discord. Where a theme with a
 /// shader leaves the window clear it would show what is behind it, so that
-/// shader stops.
+/// shader stops, and so does any walk.
 pub fn cannot_draw(reason: &str) {
    let first = {
       let mut undrawable = UNDRAWABLE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -181,13 +182,28 @@ pub fn cannot_draw(reason: &str) {
       warn!("theme shader: backgrounds can't draw here: {reason}");
    }
    turn_off_because(None, reason);
+   crate::walker::stop();
 }
 
 fn undrawable() -> bool {
+   undrawable_reason().is_some()
+}
+
+/// Why backgrounds can't draw on this Discord, once known.
+pub fn undrawable_reason() -> Option<String> {
    UNDRAWABLE
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
-      .is_some()
+      .clone()
+}
+
+/// Sunbird's stickers folder, empty until the library started.
+pub fn stickers() -> PathBuf {
+   STICKERS
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .clone()
+      .unwrap_or_default()
 }
 
 /// Stops drawing the current shader, when of `only`, and logs why once per
@@ -251,12 +267,9 @@ pub fn set(source: Option<&ShaderSource>, resolution: u8, image: Option<&str>, f
    listen(None);
    drop(shared);
    changed();
-   if source.is_some() && undrawable() {
-      let reason = UNDRAWABLE
-         .lock()
-         .unwrap_or_else(PoisonError::into_inner)
-         .clone()
-         .unwrap_or_default();
+   if source.is_some()
+      && let Some(reason) = undrawable_reason()
+   {
       turn_off_because(None, &reason);
    }
    let mut queue = QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -386,12 +399,7 @@ fn load_picture(image: Option<&str>) -> Picture {
       );
       return Picture::missing();
    };
-   let dir = STICKERS
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .clone()
-      .unwrap_or_default();
-   match picture::load(image, &dir) {
+   match picture::load(image, &stickers()) {
       Ok(picture) => {
          info!(
             "theme shader: read a {}x{} picture",
@@ -472,15 +480,20 @@ fn drawable() -> bool {
    !undrawable()
 }
 
-fn changed() {
+/// Keeps frames coming while an animated shader draws or Doro walks.
+/// Returns whether Sunbird agreed.
+pub fn changed() -> bool {
    static WARNED: AtomicBool = AtomicBool::new(false);
-   // A compile, a theme change and unload can reach here from different threads.
+   // A compile, a theme change, a walk and unload can reach here from different
+   // threads.
    let shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
    // A static shader draws only when GPUI does; `full_redraws` turned damage tracking off at start.
-   let keep = READY.load(Ordering::Acquire) && shared.as_ref().is_some_and(|s| s.animated);
-   if !crate::keep_frames(keep) && keep && !WARNED.swap(true, Ordering::Relaxed) {
+   let animated = READY.load(Ordering::Acquire) && shared.as_ref().is_some_and(|s| s.animated);
+   let kept = crate::keep_frames(animated || crate::walker::walking());
+   if !kept && animated && !WARNED.swap(true, Ordering::Relaxed) {
       warn!("theme shader: Sunbird couldn't keep frames running on this build");
    }
+   kept
 }
 
 thread_local! {
@@ -493,8 +506,9 @@ thread_local! {
 }
 
 /// Sunbird's draw callback: `entering` before GPUI draws with `renderer`,
-/// then not after. Arms the clear hook for the outermost draw only, since
-/// an inner one draws into a texture the window draw then shows.
+/// then not after. Arms the layer for the outermost draw only, since an
+/// inner one draws into a texture the window draw then shows, and only
+/// while a theme has a background shader or Doro walks.
 pub fn on_draw(renderer: usize, entering: bool) {
    if !running() {
       return;
@@ -516,7 +530,7 @@ pub fn on_draw(renderer: usize, entering: bool) {
       return;
    }
    ARMED.set(false);
-   if ACTIVE.load(Ordering::Acquire) {
+   if ACTIVE.load(Ordering::Acquire) || crate::walker::walking() {
       ARMED.set(vulkan::arm(renderer));
    } else {
       vulkan::drop_pipeline();
