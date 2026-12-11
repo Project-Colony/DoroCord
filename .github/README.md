@@ -63,7 +63,7 @@ sh ../DoroCord/colony/guard.sh *
 
 With the shader-background plugin on (Linux x86-64 only), the Doro button in the message box sends `walker.gif` walking along the bottom of the window, over Discord's UI. It comes in from the left edge and leaves past the right one at about 120 px a second, drawn at the GIF's own size in logical pixels. It is only pixels, so clicks go through to Discord.
 
-The file is `stickers/walker.gif` in the `sunbird` folder, by default `~/.local/share/discord-phoenix/sunbird/stickers/walker.gif`, and each press reads it again. It has to be a GIF of at most 32 MB, 512 px a side and 64 frames. Pressing the button during a walk does nothing. The repository ships no picture. Until you add the file, the button shows why Doro can't walk. After the plugin loads a new build of its library, Discord needs a restart before walks show.
+The file is `stickers/walker.gif` in the `sunbird` folder, by default `~/.local/share/discord-phoenix/sunbird/stickers/walker.gif`, and each press reads it again. It has to be a GIF of at most 32 MB, 512 px a side and 64 frames. Clicking Doro while she walks, or pressing the button again, stops her to play `stickers/walker-react.gif` three times, under the same limits, before she walks on. The repository ships no picture. Until you add the file, the button shows why Doro can't walk. After the plugin loads a new build of its library, Discord needs a restart before walks show.
 
 ## License and credit
 
