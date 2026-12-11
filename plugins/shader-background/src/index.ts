@@ -8,4 +8,8 @@ if (typeof SHADER_BACKGROUND_NATIVE === "undefined") {
 }
 phoenix.native
   ?.load(SHADER_BACKGROUND_NATIVE.url, SHADER_BACKGROUND_NATIVE.sha256)
-  .catch((err) => phoenix.log.error("loading the native library:", err));
+  .catch((err) => {
+    phoenix.log.error("loading the native library:", err);
+    // The runtime can't see this async failure, so the theme would stay plain cream unexplained.
+    phoenix.ui.notify({ title: "Background not drawn", body: `The native library didn't load: ${err}` });
+  });

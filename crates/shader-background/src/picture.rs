@@ -5,7 +5,10 @@
 
 use std::{
    fs,
-   io::Cursor,
+   io::{
+      Cursor,
+      Read,
+   },
    path::{
       Component,
       Path,
@@ -105,13 +108,15 @@ fn read_contained(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
    if !file.starts_with(&canonical_dir) || !file.is_file() {
       return Err(missing());
    }
-   let len = fs::metadata(&file)
-      .map_err(|err| format!("reading {name}: {err}"))?
-      .len();
-   if len > MAX_BYTES {
+   // Capped while reading, so a file growing after the checks above can't pass it.
+   let mut bytes = Vec::new();
+   fs::File::open(&file)
+      .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes))
+      .map_err(|err| format!("reading {name}: {err}"))?;
+   if bytes.len() as u64 > MAX_BYTES {
       return Err(format!("{name} is over 32 MB"));
    }
-   fs::read(&file).map_err(|err| format!("reading {name}: {err}"))
+   Ok(bytes)
 }
 
 fn decode(bytes: &[u8]) -> Result<Picture, String> {
