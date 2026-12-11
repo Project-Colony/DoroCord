@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.2.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.1.0...dorocord-v0.2.0) (2026-12-11)
+
+
+### Features
+
+* **plugins:** add a background dimming slider to shader-background ([3a54be5](https://github.com/Project-Colony/DoroCord/commit/3a54be50852a8df481cc02b07b33cd2f9fddd3c1))
+* **plugins:** add shader-background to load the drawer ([7a8b19b](https://github.com/Project-Colony/DoroCord/commit/7a8b19bf2874b06db047e6446328c37b02c8d25e))
+* **plugins:** add the doro mascot plugin ([a5acd91](https://github.com/Project-Colony/DoroCord/commit/a5acd917eee7ef87c71164e84dd83dbf8a2aed86))
+* **plugins:** send Doro walking from the message box ([04846c9](https://github.com/Project-Colony/DoroCord/commit/04846c9bc15b2b95ac45ac0ef52c3e3df81556bd))
+* **runtime-desktop:** draw slider settings with Discord's slider ([c3fffab](https://github.com/Project-Colony/DoroCord/commit/c3fffab5330ed588d7b59fe2ebf6c2d772ee13cc))
+* **runtime:** add a slider setting type for plugins ([61c18d2](https://github.com/Project-Colony/DoroCord/commit/61c18d2cc21f66dbb61feb434eabc476e318839a))
+* **settings:** check for updates on launch by default ([edba77d](https://github.com/Project-Colony/DoroCord/commit/edba77d4882748c91407614cc37eb6b9241bcd24))
+* **shader-background:** dim the drawn background by a set share ([235a508](https://github.com/Project-Colony/DoroCord/commit/235a508d449a1a64ab126335442f3f44d2c44006))
+* **shader-background:** play walker-react.gif when Doro is clicked ([7d8eaed](https://github.com/Project-Colony/DoroCord/commit/7d8eaed97480ebe420c611a00449b96aaceaa1dd))
+* **shader-background:** read every frame of walker.gif ([2893039](https://github.com/Project-Colony/DoroCord/commit/28930394c11bd98d91bc3bb157bd13fc17f1f94d))
+* **shader-background:** read the backdrop picture from the stickers folder ([e30db09](https://github.com/Project-Colony/DoroCord/commit/e30db09c813274b97ac70484f3166f37ee408512))
+* **shader-background:** walk Doro along the bottom of the window ([3c04d7c](https://github.com/Project-Colony/DoroCord/commit/3c04d7c7e4ae6ceccd01a1277f26224be1193961))
+* **themes:** add the Doro · Wallpaper theme ([5688681](https://github.com/Project-Colony/DoroCord/commit/568868127e1471480efed0da8203f62cae8f04b6))
+* vendor the shader-background drawer for Linux ([388da9a](https://github.com/Project-Colony/DoroCord/commit/388da9addfb368c30a55c9aa426167fab1c714ba))
+
+
+### Bug Fixes
+
+* **runtime:** refuse slider ranges that break in f32 ([1403951](https://github.com/Project-Colony/DoroCord/commit/14039517a0677bf1e737cc309ac47e2685cb46bd))
+* **shader-background:** catch panics while reading walker-react.gif ([f003b10](https://github.com/Project-Colony/DoroCord/commit/f003b103784c8b38cd03c87ff69413521527182b))
+* **shader-background:** clip the walk's scissor to the pass's render area ([c0515e4](https://github.com/Project-Colony/DoroCord/commit/c0515e40e3b31a49adbf5d053764ceb0e41bf7aa))
+* **shader-background:** keep the walking Doro over later window passes ([8a6c0a0](https://github.com/Project-Colony/DoroCord/commit/8a6c0a09c51c5c8335705e30fe5ac1f7d01fd930))
+* **shader-background:** report load failures and cap picture reads ([541891f](https://github.com/Project-Colony/DoroCord/commit/541891feaac06632306bf63c3457ef8486ab36af))
+* **shader-background:** skip clearing walker frames past the right edge ([fa333a0](https://github.com/Project-Colony/DoroCord/commit/fa333a0d38729516c1ee108fdafc5506499f841b))
+* **shader-background:** turn damage tracking off at start ([b0f8a7b](https://github.com/Project-Colony/DoroCord/commit/b0f8a7be0120f80b0bfe37c71580501135fb1fef))
+
+
+### Performance Improvements
+
+* **shader-background:** stop asking for frames while the background is static ([7e9a86f](https://github.com/Project-Colony/DoroCord/commit/7e9a86fe71c0558728315c0064bd3eaa9f30c699))
+
 ## 0.1.0 (2026-12-10)
 
 
