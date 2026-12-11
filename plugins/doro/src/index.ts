@@ -32,13 +32,6 @@ const settings = phoenix.settings.define({
     default: true,
     onChange: (on) => sync("accountButton", on),
   },
-  composerButton: {
-    type: "switch",
-    title: "Button in the message box",
-    description: "Doro says something nice when pressed. It never types or sends anything.",
-    default: true,
-    onChange: (on) => sync("composerButton", on),
-  },
   memberList: {
     type: "switch",
     title: "Next to names in the member list",
@@ -133,7 +126,6 @@ async function messageRow(ctx: Phoenix.MessageContext): Promise<Phoenix.Rendered
 
 const PLACES = {
   accountButton: () => phoenix.ui.addAccountButton?.(button()),
-  composerButton: () => phoenix.ui.addComposerButton?.(button()),
   memberList: () => phoenix.ui.addMemberDecoration?.({ render: nameDecoration }),
   messageHeaders: () => phoenix.ui.addMessageHeaderDecoration?.({ render: nameDecoration }),
   messageRows: () => phoenix.ui.addMessageAccessory?.({ render: messageRow }),
