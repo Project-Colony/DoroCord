@@ -59,6 +59,12 @@ sh ../DoroCord/colony/guard.sh *
 
 `sha256sum ../key.der` prints the fingerprint to compare with the one above, and `openssl pkeyutl` prints `Signature Verified Successfully`. The last three commands print nothing when the release passes: every file matches `SHA256SUMS`, the release holds no file the list leaves out, and no file, binaries included, contains a Sunbird host name.
 
+## Walking Doro
+
+With the shader-background plugin on (Linux x86-64 only), the Doro button in the message box sends `walker.gif` walking along the bottom of the window, over Discord's UI. It comes in from the left edge and leaves past the right one at about 120 px a second, drawn at the GIF's own size in logical pixels. It is only pixels, so clicks go through to Discord.
+
+The file is `stickers/walker.gif` in the `sunbird` folder, by default `~/.local/share/discord-phoenix/sunbird/stickers/walker.gif`, and each press reads it again. It has to be a GIF of at most 32 MB, 512 px a side and 64 frames. Pressing the button during a walk does nothing. The repository ships no picture. Until you add the file, the button shows why Doro can't walk. After the plugin loads a new build of its library, Discord needs a restart before walks show.
+
 ## License and credit
 
 DoroCord is based on Sunbird v0.8.1, and later upstream tags are merged as [CONTRIBUTING.md](CONTRIBUTING.md) describes. The client, its runtime and its plugins are the work of Sunbird's contributors. Both projects are under the European Union Public Licence 1.2, in [LICENSE](../LICENSE).
