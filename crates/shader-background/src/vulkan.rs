@@ -24,8 +24,11 @@
 //! dependencies order it against the frames around it.
 //!
 //! While Doro walks ([`crate::walker`]), the window pass also ends with its
-//! frame drawn over GPUI's, uploaded before the pass begins. Walks arm draws
-//! too, so they show with any theme.
+//! frame drawn over GPUI's, uploaded before the pass begins. GPUI may end the
+//! window pass to draw paths elsewhere and begin another into the same
+//! swapchain image, loading what it held: each of those ends with the frame
+//! too, so it stays over all of GPUI's draws. Walks arm draws too, so they
+//! show with any theme.
 //!
 //! `SUNBIRD_VULKAN_LAYER=0` leaves the layer out. GPUI's OpenGL fallback
 //! draws no background.
@@ -1306,7 +1309,8 @@ thread_local! {
    static VIEWPORT: Cell<Option<(usize, Viewport)>> = const { Cell::new(None) };
    static SCISSOR: Cell<Option<(usize, Rect)>> = const { Cell::new(None) };
    /// The window pass an armed draw began while Doro walks, which draws the
-   /// walk's frame as it ends.
+   /// walk's frame as it ends, and so do the passes into the window that
+   /// draw begins after it.
    static WINDOW_PASS: Cell<Option<WalkPass>> = const { Cell::new(None) };
 }
 
@@ -1323,6 +1327,8 @@ struct WalkPass {
    generation:  u64,
    placed:      walker::Placed,
    focused:     bool,
+   /// Whether a pass into the window records, to end with the frame.
+   open:        bool,
 }
 
 fn instances() -> MutexGuard<'static, Vec<Instance>> {
@@ -2364,21 +2370,36 @@ unsafe extern "system" fn begin_render_pass(
    begin: *const RenderPassBeginInfo,
    contents: u32,
 ) {
-   // Only armed draws look for the window pass.
+   // Only armed draws look for the window pass, and walks for the passes
+   // into the window after it.
+   let walk = WINDOW_PASS.get().filter(|walk| walk.cmd == cmd.addr());
    // SAFETY: the app passes a live begin info.
-   let armed = unsafe { begin.as_ref() }.filter(|_| ARMED.get());
+   let looked = unsafe { begin.as_ref() }.filter(|_| ARMED.get() || walk.is_some());
+   let armed = looked.filter(|_| ARMED.get());
    // SAFETY: as above, with its chain.
-   let imageless = armed.and_then(|begin_info| unsafe { imageless_views(begin_info) });
+   let imageless = looked.and_then(|begin_info| unsafe { imageless_views(begin_info) });
    // SAFETY: the app passes a live command buffer.
    let found = unsafe {
       with_device(cmd, |known| {
-         let seen = armed.map(|begin_info| known.classify(begin_info, imageless));
+         let seen = looked.map(|begin_info| known.classify(begin_info, imageless));
          (known.next.begin_render_pass, seen)
       })
    };
    let Some((Some(next), seen)) = found else {
       return;
    };
+   if let (Some(walk), None, Some(seen), Some(begin_info)) = (walk, armed, &seen, looked)
+      && seen.window
+      && let Some(pass) = seen.shape
+      && contents == SUBPASS_CONTENTS_INLINE
+   {
+      WINDOW_PASS.set(Some(WalkPass {
+         pass,
+         render_pass: begin_info.render_pass,
+         open: true,
+         ..walk
+      }));
+   }
    let target = match (&seen, armed) {
       (Some(seen), Some(begin_info)) if !seen.window => {
          if seen.swapchain.is_some() {
@@ -2815,6 +2836,7 @@ unsafe fn prepare_walk(
             generation,
             placed,
             focused: input.focused,
+            open: true,
          }));
       },
       Ok(None) => {},
@@ -2826,19 +2848,26 @@ unsafe fn prepare_walk(
 }
 
 /// Ends the pass, drawing the walk's frame first when it is the window pass
-/// [`prepare_walk`] readied.
+/// [`prepare_walk`] readied or one into the window after it.
 unsafe extern "system" fn end_render_pass(cmd: Handle) {
-   let walk = WINDOW_PASS.get().filter(|walk| walk.cmd == cmd.addr());
+   let walk = WINDOW_PASS
+      .get()
+      .filter(|walk| walk.cmd == cmd.addr() && walk.open);
    if let Some(walk) = walk {
-      WINDOW_PASS.set(None);
+      WINDOW_PASS.set(Some(WalkPass {
+         open: false,
+         ..walk
+      }));
       let drawn = std::panic::catch_unwind(AssertUnwindSafe(|| {
-         // SAFETY: `cmd` records the window pass `walk` was readied for.
+         // SAFETY: `cmd` records the window pass `walk` was readied for, or
+         // one into the window after it, of the shape `walk` holds.
          unsafe { draw_walk(cmd, &walk) }
       }))
       .unwrap_or_else(panicked);
       match drawn {
          Ok(()) => crate::present_again(walk.focused),
          Err(err) => {
+            WINDOW_PASS.set(None);
             warn!("walker: {err}, the walk stopped");
             walker::finish(walk.generation);
          },
