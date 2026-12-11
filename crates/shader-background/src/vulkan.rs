@@ -43,6 +43,7 @@ use std::{
    sync::{
       Mutex,
       MutexGuard,
+      OnceLock,
       PoisonError,
       atomic::{
          AtomicBool,
@@ -69,7 +70,10 @@ use crate::{
    },
    picture::Picture,
    shader::{
+      self,
       Bytecode,
+      OverlayConstants,
+      Spirv,
       Uniforms,
       buffer_blank,
       buffer_size,
@@ -130,6 +134,7 @@ const DYNAMIC_STATE_SCISSOR: u32 = 1;
 const BLEND_FACTOR_ZERO: u32 = 0;
 const BLEND_FACTOR_ONE: u32 = 1;
 const BLEND_FACTOR_SRC_ALPHA: u32 = 6;
+const BLEND_FACTOR_ONE_MINUS_SRC_ALPHA: u32 = 7;
 const BLEND_OP_ADD: u32 = 0;
 const COLOR_WRITE_ALL: u32 = 0b1111;
 const ATTACHMENT_LOAD_OP_DONT_CARE: u32 = 2;
@@ -1145,6 +1150,8 @@ struct Device {
    picture:      Option<Shown>,
    /// Pictures no longer drawn with, and the window draw they stopped at.
    old_pictures: Vec<(Shown, u64)>,
+   /// The overlay pipelines, each with its render pass.
+   overlays:     Vec<(u64, u64)>,
 }
 
 impl Device {
@@ -1737,6 +1744,7 @@ unsafe extern "system" fn create_device(
       old_buffers: Vec::new(),
       picture: None,
       old_pictures: Vec::new(),
+      overlays: Vec::new(),
    });
    result
 }
@@ -1799,7 +1807,9 @@ unsafe extern "system" fn destroy_device(device: Handle, allocator: *const c_voi
    let next = known.next;
    if let Some(destroy) = next.destroy_pipeline {
       let pipelines = known.pipelines.iter().map(|live| live.handle);
-      for pipeline in pipelines.chain(known.retired.iter().map(|(pipeline, _)| *pipeline)) {
+      let overlays = known.overlays.iter().map(|&(_, pipeline)| pipeline);
+      let retired = known.retired.iter().map(|(pipeline, _)| *pipeline);
+      for pipeline in pipelines.chain(overlays).chain(retired) {
          // SAFETY: the layer created `pipeline` on `device`.
          unsafe { destroy(device, pipeline, std::ptr::null()) };
       }
@@ -1909,6 +1919,12 @@ unsafe extern "system" fn destroy_render_pass(device: Handle, pass: u64, allocat
          known.passes.retain(|(known_pass, _)| *known_pass != pass);
          // A pipeline outlives its pass, but nothing draws with it anymore.
          known.retire(frame, |live| live.pass != pass);
+         known.overlays.retain(|&(of, pipeline)| {
+            if of == pass {
+               known.retired.push((pipeline, frame));
+            }
+            of != pass
+         });
          known.next.destroy_render_pass
       })
    };
@@ -2357,7 +2373,10 @@ unsafe extern "system" fn begin_render_pass(
    if pass.load_op == ATTACHMENT_LOAD_OP_CLEAR
       && let Some(clear) = clears.get_mut(pass.color as usize)
    {
-      *clear = job.fallback.map(f32::to_bits);
+      // Dimmed as the overlay dims a drawn background.
+      let kept = 1.0 - crate::background::dim();
+      let [red, green, blue, alpha] = job.fallback;
+      *clear = [red * kept, green * kept, blue * kept, alpha].map(f32::to_bits);
    }
    let ours = RenderPassBeginInfo {
       clear_values: if clears.is_empty() {
@@ -2465,7 +2484,12 @@ unsafe fn begin_with_background(
                &uniforms,
                job.generation,
                bytecode,
-            )
+            )?;
+            let dim = crate::background::dim();
+            if dim > 0.0 {
+               darken(cmd, pass, begin.render_pass, area, dim)?;
+            }
+            Ok(())
          }
       }))
       .unwrap_or_else(panicked)
@@ -2553,6 +2577,115 @@ unsafe fn draw(
          std::ptr::from_ref(uniforms).cast(),
       );
       draw(cmd, 3, 1, 0, 0);
+   }
+   Ok(())
+}
+
+/// The overlay shader, compiled on first use.
+static OVERLAY: OnceLock<Result<Spirv, String>> = OnceLock::new();
+
+const _: () = assert!(
+   size_of::<OverlayConstants>() <= size_of::<Uniforms>(),
+   "the overlay pushes within the shared push constant range"
+);
+
+/// The overlay pipeline drawing into `render_pass`, built on first use with
+/// the layout every background shares.
+///
+/// # Safety
+///
+/// `cmd` is a live command buffer of the device that created `render_pass`.
+unsafe fn overlay_pipeline(
+   cmd: Handle,
+   pass: WindowPass,
+   render_pass: u64,
+) -> Result<(u64, u64, Next), String> {
+   // SAFETY: forwarded from the caller.
+   let (layout, _) = unsafe { layouts(cmd) }?;
+   // SAFETY: forwarded from the caller.
+   let known = unsafe {
+      with_device(cmd, |known| {
+         let live = known
+            .overlays
+            .iter()
+            .find(|&&(of, _)| of == render_pass)
+            .map(|&(_, pipeline)| pipeline);
+         (live, known.handle, known.next)
+      })
+   };
+   let (live, device, next) = known.ok_or("the command buffer's device is unknown")?;
+   if let Some(live) = live {
+      return Ok((live, layout, next));
+   }
+   let spirv = OVERLAY
+      .get_or_init(|| shader::overlay().map_err(|err| err.to_string()))
+      .as_ref()
+      .map_err(Clone::clone)?;
+   let device = std::ptr::with_exposed_provenance_mut::<c_void>(device);
+   // SAFETY: `device` is live and `layout` and `render_pass` are its own.
+   let pipeline = unsafe {
+      create_pipeline(
+         device,
+         &next,
+         layout,
+         render_pass,
+         pass,
+         &spirv.words,
+         (&spirv.vertex_entry, &spirv.fragment_entry),
+         Blend::Over,
+      )
+   }?;
+   // SAFETY: forwarded from the caller.
+   unsafe { with_device(cmd, |known| known.overlays.push((render_pass, pipeline))) };
+   info!("theme shader: built an overlay pipeline for render pass {render_pass:#x}");
+   Ok((pipeline, layout, next))
+}
+
+/// Darkens what the pass `cmd` records holds toward black by `dim`, from 0
+/// to 1. Keeps wgpu's viewport and scissor: a quad over the whole `area`
+/// covers the window however the viewport flips.
+///
+/// # Safety
+///
+/// `cmd` is a live command buffer recording `render_pass`, shaped as `pass`.
+#[expect(
+   clippy::cast_precision_loss,
+   reason = "render areas are far below 2^24 pixels wide"
+)]
+unsafe fn darken(
+   cmd: Handle,
+   pass: WindowPass,
+   render_pass: u64,
+   area: Rect,
+   dim: f32,
+) -> Result<(), String> {
+   // SAFETY: forwarded from the caller.
+   let (pipeline, layout, next) = unsafe { overlay_pipeline(cmd, pass, render_pass) }?;
+   let (Some(bind), Some(push), Some(draw)) = (next.bind_pipeline, next.push_constants, next.draw)
+   else {
+      return Err("the driver has no vkCmdDraw".to_owned());
+   };
+   let screen = [area.width as f32, area.height as f32];
+   let constants = OverlayConstants {
+      rect: [0.0, 0.0, screen[0], screen[1]],
+      color: [0.0, 0.0, 0.0, dim],
+      screen,
+      ..OverlayConstants::default()
+   };
+   let size = u32::try_from(size_of::<OverlayConstants>()).unwrap_or(0);
+   // SAFETY: `cmd` is recording a pass the pipeline was built for, and the
+   // constants outlive the call that reads them.
+   unsafe {
+      bind(cmd, PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+      push(
+         cmd,
+         layout,
+         SHADER_STAGE_VERTEX | SHADER_STAGE_FRAGMENT,
+         0,
+         size,
+         std::ptr::from_ref(&constants).cast(),
+      );
+      draw(cmd, 6, 1, 0, 0);
    }
    Ok(())
 }
@@ -3678,6 +3811,15 @@ unsafe fn pipeline(
    } else {
       layout
    };
+   let (fragment, blend) = if offscreen {
+      let state = bytecode
+         .state_entry
+         .as_deref()
+         .ok_or("the shader has no state pass")?;
+      (state, Blend::Off)
+   } else {
+      (bytecode.fragment_entry.as_c_str(), Blend::Replace)
+   };
    // SAFETY: `device` is live and `layout` and `render_pass` are its own.
    let pipeline = unsafe {
       create_pipeline(
@@ -3686,8 +3828,9 @@ unsafe fn pipeline(
          layout,
          render_pass,
          pass,
-         bytecode,
-         offscreen,
+         &bytecode.words,
+         (&bytecode.vertex_entry, fragment),
+         blend,
       )
    }?;
    // SAFETY: forwarded from the caller.
@@ -3780,8 +3923,21 @@ unsafe fn create_layout(device: Handle, next: &Next) -> Result<(u64, u64), Strin
    Ok((layout, set_layout))
 }
 
-/// The pipeline drawing the shader into `render_pass`: its `state` pass,
-/// unblended, when `offscreen`.
+/// How a pipeline writes its color over what the pass holds.
+#[derive(Clone, Copy)]
+enum Blend {
+   /// Replaces it with the color premultiplied by its alpha, and that alpha,
+   /// as on Windows: the background over the clear.
+   Replace,
+   /// Writes the color as it is: `state` into the buffer.
+   Off,
+   /// Blends the color over it by its alpha: what the layer draws over the
+   /// background.
+   Over,
+}
+
+/// The pipeline drawing `words`' entry points `vertex` and `fragment` into
+/// `render_pass`, blending as `blend` says.
 ///
 /// # Safety
 ///
@@ -3791,23 +3947,20 @@ unsafe fn create_layout(device: Handle, next: &Next) -> Result<(u64, u64), Strin
    clippy::too_many_lines,
    reason = "one Vulkan pipeline description, field by field"
 )]
+#[expect(
+   clippy::too_many_arguments,
+   reason = "the shader, where it draws and how it blends"
+)]
 unsafe fn create_pipeline(
    device: Handle,
    next: &Next,
    layout: u64,
    render_pass: u64,
    pass: WindowPass,
-   bytecode: &Bytecode,
-   offscreen: bool,
+   words: &[u32],
+   (vertex, fragment): (&CStr, &CStr),
+   blend: Blend,
 ) -> Result<u64, String> {
-   let fragment = if offscreen {
-      bytecode
-         .state_entry
-         .as_deref()
-         .ok_or("the shader has no state pass")?
-   } else {
-      &bytecode.fragment_entry
-   };
    let (Some(create_module), Some(destroy_module), Some(create_pipelines)) = (
       next.create_shader_module,
       next.destroy_shader_module,
@@ -3819,8 +3972,8 @@ unsafe fn create_pipeline(
       s_type:    ty::SHADER_MODULE_CREATE_INFO,
       next:      std::ptr::null(),
       flags:     0,
-      code_size: bytecode.words.len() * size_of::<u32>(),
-      code:      bytecode.words.as_ptr(),
+      code_size: size_of_val(words),
+      code:      words.as_ptr(),
    };
    let mut module = 0;
    // SAFETY: forwarded from the caller; the words outlive the call.
@@ -3847,7 +4000,7 @@ unsafe fn create_pipeline(
       }
    };
    let stages = [
-      stage(SHADER_STAGE_VERTEX, &bytecode.vertex_entry),
+      stage(SHADER_STAGE_VERTEX, vertex),
       stage(SHADER_STAGE_FRAGMENT, fragment),
    ];
    let vertex_input = VertexInputState {
@@ -3929,15 +4082,17 @@ unsafe fn create_pipeline(
       min_bounds:    0.0,
       max_bounds:    1.0,
    };
-   // Replaces the clear with the shader's color premultiplied by its alpha,
-   // and that alpha, as on Windows. `state` writes its color as it is.
+   let dst = match blend {
+      Blend::Replace | Blend::Off => BLEND_FACTOR_ZERO,
+      Blend::Over => BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+   };
    let blend_attachment = ColorBlendAttachment {
-      enable:     u32::from(!offscreen),
+      enable:     u32::from(!matches!(blend, Blend::Off)),
       src_color:  BLEND_FACTOR_SRC_ALPHA,
-      dst_color:  BLEND_FACTOR_ZERO,
+      dst_color:  dst,
       color_op:   BLEND_OP_ADD,
       src_alpha:  BLEND_FACTOR_ONE,
-      dst_alpha:  BLEND_FACTOR_ZERO,
+      dst_alpha:  dst,
       alpha_op:   BLEND_OP_ADD,
       write_mask: COLOR_WRITE_ALL,
    };

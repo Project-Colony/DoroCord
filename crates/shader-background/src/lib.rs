@@ -335,6 +335,62 @@ pub extern "C" fn sunbird_native_unload() {
    guard((), background::stop);
 }
 
+/// Darkens the drawn background toward black: `arg` is the share in percent,
+/// as decimal text from 0 to 90. Replies "ok", or why `arg` was refused.
+///
+/// # Safety
+///
+/// `arg` is null or points to `len` readable bytes, and `reply` and `slot`
+/// are Sunbird's for this call.
+#[cfg(target_os = "linux")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sunbird_set_dim(arg: *const u8, len: usize, reply: Reply, slot: *mut c_void) {
+   let bytes = if arg.is_null() {
+      &[][..]
+   } else {
+      // SAFETY: Sunbird passes `len` readable bytes that outlive the call.
+      unsafe { std::slice::from_raw_parts(arg, len) }
+   };
+   let answer = guard("setting the dimming panicked", || {
+      match std::str::from_utf8(bytes).map_err(|_| DIM_REFUSED).and_then(parse_dim) {
+         Ok(percent) => {
+            background::set_dim(percent);
+            "ok"
+         },
+         Err(err) => err,
+      }
+   });
+   // SAFETY: forwarded from the caller.
+   unsafe { reply_text(reply, slot, answer) };
+}
+
+#[cfg(target_os = "linux")]
+const DIM_REFUSED: &str = "the dimming must be a number from 0 to 90";
+
+/// The dimming `text` asks for, in percent: a finite number, clamped from 0
+/// to 90.
+#[cfg(target_os = "linux")]
+fn parse_dim(text: &str) -> Result<f32, &'static str> {
+   text
+      .trim()
+      .parse::<f32>()
+      .ok()
+      .filter(|percent| percent.is_finite())
+      .map(|percent| percent.clamp(0.0, 90.0))
+      .ok_or(DIM_REFUSED)
+}
+
+/// Answers `text` through `reply`.
+///
+/// # Safety
+///
+/// `reply` and `slot` are Sunbird's for the call being answered.
+#[cfg(target_os = "linux")]
+unsafe fn reply_text(reply: Reply, slot: *mut c_void, text: &str) {
+   // SAFETY: `reply` copies `len` bytes of `text`, which outlives the call.
+   unsafe { reply(slot, text.as_ptr(), text.len()) };
+}
+
 /// Hands a gateway event to the shader's inputs: `arg` is the event's name, a
 /// newline, then its JSON. Nothing is answered.
 ///
@@ -363,4 +419,20 @@ pub unsafe extern "C" fn sunbird_shader_event(
    });
    #[cfg(not(target_os = "linux"))]
    let _ = bytes;
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+   use super::parse_dim;
+
+   #[test]
+   fn reads_the_dimming_in_percent() {
+      assert_eq!(parse_dim("40"), Ok(40.0));
+      assert_eq!(parse_dim(" 12.5 "), Ok(12.5));
+      assert_eq!(parse_dim("150"), Ok(90.0));
+      assert_eq!(parse_dim("-3"), Ok(0.0));
+      for refused in ["abc", "NaN", "", "inf"] {
+         assert!(parse_dim(refused).is_err(), "{refused:?}");
+      }
+   }
 }

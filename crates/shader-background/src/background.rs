@@ -12,6 +12,7 @@ use std::{
       PoisonError,
       atomic::{
          AtomicBool,
+         AtomicU32,
          AtomicU64,
          Ordering,
       },
@@ -77,6 +78,22 @@ static TURNED_OFF: AtomicU64 = AtomicU64::new(0);
 static READY: AtomicBool = AtomicBool::new(false);
 /// Sunbird's stickers folder, which the theme's picture is read from.
 static STICKERS: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// The share of the drawn background darkened toward black, from 0 to 0.9,
+/// as `f32` bits.
+static DIM: AtomicU32 = AtomicU32::new(0);
+
+/// The share of the drawn background darkened toward black, from 0 to 0.9.
+pub fn dim() -> f32 {
+   f32::from_bits(DIM.load(Ordering::Relaxed))
+}
+
+/// Darkens the drawn background toward black by `percent`, from 0 to 90,
+/// and asks for one frame showing it.
+pub fn set_dim(percent: f32) {
+   DIM.store((percent / 100.0).to_bits(), Ordering::Relaxed);
+   crate::redraw();
+}
 
 /// Whether Sunbird was told this library draws behind the window since it
 /// last stopped.

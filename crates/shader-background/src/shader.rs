@@ -859,19 +859,33 @@ pub struct Spirv {
 /// counts from the top left.
 #[cfg(any(target_os = "linux", test))]
 pub fn spirv(source: &ShaderSource, resolution: u8) -> Result<Spirv, ShaderError> {
-   use naga::{
-      AddressSpace,
-      back::spv,
-   };
    let (
       Checked {
-         mut module,
+         module,
          fragment,
          state,
          resolution,
       },
       _,
    ) = check(source, resolution)?;
+   Ok(Spirv {
+      words: push_constant_spirv(module)?,
+      vertex_entry: entry_name(VERTEX_ENTRY)?,
+      fragment_entry: entry_name(&fragment)?,
+      state_entry: state.as_deref().map(entry_name).transpose()?,
+      resolution,
+      image: None,
+   })
+}
+
+/// Writes `module` as SPIR-V 1.0, its group 0 binding 0 uniform moved to
+/// push constants.
+#[cfg(any(target_os = "linux", test))]
+fn push_constant_spirv(mut module: Module) -> Result<Vec<u32>, ShaderError> {
+   use naga::{
+      AddressSpace,
+      back::spv,
+   };
    for (_, var) in module.global_variables.iter_mut() {
       if var.binding == Some(SUNBIRD_BINDING) {
          var.space = AddressSpace::Immediate;
@@ -887,17 +901,68 @@ pub fn spirv(source: &ShaderSource, resolution: u8) -> Result<Spirv, ShaderError
       bounds_check_policies: CLAMPED,
       ..spv::Options::default()
    };
-   let words = spv::write_vec(&module, &info, &options, None)
-      .map_err(|err| ShaderError::plain(format!("writing SPIR-V: {err}")))?;
-   let name = |name: &str| {
-      CString::new(name).map_err(|_| ShaderError::plain("an entry point name holds a NUL"))
-   };
+   spv::write_vec(&module, &info, &options, None)
+      .map_err(|err| ShaderError::plain(format!("writing SPIR-V: {err}")))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn entry_name(name: &str) -> Result<CString, ShaderError> {
+   CString::new(name).map_err(|_| ShaderError::plain("an entry point name holds a NUL"))
+}
+
+/// What the layer draws over the background itself: a rectangle `rect`
+/// (x, y, width, height in framebuffer pixels) in one `color`, which
+/// `screen`, the framebuffer's size, maps to clip space. `overlay_color`
+/// leaves `cell` unread. WGSL reserves `target`, hence `screen`.
+const OVERLAY: &str = "
+struct Overlay {
+   rect:   vec4f,
+   color:  vec4f,
+   cell:   vec4f,
+   screen: vec2f,
+}
+
+@group(0) @binding(0) var<uniform> overlay: Overlay;
+
+@vertex
+fn overlay_vertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+   // Two triangles: corners (0,0) (1,0) (0,1), then (0,1) (1,0) (1,1).
+   let corner = vec2f(f32((0x32u >> i) & 1u), f32((0x2cu >> i) & 1u));
+   let p = overlay.rect.xy + corner * overlay.rect.zw;
+   return vec4f(p / overlay.screen * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn overlay_color() -> @location(0) vec4f {
+   return overlay.color;
+}
+";
+
+/// What [`OVERLAY`] reads from push constants, laid out as WGSL packs
+/// `Overlay`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OverlayConstants {
+   pub rect:    [f32; 4],
+   pub color:   [f32; 4],
+   pub cell:    [f32; 4],
+   pub screen:  [f32; 2],
+   /// Rounds the block up to the 16 bytes its `vec4f`s align to.
+   pub padding: [f32; 2],
+}
+
+/// The fixed overlay shader, drawing a rectangle in one color with
+/// `overlay_vertex` and `overlay_color`.
+#[cfg(any(target_os = "linux", test))]
+pub fn overlay() -> Result<Spirv, ShaderError> {
+   let module = naga::front::wgsl::parse_str(OVERLAY)
+      .map_err(|err| ShaderError::plain(format!("the overlay shader: {}", parse_message(&err))))?;
    Ok(Spirv {
-      words,
-      vertex_entry: name(VERTEX_ENTRY)?,
-      fragment_entry: name(&fragment)?,
-      state_entry: state.as_deref().map(name).transpose()?,
-      resolution,
+      words: push_constant_spirv(module)?,
+      vertex_entry: entry_name("overlay_vertex")?,
+      fragment_entry: entry_name("overlay_color")?,
+      state_entry: None,
+      resolution: 100,
       image: None,
    })
 }
@@ -1358,6 +1423,31 @@ fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             .any(|op| opcode(op) == OP_DECORATE && matches!(op[2], BINDING | DESCRIPTOR_SET)),
          "nothing is bound"
       );
+   }
+
+   #[test]
+   fn writes_the_overlay_reading_push_constants() {
+      const OP_ENTRY_POINT: u32 = 15;
+      const OP_VARIABLE: u32 = 59;
+      const PUSH_CONSTANT: u32 = 9;
+      let spirv = overlay().expect("the overlay shader is valid");
+      assert_eq!(spirv.vertex_entry.to_str(), Ok("overlay_vertex"));
+      assert_eq!(spirv.fragment_entry.to_str(), Ok("overlay_color"));
+      let ops = instructions(&spirv.words);
+      let opcode = |op: &&[u32]| op[0] & 0xFFFF;
+      let mut entries = ops
+         .iter()
+         .filter(|op| opcode(op) == OP_ENTRY_POINT)
+         .map(|op| literal(&op[3..]))
+         .collect::<Vec<_>>();
+      entries.sort();
+      assert_eq!(entries, ["overlay_color", "overlay_vertex"]);
+      assert!(
+         ops.iter()
+            .any(|op| opcode(op) == OP_VARIABLE && op[3] == PUSH_CONSTANT),
+         "the overlay block is a push constant block"
+      );
+      assert_eq!(size_of::<OverlayConstants>(), 64);
    }
 
    #[test]
