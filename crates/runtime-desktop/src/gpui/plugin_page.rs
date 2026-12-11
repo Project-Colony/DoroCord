@@ -12,8 +12,14 @@ use std::{
 };
 
 use phoenix_runtime::{
+   Align,
    Chosen,
    Control,
+   PageEvent,
+   PageKind,
+   PageNode,
+   Space,
+   TextStyle,
 };
 
 use super::{
@@ -29,6 +35,10 @@ use crate::modal::{
    PageModalSpec,
    SettingField,
 };
+
+/// The page id that slider settings draw under. No wasm page gets it, so their
+/// slider states never mix with a wasm page's.
+const SETTINGS_SLIDERS: u64 = u64::MAX;
 
 /// The page the last gear or info icon opened and its plugin, rebuilt after
 /// each change on it.
@@ -54,6 +64,8 @@ pub(super) fn open(name: &str, window: *mut c_void, app: *mut c_void) {
       return;
    }
    crate::modal::refill_page_fields();
+   // A slider must not start from where another plugin's slider was dragged.
+   crate::modal::recycle_sliders(SETTINGS_SLIDERS);
    {
       let mut open = OPEN_SELECT.lock().unwrap_or_else(PoisonError::into_inner);
       open.opened += 1;
@@ -129,8 +141,8 @@ fn page(name: &str) -> Option<PageModalSpec> {
       });
    }
    if plugin.state.is_on() {
-      for setting in &plugin.settings {
-         sections.push(setting_section(&plugin.name, setting));
+      for (index, setting) in (0..).zip(&plugin.settings) {
+         sections.push(setting_section(&plugin.name, index, setting));
       }
    } else {
       sections.push(ModalSection::Text {
@@ -221,8 +233,9 @@ fn page_actions(plugin: &phoenix_runtime::PluginInfo) -> Vec<ModalButton> {
    actions
 }
 
-/// One setting on a plugin's modal. Each change shows the page again.
-fn setting_section(plugin: &str, setting: &phoenix_runtime::Setting) -> ModalSection {
+/// One setting on a plugin's modal, the `index`th. Each change shows the page
+/// again.
+fn setting_section(plugin: &str, index: u32, setting: &phoenix_runtime::Setting) -> ModalSection {
    let title = |shown: Option<&str>| {
       let mut line = setting.title.clone();
       for part in [setting.description.as_deref(), shown]
@@ -236,6 +249,9 @@ fn setting_section(plugin: &str, setting: &phoenix_runtime::Setting) -> ModalSec
       }
       Some(line)
    };
+   if let Some(slider) = slider_section(plugin, index, setting) {
+      return slider;
+   }
    let (plugin, key) = (plugin.to_owned(), setting.key.clone());
    match &setting.control {
       Control::Switch(checked) => {
@@ -321,6 +337,90 @@ fn setting_section(plugin: &str, setting: &phoenix_runtime::Setting) -> ModalSec
          }
       },
    }
+}
+
+/// A slider setting as Discord's slider under its title and value, where this
+/// build has one. Other settings, and sliders elsewhere, get `None`.
+fn slider_section(
+   plugin: &str,
+   index: u32,
+   setting: &phoenix_runtime::Setting,
+) -> Option<ModalSection> {
+   let Control::Slider {
+      value,
+      min,
+      max,
+      step,
+   } = setting.control
+   else {
+      return None;
+   };
+   if !(super::hosted::has_slider() && crate::modal::has_entities() && super::supports_push_any()) {
+      return None;
+   }
+   let (plugin, key) = (plugin.to_owned(), setting.key.clone());
+   // Four keys a setting, so every node on the page has its own.
+   let node = |at: u32, kind: PageKind, children: Vec<PageNode>| {
+      PageNode {
+         key: index * 4 + at,
+         kind,
+         children,
+      }
+   };
+   let text = |at: u32, text: String, style: TextStyle| {
+      node(
+         at,
+         PageKind::Text {
+            text,
+            style,
+            color: None,
+         },
+         Vec::new(),
+      )
+   };
+   let mut children = vec![text(
+      1,
+      format!("{} · {value}", setting.title),
+      TextStyle::Label,
+   )];
+   if let Some(description) = &setting.description {
+      children.push(text(2, description.clone(), TextStyle::Muted));
+   }
+   #[expect(
+      clippy::cast_possible_truncation,
+      reason = "Discord's slider holds f32"
+   )]
+   children.push(node(
+      3,
+      PageKind::Slider {
+         min:   min as f32,
+         max:   max as f32,
+         step:  step as f32,
+         value: value as f32,
+         marks: Vec::new(),
+      },
+      Vec::new(),
+   ));
+   Some(ModalSection::Tree {
+      page:     SETTINGS_SLIDERS,
+      root:     node(
+         0,
+         PageKind::Column {
+            gap:   Space::Xs,
+            align: Align::Stretch,
+         },
+         children,
+      ),
+      on_event: Arc::new(move |event| {
+         if let PageEvent::Typed(_, text) = event
+            && let Ok(number) = text.trim().parse::<f64>()
+            && number.is_finite()
+         {
+            phoenix_runtime::set_setting(&plugin, &key, Chosen::Number(number));
+            refresh(&plugin);
+         }
+      }),
+   })
 }
 
 /// What a select (one value) or multiselect (any number) setting holds.
