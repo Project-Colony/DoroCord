@@ -431,7 +431,9 @@ fn decode_walker(bytes: &[u8]) -> Result<Walker, String> {
       frames.push(canvas.clone());
       delays.push((u32::from(delay) * 10).max(WALKER_MIN_DELAY));
       match (dispose, before) {
-         (gif::DisposalMethod::Background, _) => {
+         // A frame wholly past the right edge has nothing to clear, and its
+         // offset would index past the canvas.
+         (gif::DisposalMethod::Background, _) if span > 0 => {
             for y in 0..rows {
                let at = ((top + y) * screen_width + left) * 4;
                canvas[at..at + span * 4].fill(0);
@@ -685,6 +687,26 @@ mod tests {
       assert_eq!(frame(1), [RED, GREEN, RED].concat(), "drawn over frame 0");
       assert_eq!(frame(2), [RED, CLEAR, GREEN].concat(), "frame 1 cleared");
       assert_eq!(frame(3), [RED, CLEAR, RED].concat(), "frame 2 taken back");
+   }
+
+   #[test]
+   fn walker_frames_off_the_screen_draw_nothing() {
+      use gif::DisposalMethod::{
+         Background,
+         Keep,
+      };
+      let file = animated(3, 1, &[
+         gif_frame((0, 0, 3), &[1, 1, 1], 6, Keep),
+         gif_frame((5, 0, 1), &[2], 6, Background),
+         gif_frame((0, 4, 1), &[2], 6, Background),
+      ]);
+      let walker = decode_walker(&file).expect("decodes");
+      let red = [255, 0, 0, 255].repeat(3);
+      for at in 0..3 {
+         let [x, y] = walker.cell(at);
+         let start = ((y * walker.atlas.width + x) * 4) as usize;
+         assert_eq!(walker.atlas.rgba[start..start + 12], red, "frame {at}");
+      }
    }
 
    #[test]
