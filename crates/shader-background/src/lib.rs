@@ -3,7 +3,8 @@
 //!
 //! Linux draws inside GPUI's render pass and follows the active theme in
 //! Sunbird's themes folder. When the plugin asks, it also walks the frames of
-//! `walker.gif` along the window's bottom edge. Other targets build a stub whose
+//! `walker.gif` along the window's bottom edge, and plays `walker-react.gif`
+//! when she is clicked. Other targets build a stub whose
 //! `sunbird_native_init` logs a warning and returns -1.
 //!
 //! Vendored from <https://github.com/sunbird-tools/plugins>, tag v0.3.0,
@@ -369,8 +370,8 @@ pub unsafe extern "C" fn sunbird_set_dim(arg: *const u8, len: usize, reply: Repl
 /// Sends Doro walking along the bottom of the window, over Discord's UI.
 ///
 /// The frames come from `walker.gif` in the stickers folder. Replies "ok",
-/// or why no walk started. A call while Doro walks changes nothing and
-/// replies "ok".
+/// or why no walk started. A call while Doro walks plays her reaction to a
+/// click, unless one plays already, and replies "ok".
 ///
 /// # Safety
 ///

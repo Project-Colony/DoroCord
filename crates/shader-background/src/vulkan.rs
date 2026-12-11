@@ -1161,6 +1161,8 @@ struct Device {
    old_pictures: Vec<(Shown, u64)>,
    /// The frames of the walk drawing, when Doro walks.
    walker:       Option<Shown>,
+   /// The frames of her reaction, once one played during the walk.
+   react:        Option<Shown>,
    /// The overlay pipelines, each with its render pass and whether it draws
    /// a picture.
    overlays:     Vec<(u64, bool, u64)>,
@@ -1173,6 +1175,8 @@ enum Slot {
    Theme,
    /// The walk's frames.
    Walker,
+   /// The frames of the walk's reaction.
+   React,
 }
 
 impl Device {
@@ -1265,6 +1269,7 @@ impl Device {
       match slot {
          Slot::Theme => &mut self.picture,
          Slot::Walker => &mut self.walker,
+         Slot::React => &mut self.react,
       }
    }
 
@@ -1324,7 +1329,7 @@ struct WalkPass {
    area:        Rect,
    /// The render area of the pass recording.
    render_area: Rect,
-   /// The descriptor set reading the walk's frames.
+   /// The descriptor set reading the frames the walk draws.
    set:         u64,
    generation:  u64,
    placed:      walker::Placed,
@@ -1804,6 +1809,7 @@ unsafe extern "system" fn create_device(
       picture: None,
       old_pictures: Vec::new(),
       walker: None,
+      react: None,
       overlays: Vec::new(),
    });
    result
@@ -1883,6 +1889,7 @@ unsafe extern "system" fn destroy_device(device: Handle, allocator: *const c_voi
    for picture in pictures
       .chain(known.picture.as_mut())
       .chain(known.walker.as_mut())
+      .chain(known.react.as_mut())
    {
       // SAFETY: as above.
       unsafe { picture.destroy(device, &next) };
@@ -2790,9 +2797,10 @@ unsafe fn darken(
 }
 
 /// Readies the walk's frame, when Doro walks, for the window pass `cmd` is
-/// about to begin: places it, uploads the walk's frames before the pass and
-/// notes what [`end_render_pass`] draws. Ends a walk past the right edge or
-/// one that can't draw. Without a walk, retires the last walk's frames.
+/// about to begin: places it, uploads the walk's frames, and her reaction's
+/// while one plays, before the pass and notes what [`end_render_pass`]
+/// draws. Ends a walk past the right edge or one that can't draw. Without a
+/// walk, retires the last walk's frames.
 ///
 /// # Safety
 ///
@@ -2807,15 +2815,20 @@ unsafe fn prepare_walk(
    (surface, swapchain): (u64, Option<[u32; 2]>),
 ) {
    WINDOW_PASS.set(None);
-   let Some((walker, elapsed, generation)) = walker::current() else {
-      // SAFETY: forwarded from the caller.
-      let _ = unsafe { show(cmd, Slot::Walker, 0, None) };
+   let area = window_area(begin.area, swapchain);
+   // The pointer is a query to Sunbird, so only asked for during walks.
+   let walk = walker::walking()
+      .then(|| window_of(surface).map_or_else(Input::default, input::read))
+      .and_then(|input| Some((walker::current([area.width, area.height], &input)?, input)));
+   let Some((shot, input)) = walk else {
+      for slot in [Slot::Walker, Slot::React] {
+         // SAFETY: forwarded from the caller.
+         let _ = unsafe { show(cmd, slot, 0, None) };
+      }
       return;
    };
-   let area = window_area(begin.area, swapchain);
-   let input = window_of(surface).map_or_else(Input::default, input::read);
-   let size = [area.width, area.height];
-   let Some(placed) = walker::place(&walker, elapsed, size, input.scale) else {
+   let generation = shot.generation;
+   let Some(placed) = shot.placed else {
       walker::finish(generation);
       return;
    };
@@ -2825,7 +2838,12 @@ unsafe fn prepare_walk(
    }
    let shown = std::panic::catch_unwind(AssertUnwindSafe(|| {
       // SAFETY: forwarded from the caller.
-      unsafe { show(cmd, Slot::Walker, generation, Some(&walker.atlas)) }
+      let walking = unsafe { show(cmd, Slot::Walker, generation, Some(&shot.walker.atlas)) }?;
+      match &shot.react {
+         // SAFETY: as above.
+         Some(react) => unsafe { show(cmd, Slot::React, generation, Some(&react.atlas)) },
+         None => Ok(walking),
+      }
    }))
    .unwrap_or_else(panicked);
    match shown {
@@ -4468,9 +4486,13 @@ fn bury(frame: u64) {
          unsafe { picture.destroy(device, &next) };
          false
       });
-      for picture in [known.picture.as_mut(), known.walker.as_mut()]
-         .into_iter()
-         .flatten()
+      for picture in [
+         known.picture.as_mut(),
+         known.walker.as_mut(),
+         known.react.as_mut(),
+      ]
+      .into_iter()
+      .flatten()
       {
          if picture.staging != [0; 2] && frame >= picture.made + RETIRE_FRAMES {
             // SAFETY: as above; every frame that ran the upload is done.
@@ -4546,6 +4568,7 @@ pub fn drop_pipeline() {
       known.retire_feedback(frame);
       known.retire_picture(Slot::Theme, frame);
       known.retire_picture(Slot::Walker, frame);
+      known.retire_picture(Slot::React, frame);
    }
 }
 
