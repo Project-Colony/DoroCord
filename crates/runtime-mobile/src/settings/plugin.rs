@@ -149,7 +149,9 @@ fn setting_controls(index: usize, plugin: &PluginInfo) -> (Vec<Tree>, Vec<Tree>)
          },
          Control::Text(current) => fields.push(field(current, InputKind::Text)),
          Control::Secret(current) => fields.push(field(current, InputKind::Secret)),
-         Control::Number(number) => fields.push(field(&number.to_string(), InputKind::Number)),
+         Control::Number(number) | Control::Slider { value: number, .. } => {
+            fields.push(field(&number.to_string(), InputKind::Number));
+         },
          Control::Select { options, chosen } => {
             let rows = (0..)
                .zip(options)

@@ -28,7 +28,7 @@ impl<'js> IntoJs<'js> for Control {
          Self::Text(text) | Self::Secret(text) => text.into_js(ctx),
          Self::Select { chosen, .. } => chosen.into_js(ctx),
          Self::Multi { chosen, .. } => chosen.into_js(ctx),
-         Self::Number(number) => number.into_js(ctx),
+         Self::Number(number) | Self::Slider { value: number, .. } => number.into_js(ctx),
          Self::Button | Self::Notice { .. } => Ok(Value::new_undefined(ctx.clone())),
       }
    }
@@ -132,6 +132,12 @@ pub enum Kind<'js> {
       default: Vec<String>,
    },
    Number(f64),
+   Slider {
+      min:     f64,
+      max:     f64,
+      step:    f64,
+      default: f64,
+   },
    Button(Function<'js>),
    Notice {
       danger: bool,
@@ -176,6 +182,26 @@ impl Kind<'_> {
          },
          (Self::Number(_), Some(Chosen::Number(number))) => Control::Number(*number),
          (Self::Number(default), _) => Control::Number(*default),
+         // Every input path stores a plain number, so the range holds here.
+         (
+            Self::Slider {
+               min,
+               max,
+               step,
+               default,
+            },
+            chosen,
+         ) => {
+            Control::Slider {
+               value: match chosen {
+                  Some(Chosen::Number(number)) if number.is_finite() => number.clamp(*min, *max),
+                  _ => *default,
+               },
+               min:   *min,
+               max:   *max,
+               step:  *step,
+            }
+         },
          (Self::Button(_), _) => Control::Button,
          (Self::Notice { danger }, _) => Control::Notice { danger: *danger },
       }
@@ -257,6 +283,38 @@ fn setting_kind<'js>(ctx: &Ctx<'js>, key: &str, spec: &Object<'js>) -> rquickjs:
          }
       },
       "number" => Kind::Number(spec.get::<_, Option<f64>>("default")?.unwrap_or_default()),
+      "slider" => {
+         let (min, max) = match (
+            spec.get::<_, Option<f64>>("min")?,
+            spec.get::<_, Option<f64>>("max")?,
+         ) {
+            (Some(min), Some(max)) if min.is_finite() && max.is_finite() && min < max => (min, max),
+            _ => {
+               return Err(Exception::throw_type(
+                  ctx,
+                  &format!("setting {key}: a slider needs min below max"),
+               ));
+            },
+         };
+         let step = spec.get::<_, Option<f64>>("step")?.unwrap_or(1.0);
+         if !(step.is_finite() && step > 0.0) {
+            return Err(Exception::throw_type(
+               ctx,
+               &format!("setting {key}: a slider's step must be above 0"),
+            ));
+         }
+         let default = spec
+            .get::<_, Option<f64>>("default")?
+            .filter(|default| !default.is_nan())
+            .unwrap_or(min)
+            .clamp(min, max);
+         Kind::Slider {
+            min,
+            max,
+            step,
+            default,
+         }
+      },
       "button" => Kind::Button(spec.get("onPress")?),
       "notice" => {
          Kind::Notice {
@@ -277,7 +335,7 @@ fn setting_kind<'js>(ctx: &Ctx<'js>, key: &str, spec: &Object<'js>) -> rquickjs:
             ctx,
             &format!(
                "setting {key}: unknown type {other:?}, expected switch, text, secret, select, \
-                multiselect, number, button or notice"
+                multiselect, number, slider, button or notice"
             ),
          ));
       },
@@ -403,4 +461,31 @@ fn define<'js>(
       redact_secrets(&registry);
    }
    Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn a_slider_reads_its_choice_clamped_into_range() {
+      let kind = Kind::Slider {
+         min:     0.0,
+         max:     90.0,
+         step:    1.0,
+         default: 0.0,
+      };
+      let read = |chosen: Option<Chosen>| {
+         match kind.current(chosen.as_ref()) {
+            Control::Slider { value, .. } => value,
+            other => panic!("not a slider: {other:?}"),
+         }
+      };
+      assert_eq!(read(Some(Chosen::Number(120.0))), 90.0);
+      assert_eq!(read(Some(Chosen::Number(-5.0))), 0.0);
+      assert_eq!(read(Some(Chosen::Number(40.0))), 40.0);
+      assert_eq!(read(Some(Chosen::Number(f64::NAN))), 0.0);
+      assert_eq!(read(Some(Chosen::Text("40".to_owned()))), 0.0);
+      assert_eq!(read(None), 0.0);
+   }
 }

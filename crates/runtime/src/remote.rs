@@ -819,7 +819,9 @@ impl<'a> From<&'a Setting> for SettingJson<'a> {
                options: choices_json(options),
             }
          },
-         Control::Number(value) => ControlJson::Number { value: *value },
+         Control::Number(value) | Control::Slider { value, .. } => {
+            ControlJson::Number { value: *value }
+         },
          Control::Button => ControlJson::Button,
          Control::Notice { danger } => ControlJson::Notice { danger: *danger },
       };

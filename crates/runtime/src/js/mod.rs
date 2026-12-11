@@ -1296,6 +1296,65 @@ mod tests {
       assert!(matches!(engine.plugins["p"].state, PluginState::Off));
    }
 
+   /// Runs `code` with plugin `p`'s `phoenix.settings` as `settings`. Running
+   /// the whole plugin would need the started runtime's state.
+   fn define_settings(engine: &Engine, code: &str) -> Result<(), String> {
+      engine.with(|ctx| {
+         let run = || -> rquickjs::Result<()> {
+            let settings = settings::settings_object(&ctx, "p")?;
+            let wrapped = format!("(function (settings) {{\n{code}\n}})");
+            ctx.eval::<Function<'_>, _>(wrapped)?.call((settings,))
+         };
+         run().catch(&ctx).map_err(|err| err.to_string())
+      })
+   }
+
+   #[test]
+   fn a_slider_setting_reads_its_default_clamped() {
+      let mut engine = Engine::new(&GatewayRegistry::default()).expect("engine initializes");
+      engine
+         .plugins
+         .insert("p".to_owned(), loaded(PluginState::On));
+      define_settings(
+         &engine,
+         r#"
+            const values = settings.define({
+               dim: { type: "slider", title: "Dim", min: 0, max: 90, default: 120 },
+            });
+            if (values.dim !== 90) throw new Error(`read ${values.dim}`);
+         "#,
+      )
+      .unwrap();
+      let setting = engine.plugins().pop().unwrap().settings.pop().unwrap();
+      assert_eq!(setting.control, crate::Control::Slider {
+         value: 90.0,
+         min:   0.0,
+         max:   90.0,
+         step:  1.0,
+      });
+   }
+
+   #[test]
+   fn a_slider_without_a_range_or_step_is_refused() {
+      let engine = Engine::new(&GatewayRegistry::default()).expect("engine initializes");
+      for (spec, error) in [
+         (
+            "min: 5, max: 5",
+            "setting dim: a slider needs min below max",
+         ),
+         ("max: 90", "setting dim: a slider needs min below max"),
+         (
+            "min: 0, max: 90, step: 0",
+            "setting dim: a slider's step must be above 0",
+         ),
+      ] {
+         let code =
+            format!(r#"settings.define({{ dim: {{ type: "slider", title: "Dim", {spec} }} }});"#);
+         let err = define_settings(&engine, &code).unwrap_err();
+         assert!(err.contains(error), "{spec}: {err}");
+      }
+   }
+
    #[test]
    fn code_for_a_plugin_that_is_off_is_saved_without_running() {
       let mut engine = Engine::new(&GatewayRegistry::default()).expect("engine initializes");

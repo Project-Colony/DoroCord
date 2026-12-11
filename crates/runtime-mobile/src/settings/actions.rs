@@ -74,7 +74,7 @@ fn submit(field: Field) {
          };
          let value = match setting.control {
             Control::Text(_) | Control::Secret(_) => Chosen::Text(draft.clone()),
-            Control::Number(_) => {
+            Control::Number(_) | Control::Slider { .. } => {
                let Ok(number) = input.parse::<f64>() else {
                   log::error!(
                      "[{}] {}: {input:?} is not a number",

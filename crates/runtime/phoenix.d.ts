@@ -993,6 +993,17 @@ declare namespace Phoenix {
         onChange?(value: string[]): void;
       })
     | (SpecBase & { type: "number"; default?: number; onChange?(value: number): void })
+    /// A number from `min` to `max` in `step`s (1 by default). Desktop draws Discord's slider,
+    /// mobile a number field. A stored value outside the range reads as the nearest end. The
+    /// default is `min`.
+    | (SpecBase & {
+        type: "slider";
+        min: number;
+        max: number;
+        step?: number;
+        default?: number;
+        onChange?(value: number): void;
+      })
     | (SpecBase & { type: "button"; onPress(): void })
     /// Read-only text in the plugin's settings. A danger notice is visually emphasized on desktop
     /// and mobile.
@@ -1007,7 +1018,7 @@ declare namespace Phoenix {
       ? V[]
       : S extends { type: "text" | "secret" }
       ? string
-      : S extends { type: "number" }
+      : S extends { type: "number" | "slider" }
         ? number
         : never;
 

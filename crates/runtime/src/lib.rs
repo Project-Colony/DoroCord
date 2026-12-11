@@ -408,6 +408,13 @@ pub enum Control {
       chosen:  Vec<String>,
    },
    Number(f64),
+   /// A number from `min` to `max` in `step`s, already clamped into range.
+   Slider {
+      value: f64,
+      min:   f64,
+      max:   f64,
+      step:  f64,
+   },
    Button,
    Notice {
       danger: bool,
@@ -438,6 +445,7 @@ impl Control {
          | Self::Text(_)
          | Self::Secret(_)
          | Self::Number(_)
+         | Self::Slider { .. }
          | Self::Button
          | Self::Notice { .. } => None,
       }

@@ -283,7 +283,7 @@ fn setting_section(plugin: &str, setting: &phoenix_runtime::Setting) -> ModalSec
             }),
          }
       },
-      Control::Number(value) => {
+      Control::Number(value) | Control::Slider { value, .. } => {
          ModalSection::Field {
             id:          format!("sunbird-set-{plugin}-{key}"),
             label:       setting.title.clone(),
