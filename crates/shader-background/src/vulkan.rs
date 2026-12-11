@@ -1322,6 +1322,8 @@ struct WalkPass {
    render_pass: u64,
    /// The whole window.
    area:        Rect,
+   /// The render area of the pass recording.
+   render_area: Rect,
    /// The descriptor set reading the walk's frames.
    set:         u64,
    generation:  u64,
@@ -2396,6 +2398,7 @@ unsafe extern "system" fn begin_render_pass(
       WINDOW_PASS.set(Some(WalkPass {
          pass,
          render_pass: begin_info.render_pass,
+         render_area: begin_info.area,
          open: true,
          ..walk
       }));
@@ -2832,6 +2835,7 @@ unsafe fn prepare_walk(
             pass,
             render_pass: begin.render_pass,
             area,
+            render_area: begin.area,
             set,
             generation,
             placed,
@@ -2881,9 +2885,9 @@ unsafe extern "system" fn end_render_pass(cmd: Handle) {
 }
 
 /// Draws the walk's frame where `walk` places it, blended over what the pass
-/// holds. Sets its own unflipped viewport and scissor over the whole window
-/// without putting wgpu's back: the pass ends right after, and wgpu sets both
-/// before it begins every pass.
+/// holds. Sets its own unflipped viewport over the whole window and a scissor
+/// over the part of it the pass renders, without putting wgpu's back: the
+/// pass ends right after, and wgpu sets both before it begins every pass.
 ///
 /// # Safety
 ///
@@ -2909,6 +2913,7 @@ unsafe fn draw_walk(cmd: Handle, walk: &WalkPass) -> Result<(), String> {
       return Err("the driver has no vkCmdSetViewport".to_owned());
    };
    let viewport = full_viewport(walk.area);
+   let scissor = clip(walk.area, walk.render_area);
    let constants = OverlayConstants {
       rect: walk.placed.rect,
       cell: walk.placed.cell,
@@ -2931,7 +2936,7 @@ unsafe fn draw_walk(cmd: Handle, walk: &WalkPass) -> Result<(), String> {
          std::ptr::null(),
       );
       set_viewport(cmd, 0, 1, &raw const viewport);
-      set_scissor(cmd, 0, 1, &raw const walk.area);
+      set_scissor(cmd, 0, 1, &raw const scissor);
       push(
          cmd,
          layout,
@@ -3101,6 +3106,20 @@ fn in_buffer(uniforms: Uniforms, wanted: [u32; 2], drawn: [u32; 2]) -> Uniforms 
       resolution: [width, height],
       mouse: [x * width / wanted_width, y * height / wanted_height],
       ..uniforms
+   }
+}
+
+/// The part of `rect` inside `area`, empty when they don't meet.
+fn clip(rect: Rect, area: Rect) -> Rect {
+   let end = |at: i32, side: u32| i64::from(at) + i64::from(side);
+   let (x, y) = (rect.x.max(area.x), rect.y.max(area.y));
+   let width = end(rect.x, rect.width).min(end(area.x, area.width)) - i64::from(x);
+   let height = end(rect.y, rect.height).min(end(area.y, area.height)) - i64::from(y);
+   Rect {
+      x,
+      y,
+      width: u32::try_from(width).unwrap_or(0),
+      height: u32::try_from(height).unwrap_or(0),
    }
 }
 
@@ -4527,5 +4546,29 @@ pub fn drop_pipeline() {
       known.retire_feedback(frame);
       known.retire_picture(Slot::Theme, frame);
       known.retire_picture(Slot::Walker, frame);
+   }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn walk_scissors_stay_in_the_render_area() {
+      let rect = |x, y, width, height| {
+         Rect {
+            x,
+            y,
+            width,
+            height,
+         }
+      };
+      let window = rect(0, 0, 2560, 1440);
+      assert_eq!(
+         clip(window, rect(100, 1200, 400, 300)),
+         rect(100, 1200, 400, 240)
+      );
+      assert_eq!(clip(window, window), window);
+      assert_eq!(clip(window, rect(3000, 0, 10, 10)).width, 0);
    }
 }
