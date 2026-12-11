@@ -243,6 +243,17 @@ fn redact_secrets(registry: &Registry<'_>) {
    crate::console::redact(secrets);
 }
 
+/// Whether `min..max` is a range Discord's slider can hold. Its state is f32,
+/// so both ends must stay finite and ordered after the cast.
+#[expect(
+   clippy::cast_possible_truncation,
+   reason = "checks the f32 the slider stores"
+)]
+fn slider_range(min: f64, max: f64) -> bool {
+   let (min, max) = (min as f32, max as f32);
+   min.is_finite() && max.is_finite() && min < max
+}
+
 /// The kind of setting `key` that `spec` describes.
 fn setting_kind<'js>(ctx: &Ctx<'js>, key: &str, spec: &Object<'js>) -> rquickjs::Result<Kind<'js>> {
    Ok(match spec.get::<_, String>("type")?.as_str() {
@@ -288,7 +299,7 @@ fn setting_kind<'js>(ctx: &Ctx<'js>, key: &str, spec: &Object<'js>) -> rquickjs:
             spec.get::<_, Option<f64>>("min")?,
             spec.get::<_, Option<f64>>("max")?,
          ) {
-            (Some(min), Some(max)) if min.is_finite() && max.is_finite() && min < max => (min, max),
+            (Some(min), Some(max)) if slider_range(min, max) => (min, max),
             _ => {
                return Err(Exception::throw_type(
                   ctx,
@@ -297,7 +308,8 @@ fn setting_kind<'js>(ctx: &Ctx<'js>, key: &str, spec: &Object<'js>) -> rquickjs:
             },
          };
          let step = spec.get::<_, Option<f64>>("step")?.unwrap_or(1.0);
-         if !(step.is_finite() && step > 0.0) {
+         // The step must be finite and above 0 as f32 too.
+         if !slider_range(0.0, step) {
             return Err(Exception::throw_type(
                ctx,
                &format!("setting {key}: a slider's step must be above 0"),

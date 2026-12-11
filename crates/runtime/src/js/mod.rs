@@ -1347,6 +1347,18 @@ mod tests {
             "min: 0, max: 90, step: 0",
             "setting dim: a slider's step must be above 0",
          ),
+         (
+            "min: 0, max: 90, step: 1e-50",
+            "setting dim: a slider's step must be above 0",
+         ),
+         (
+            "min: 0, max: 1e39",
+            "setting dim: a slider needs min below max",
+         ),
+         (
+            "min: 16777216, max: 16777217",
+            "setting dim: a slider needs min below max",
+         ),
       ] {
          let code =
             format!(r#"settings.define({{ dim: {{ type: "slider", title: "Dim", {spec} }} }});"#);
