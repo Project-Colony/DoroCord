@@ -542,7 +542,7 @@ mod tests {
       let read = |chosen: Option<Chosen>| {
          match kind.current(chosen.as_ref()) {
             Control::Slider { value, .. } => value,
-            other => panic!("not a slider: {other:?}"),
+            _ => panic!("not a slider"),
          }
       };
       assert_eq!(read(Some(Chosen::Number(120.0))), 90.0);
