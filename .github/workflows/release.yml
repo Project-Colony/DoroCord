@@ -152,6 +152,8 @@ jobs:
       - run: rustup toolchain install "$RUST" --profile minimal && (cd plugins && rustup toolchain install)
       # As nix/plugins.nix does: no plugins from other repositories' releases.
       - run: echo '[]' > web/external.json
+      # No older releases' loaders are hosted here, so no Discord build maps to one (dist.sh checks).
+      - run: jq '.loaders = {}' web/discord.json > "$RUNNER_TEMP/discord.json" && mv "$RUNNER_TEMP/discord.json" web/discord.json
       # Pins shader-background's library to the copy this release uploads.
       - env:
           ESBUILD: node_modules/.bin/esbuild
