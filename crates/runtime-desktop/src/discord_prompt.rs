@@ -1,8 +1,6 @@
-//! Brings the pinned Discord build (`discord_update`) in. With updates on it
-//! downloads by itself, since the launcher keeps the loader it has until that
-//! build is staged, and the restart installs both. With updates off a Discord
-//! dialog offers it once per pinned build: Later leaves it to the Updater
-//! tab's row, and only a newer pin asks again. Either download shows its bar
+//! Brings the pinned Discord build (`discord_update`) in. It never downloads
+//! unasked, whether updates are on or off: a Discord dialog offers it once per
+//! pinned build. Later leaves it to the Updater tab's row, and only a newer pin asks again. Either download shows its bar
 //! in that row, and a dialog asks for the restart once the build is ready.
 
 use std::{

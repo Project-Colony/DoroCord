@@ -225,7 +225,7 @@ pub fn start() -> Result<(), String> {
    info!("walker: walking a {width}x{height} GIF of {frames} frames");
    if !background::changed() {
       stop();
-      return Err("Sunbird can't keep frames running on this Discord build".to_owned());
+      return Err("DoroCord can't keep frames running on this Discord build".to_owned());
    }
    crate::redraw();
    Ok(())

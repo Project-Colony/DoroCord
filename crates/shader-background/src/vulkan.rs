@@ -1440,7 +1440,7 @@ pub unsafe fn register(home: &Path) {
          "library_path": library,
          "api_version": "1.3.0",
          "implementation_version": "1",
-         "description": "Sunbird theme background shaders",
+         "description": "DoroCord theme background shaders",
          "functions": { "vkNegotiateLoaderLayerInterfaceVersion": NEGOTIATE },
       },
    });
@@ -4515,7 +4515,7 @@ pub fn arm(_renderer: usize) -> bool {
    next_frame();
    if !LOADED.load(Ordering::Acquire) {
       cannot_draw(
-         "Sunbird's Vulkan layer didn't load: Discord may be drawing with OpenGL, the Vulkan \
+         "DoroCord's Vulkan layer didn't load: Discord may be drawing with OpenGL, the Vulkan \
           loader may be too old, or SUNBIRD_VULKAN_LAYER is 0.",
       );
       return false;
@@ -4552,7 +4552,7 @@ pub fn disarm() {
           swapchains {swapchains:?}, {images} images, {views} views, {framebuffers} \
           framebuffers), no background drawn"
       );
-      cannot_draw("Sunbird's Vulkan layer can't find the pass that draws Discord's window.");
+      cannot_draw("DoroCord's Vulkan layer can't find the pass that draws Discord's window.");
    }
 }
 

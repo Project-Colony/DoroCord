@@ -24,6 +24,7 @@ grep -qF '[ -n "\${SUNBIRD_INSTALLING:-}" ] && curl' scripts/dorocord-linux.sh |
 grep -qF 'update_launcher(&BTreeMap::new())' crates/runtime-desktop/src/recovery.rs || fail 'runtime refreshes launchers again'
 [ "$(grep -c 'fetch::get' crates/runtime/src/update.rs)" = 3 ] || fail 'update.rs fetches outside verified()'
 ! grep -q 'crate::install(' crates/runtime/src/update.rs || fail 'catalog install bypasses verified()'
+grep -qF 'const ORIGINS: [&str; 0] = [];' crates/runtime/src/plugin_registry.rs || fail 'the plugin registry reads a remote origin again'
 ! grep -q 'auto_update' crates/runtime-desktop/src/discord_update.rs crates/runtime-desktop/src/channel_gate.rs || fail 'a start downloads Discord unasked again'
 ! grep -rlE 'update::(assets\(\)|ASSETS|RELEASES)' crates/runtime/src crates/runtime-desktop/src || fail 'release URL used outside update.rs'
 ! grep -lE "$hosts" Cargo.toml Cargo.lock crates/*/Cargo.toml .github/workflows/*.yml || fail 'a build input names a Sunbird host'

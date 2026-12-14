@@ -9,9 +9,8 @@
 //! back to Stable always works and never downgrades Discord.
 //!
 //! A prerelease start compares the installed Discord with prerelease's pin
-//! too. With updates on and a Discord Sunbird can stage, it downloads the pin
-//! by itself (the launcher keeps the loader it has until then), and otherwise
-//! asks once per pin in a banner that stays until closed.
+//! too. It never downloads the pin unasked: it asks once per pin in a banner
+//! that stays until closed.
 
 use std::{
    sync::{

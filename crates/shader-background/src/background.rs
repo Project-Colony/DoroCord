@@ -139,9 +139,9 @@ pub fn start() {
    };
    *STICKERS.lock().unwrap_or_else(PoisonError::into_inner) = Some(home.join("stickers"));
    if crate::query("draw-hooked").as_deref() != Some("true") {
-      cannot_draw("Sunbird didn't hook how this Discord build draws its window.");
+      cannot_draw("DoroCord didn't hook how this Discord build draws its window.");
    } else if !crate::observe_draw(Some(crate::draw_callback)) {
-      cannot_draw("Sunbird refused the draw callback.");
+      cannot_draw("DoroCord refused the draw callback.");
    }
    crate::theme::start(home);
 }
