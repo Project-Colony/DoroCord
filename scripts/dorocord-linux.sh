@@ -26,7 +26,7 @@ home=$data/dorocord
 terminal_entry=$HOME/.local/bin/dorocord
 # Discord rewrites this entry on every start while it has X-Discord-AppImage.
 # Hidden: desktops match Discord's window to it by name, so it gives the
-# taskbar Discord's icon while the menu lists Sunbird's own entry.
+# taskbar Discord's icon while the menu lists DoroCord's own entry.
 entry=$data/applications/com.discord.libdiscord.desktop
 menu_entry=$data/applications/dorocord.desktop
 gate_entry=$data/applications/dorocord-gate-only.desktop
@@ -255,27 +255,6 @@ mapped() {
       }
       END { if (release != "" && version != "" && crc != "") print release, version, crc }'
 }
-# The Discord build discord.json on stdin pins for platform \$1, read the same
-# way from its pretty-printed distros (web/discord.json), skipping previous.
-pinned() {
-   awk -v key="\"\$1\":" '
-      { line = \$0; gsub(/[ \t\r]/, "", line) }
-      !map { if (line == "\"distros\":{") { map = 1; depth = 1 }; next }
-      {
-         if (depth == 1 && index(line, key) == 1) entry = 1
-         if (entry && depth == 2 && index(line, "\"version\":\"") == 1) { pin = substr(line, 12); sub(/".*/, "", pin); print pin; exit }
-         depth += gsub(/[{]/, "", line) - gsub(/[}]/, "", line)
-         if ((entry && depth == 1) || depth <= 0) exit
-      }'
-}
-# Whether Discord build \$1 is older than \$2, both dotted numbers.
-older() {
-   awk -v a="\$1" -v b="\$2" 'BEGIN {
-      n = split(a, x, "."); m = split(b, y, ".")
-      for (i = 1; i <= n || i <= m; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 < y[i] + 0)
-      exit 1
-   }'
-}
 # Sunbird's settings write this into the runtime's home; a loader that is
 # already here is kept when they turn updates off. --update always checks.
 conf="\${LIBDISCORD_DATA_DIR:-\${XDG_DATA_HOME:-\$HOME/.local/share}/discord-phoenix}/sunbird/launcher.conf"
@@ -305,7 +284,7 @@ case \$(cat "\$home/version" 2>/dev/null) in
    *-pre.*) have=prerelease ;;
    *) have=stable ;;
 esac
-manifest= version= kept=
+manifest= version=
 if [ "\${1:-}" = --update ] || [ ! -f "\$home/libphoenix.so" ] || [ "\$have" != "\$channel" ] ||
    ! grep -qx 'auto_update=false' "\$conf" 2>/dev/null; then
    manifest=\$(fetch --max-time 5 "\$base/version.json")
@@ -363,23 +342,9 @@ case \$old in
       esac
       ;;
 esac
-# A Discord older than the channel's pin keeps the loader it has until
-# Sunbird's Updater tab stages that pin, so the start that swaps it in brings
-# the new loader too. Only a loader marked as downloading the pin by itself
-# (runtime-desktop/src/discord_update.rs) is kept, since an older one asks
-# only once, and only a folder install-discord.sh made can be staged.
-# Offline the newest loader comes as before.
-if [ "\$from" = "\$base/plugins/\$loader" ] && [ -n "\$version" ] && [ -n "\$build" ] &&
-   [ "\$have" = "\$channel" ] && grep -qaF 'sunbird-fetches-discord;' "\$home/libphoenix.so" 2>/dev/null &&
-   [ "\$root" != "\$discord" ] && [ -f "\$root/.install-discord" ] &&
-   [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; then
-   pin=\$(fetch --max-time 5 "\$base/discord.json" | pinned "\$platform")
-   case \$pin in *[!0-9.]* | .* | *.) pin= ;; esac
-   if [ -n "\$pin" ] && older "\$build" "\$pin"; then
-      echo "Keeping Sunbird \$(cat "\$home/version") until Discord \$pin is downloaded." >&2
-      version= kept=1
-   fi
-fi
+# Upstream keeps an older loader here until Discord's pin is staged, for a
+# loader marked sunbird-fetches-discord;. DoroCord's loader carries no mark
+# (runtime-desktop/src/discord_update.rs), so the newest loader always comes.
 if [ -n "\$version" ] && { [ "\${1:-}" = --update ] || [ ! -f "\$home/libphoenix.so" ] ||
    [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; }; then
    # A captive portal's page would otherwise replace the loader, and ld.so
@@ -395,7 +360,7 @@ if [ -n "\$version" ] && { [ "\${1:-}" = --update ] || [ ! -f "\$home/libphoenix
          :
       else
          rm -f "\$tmp" "\$tmp.version"
-         echo "Couldn't install the verified Sunbird loader in \$home." >&2
+         echo "Couldn't install the verified DoroCord loader in \$home." >&2
          [ "\${1:-}" != --update ] || exit 1
       fi
    else
@@ -404,7 +369,7 @@ if [ -n "\$version" ] && { [ "\${1:-}" = --update ] || [ ! -f "\$home/libphoenix
    fi
 fi
 if [ "\${1:-}" = --update ]; then
-   { [ -n "\$version" ] || [ -n "\$kept" ]; } && [ -f "\$home/libphoenix.so" ]
+   [ -n "\$version" ] && [ -f "\$home/libphoenix.so" ]
    exit \$?
 fi
 # Without the loader Discord would only show its access gate.
@@ -481,8 +446,8 @@ case \$build in
             failed=1
          fi
          if [ -n "\$failed" ]; then
-            msg="Sunbird couldn't carry your login over to Discord \$build, so it may ask you to sign in again."
-            command -v notify-send >/dev/null 2>&1 && notify-send -a Sunbird Sunbird "\$msg"
+            msg="DoroCord couldn't carry your login over to Discord \$build, so it may ask you to sign in again."
+            command -v notify-send >/dev/null 2>&1 && notify-send -a DoroCord DoroCord "\$msg"
             echo "\$msg" >&2
          fi
          : >"\$home/login-copied"
@@ -502,12 +467,12 @@ mv -f "$home/dorocord.new" "$home/dorocord"
 # Expose the installed launcher on desktop-less systems without replacing a
 # command that a package or the user already put there.
 if [ ! -e "$terminal_entry" ] && [ ! -L "$terminal_entry" ]; then
-   mkdir -p "${terminal_entry%/*}" && ln -sT "$home/sunbird" "$terminal_entry" || true
+   mkdir -p "${terminal_entry%/*}" && ln -sT "$home/dorocord" "$terminal_entry" || true
 fi
-if [ -L "$terminal_entry" ] && [ "$(readlink "$terminal_entry")" = "$home/sunbird" ]; then
+if [ -L "$terminal_entry" ] && [ "$(readlink "$terminal_entry")" = "$home/dorocord" ]; then
    echo "Terminal launcher: $terminal_entry"
 else
-   echo "Terminal launcher: $home/sunbird"
+   echo "Terminal launcher: $home/dorocord"
 fi
 exec_args=
 [ -n "$no_runtime" ] && exec_args=" --no-runtime"
@@ -524,7 +489,7 @@ EOF
 then
    :
 else
-   echo "Couldn't write Sunbird's icon to $icon, so the menu shows a generic one." >&2
+   echo "Couldn't write DoroCord's icon to $icon, so the menu shows a generic one." >&2
 fi
 cat >"$menu_entry" <<EOF
 [Desktop Entry]
@@ -559,14 +524,14 @@ cat >"$entry" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Discord
-Comment=Discord with Sunbird
-Exec="$home/sunbird"$exec_args %U
+Comment=Discord with DoroCord
+Exec="$home/dorocord"$exec_args %U
 Icon=$discord_icon
 StartupWMClass=com.discord.libdiscord
 NoDisplay=true
 Terminal=false
 Categories=Network;InstantMessaging;
-# Kept so a discord:// default saved for this entry still opens Sunbird.
+# Kept so a discord:// default saved for this entry still opens DoroCord.
 MimeType=x-scheme-handler/discord;
 EOF
 # For when the plugin runtime crashes on a Discord build it doesn't know yet.

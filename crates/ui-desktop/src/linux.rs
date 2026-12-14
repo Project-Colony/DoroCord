@@ -462,16 +462,16 @@ impl DesktopHost for Host {
    }
 }
 
-/// Sunbird's tray icon, written beside the launcher in
-/// `$XDG_DATA_HOME/sunbird`. Its file name is what the tray host looks up:
+/// The tray icon (Sunbird's logo), written beside the launcher in
+/// `$XDG_DATA_HOME/dorocord`. Its file name is what the tray host looks up:
 /// Plasma draws Discord's app icon for anything named `com.discord.libdiscord`,
 /// whatever the file holds.
 const TRAY_ICON: &[u8] = include_bytes!("tools.sunbird.Sunbird.png");
 
-/// Sunbird's own icon, else Discord's from its `AppImage` or package, else
-/// Discord's icon name.
+/// That icon, else Discord's from its `AppImage` or package, else Discord's
+/// icon name.
 fn icon() -> String {
-   if let Some(dir) = data_home().map(|data| data.join("sunbird")) {
+   if let Some(dir) = data_home().map(|data| data.join("dorocord")) {
       let png = dir.join("tools.sunbird.Sunbird.png");
       let current = std::fs::read(&png).is_ok_and(|bytes| bytes == TRAY_ICON);
       let written = if current {
