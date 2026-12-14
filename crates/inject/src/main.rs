@@ -700,9 +700,9 @@ mod windows {
          })
          .collect();
       let picked = command_links(
-         "Which Discord should Sunbird start?",
-         "Sunbird found more than one Discord Phoenix install and starts the one you pick from \
-          now on. Run the Sunbird installer again to switch.",
+         "Which Discord should DoroCord start?",
+         "DoroCord found more than one Discord Phoenix install and starts the one you pick from \
+          now on. Run the DoroCord installer again to switch.",
          &labels,
       );
       match picked {
@@ -711,8 +711,8 @@ mod windows {
          Choice::NoDialog => {
             let index = apps.iter().position(|app| app == default).unwrap_or(0);
             alert(&format!(
-               "Sunbird found {} Discord Phoenix installs and starts the one in {}.\n\nRun the \
-                Sunbird installer with --discord <folder> to start another.",
+               "DoroCord found {} Discord Phoenix installs and starts the one in {}.\n\nRun the \
+                DoroCord installer with --discord <folder> to start another.",
                apps.len(),
                apps[index].display()
             ));
@@ -812,7 +812,7 @@ mod windows {
       let Some(show) = task_dialog() else {
          return false;
       };
-      let (title, instruction) = (wide("Sunbird"), wide(instruction));
+      let (title, instruction) = (wide("DoroCord"), wide(instruction));
       // As wide as the lines that replace it, which keep its size.
       let content = wide("Asking Discord's servers for the package...");
       let config = TaskConfig {
@@ -1126,8 +1126,8 @@ mod windows {
       let builds = crate::install::builds(pins.as_deref(), PLATFORM);
       let Some(first) = builds.first() else {
          misstep::bail!(
-            "Sunbird couldn't list Discord's builds, so Discord wasn't installed.\n\nCheck your \
-             internet connection, then open Sunbird again."
+            "DoroCord couldn't list Discord's builds, so Discord wasn't installed.\n\nCheck your \
+             internet connection, then open DoroCord again."
          );
       };
       let labels: Vec<String> = builds
@@ -1137,7 +1137,7 @@ mod windows {
       let content = installed.as_ref().map_or_else(
          || {
             format!(
-               "Discord Phoenix isn't installed. Sunbird downloads the build you pick from \
+               "Discord Phoenix isn't installed. DoroCord downloads the build you pick from \
                 Discord's servers into {}.",
                app.display()
             )
@@ -1149,7 +1149,7 @@ mod windows {
             )
          },
       );
-      let picked = match command_links("Which Discord should Sunbird install?", &content, &labels) {
+      let picked = match command_links("Which Discord should DoroCord install?", &content, &labels) {
          Choice::Picked(index) => index,
          Choice::Declined => return Ok(None),
          Choice::NoDialog => {
@@ -1173,15 +1173,15 @@ mod windows {
          None => Ok(false),
          Some(Err(err)) => {
             Err(err.context(format!(
-               "Sunbird couldn't download Discord {version}.\n\nCheck your internet connection, \
-                then open Sunbird again."
+               "DoroCord couldn't download Discord {version}.\n\nCheck your internet connection, \
+                then open DoroCord again."
             )))
          },
          Some(Ok(staged)) => {
             (|| -> misstep::Result<bool> {
                crate::install::replace(&staged, &app, &work.join("old")).with_context(|| {
                   format!(
-                     "Sunbird couldn't put Discord {version} in {}. Quit Discord, then try again.",
+                     "DoroCord couldn't put Discord {version} in {}. Quit Discord, then try again.",
                      app.display()
                   )
                })?;
@@ -1214,7 +1214,7 @@ mod windows {
             });
             (
                format!("Discord {version} (recommended)"),
-               format!("The build Sunbird is tested with{size}"),
+               format!("The build DoroCord is tested with{size}"),
             )
          },
          crate::install::Source::Latest(channel) => {

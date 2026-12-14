@@ -38,7 +38,7 @@ main() {
             [ $# -ge 2 ] && shift
             ;;
          --*)
-            echo "Unknown option '$1'. Usage: sh -s -- [--update] [--no-sunbird] [--channel stable|prerelease] [dir]" >&2
+            echo "Unknown option '$1'. Usage: sh -s -- [--update] [--no-dorocord] [--channel stable|prerelease] [dir]" >&2
             echo "Or to remove everything: sh -s -- --uninstall [dir]" >&2
             exit 1
             ;;
@@ -541,7 +541,7 @@ $1"
    if [ -n "$update" ]; then
       # --update means the supported build only, never whatever leads the
       # list when the pin couldn't be fetched.
-      [ -n "$pinned" ] || { echo "Couldn't fetch the build Sunbird supports from $builds" >&2; exit 1; }
+      [ -n "$pinned" ] || { echo "Couldn't fetch the build DoroCord supports from $builds" >&2; exit 1; }
       version=$(sed -n '1p' "$list" | cut -d'|' -f2)
       # Like the launchers, never downgrade a build picked from the menu.
       if [ -n "$installed" ] && awk -v a="$installed" -v b="$version" 'BEGIN {
@@ -549,7 +549,7 @@ $1"
          for (i = 1; i <= n || i <= m; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0)
          exit 1
       }'; then
-         echo "Discord $installed is newer than $version, the build Sunbird supports, so it stays."
+         echo "Discord $installed is newer than $version, the build DoroCord supports, so it stays."
          exit 0
       fi
       if [ "$version" = "$installed" ]; then
@@ -708,7 +708,7 @@ EOF
    else
       if [ "$os" = linux ]; then
          # Package 2.0.2 renamed the executable. Check the extracted package
-         # before replacing the working installation, including with --no-sunbird.
+         # before replacing the working installation, including with --no-dorocord.
          for app in bin/discord-phoenix bin/DiscordDevelopment ''; do
             [ -f "$unpacked/$app" ] && [ -x "$unpacked/$app" ] && break
          done
@@ -732,7 +732,7 @@ EOF
    esac
    [ -n "$app" ] || { echo "Couldn't find Discord's executable in $dir" >&2; exit 1; }
    if [ -z "$sunbird" ]; then
-      # --update, --no-sunbird, or a declined prompt leaves Sunbird's
+      # --update, --no-dorocord, or a declined prompt leaves Sunbird's
       # loader alone, but a launcher for this folder must not keep
       # pointing at the app this run replaced.
       if refresh_launcher "$app"; then

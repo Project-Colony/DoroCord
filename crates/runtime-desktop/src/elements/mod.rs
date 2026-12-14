@@ -450,7 +450,7 @@ fn tell(why: &str) {
    TOLD.call_once(|| {
       let body = format!("{why}. The theme's colors still apply.");
       let _ = std::thread::Builder::new().spawn(move || {
-         let notice = notices::Notice::plain("Sunbird", "Element rules are off", Some(&body));
+         let notice = notices::Notice::plain("DoroCord", "Element rules are off", Some(&body));
          notices::show_when_ready(notice, Duration::from_secs(30));
       });
    });

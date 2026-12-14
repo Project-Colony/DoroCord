@@ -116,7 +116,7 @@ pub fn follow() {
 /// again.
 pub fn fetch(distro: Distro) {
    log::info!(
-      "discord update: downloading Discord {} for Sunbird",
+      "discord update: downloading Discord {} for DoroCord",
       distro.version
    );
    follow();
@@ -167,7 +167,7 @@ pub fn changed(state: &State) {
          thread::spawn(move || {
             let body =
                if phoenix_runtime::update::found().is_some_and(|found| found.loader.is_some()) {
-                  "Restart Discord to install it with the Sunbird update. Later installs both the \
+                  "Restart Discord to install it with the DoroCord update. Later installs both the \
                    next time Discord starts."
                } else {
                   "Restart Discord to install it. Later installs it the next time Discord starts."
