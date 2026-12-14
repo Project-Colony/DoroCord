@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.2.0...dorocord-v0.3.0) (2026-12-14)
+
+
+### Features
+
+* sync Sunbird upstream through v0.8.2 and later fixes ([2179c14](https://github.com/Project-Colony/DoroCord/commit/2179c14a2134c6e4f8748047d075b479377119a1))
+
+
+### Bug Fixes
+
+* **desktop:** offer prerelease's Discord pin instead of downloading it ([e2e3596](https://github.com/Project-Colony/DoroCord/commit/e2e359698b0d406cf7089c4dbc712e9052b686ee))
+* **inject:** check the release's discord.json before installing Discord ([fbd3d94](https://github.com/Project-Colony/DoroCord/commit/fbd3d940b397aff668831929c5444406c0194f06))
+* **launcher:** use DoroCord paths in what upstream added ([d77da57](https://github.com/Project-Colony/DoroCord/commit/d77da573a43b7c1c8fe93615a72c5265df38d400))
+* **runtime:** stop reading Sunbird's plugin registry ([b9fd341](https://github.com/Project-Colony/DoroCord/commit/b9fd34176d37c87e5db517175100a655002f4d13))
+* say DoroCord in drawer messages and guard the plugin registry ([db87282](https://github.com/Project-Colony/DoroCord/commit/db87282c77933087645f6522830bdccd04406aea))
+* say DoroCord in the messages upstream added ([8ef71ff](https://github.com/Project-Colony/DoroCord/commit/8ef71ffb3eb9ed7f0f4e8b715bc2143a6800541c))
+* **scripts:** fetch no Android build from tracker.vendetta.rocks ([c72725d](https://github.com/Project-Colony/DoroCord/commit/c72725d593589d3b1abbac7aa9976cba58218ebc))
+* **shader-background:** refuse signed hex colors ([0b024b3](https://github.com/Project-Colony/DoroCord/commit/0b024b30de68664eb56cf5207b21a6f315a07c81))
+
 ## [0.2.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.1.0...dorocord-v0.2.0) (2026-12-11)
 
 
