@@ -88,15 +88,13 @@ impl Progress {
    }
 }
 
-/// The build the channel's `discord.json` at `pins` pins for `platform`, then
+/// The build the channel's `discord.json`, `pins`, pins for `platform`, then
 /// the newest on each of Discord's channels whose version isn't listed yet.
 /// Only Discord's own packages for this computer with a SHA-256 are listed.
+/// The caller checks `pins` against the release's signed `SHA256SUMS`.
 pub fn builds(pins: Option<&str>, platform: &str) -> Vec<Build> {
    let (pinned, latest) = thread::scope(|scope| {
-      let pinned = scope.spawn(|| {
-         let pins = crate::http::text(pins?, Duration::from_secs(10)).ok()?;
-         crate::loaders::pin(&pins, platform)
-      });
+      let pinned = scope.spawn(|| crate::loaders::pin(pins?, platform));
       let latest = CHANNELS.map(|channel| {
          scope.spawn(move || {
             let url = format!(

@@ -1120,9 +1120,10 @@ mod windows {
    ) -> misstep::Result<Option<String>> {
       let app = default_app(local);
       let installed = crate::discord::phoenix(&app).and_then(|exe| crate::discord::version(&exe));
+      // Without a signed pin the picker still offers Discord's newest builds.
       let pins = site()
-         .ok()
-         .map(|root| format!("{}/discord.json", channel.base(&root)));
+         .and_then(|root| signed_text(&channel.base(&root), "discord.json"))
+         .ok();
       let builds = crate::install::builds(pins.as_deref(), PLATFORM);
       let Some(first) = builds.first() else {
          misstep::bail!(
@@ -1202,6 +1203,19 @@ mod windows {
          alert(&format!("{err:#}"));
       }
       Ok(Some(version.clone()))
+   }
+
+   /// `name` from the release at `site`, checked against its signed
+   /// `SHA256SUMS`.
+   fn signed_text(site: &str, name: &str) -> misstep::Result<String> {
+      let limit = Duration::from_secs(10);
+      let sums = crate::http::text(&format!("{site}/{}", colony::SUMS), limit)?;
+      let sig = crate::http::bytes(&format!("{site}/{}.sig", colony::SUMS), limit)?;
+      let text = crate::http::text(&format!("{site}/{name}"), limit)?;
+      if let Err(err) = colony::check(sums.as_bytes(), &sig, name, text.as_bytes()) {
+         misstep::bail!("{err}");
+      }
+      Ok(text)
    }
 
    /// A command link for `build`: its version, then why it is offered.
