@@ -94,7 +94,7 @@ Resolve conflicts this way:
 - A workflow that upstream changed and DoroCord deleted: `git rm .github/workflows/<file>`. Read any new upstream workflow as well. The guard only looks for Sunbird host names in it.
 - `crates/runtime/src/update.rs`, `scripts/dorocord-linux.sh` (upstream's `scripts/sunbird-linux.sh`), `scripts/install-discord.sh` and `crates/inject/src/main.rs`: keep the fork's hunks (the release URL, `verified()`, the launcher's fetch gate, the removed self-update code) and take upstream's side everywhere else.
 
-Upstream commit 08e9084 adds `State::Available(distro) if crate::config::load().auto_update =>` to `crates/runtime-desktop/src/discord_update.rs`. That arm downloads the Discord package, about 346 MB, at start without asking. Delete it in the merge that brings it in.
+Upstream commit 08e9084 adds `State::Available(distro) if crate::config::load().auto_update =>` to `crates/runtime-desktop/src/discord_update.rs`. That arm downloads the Discord package, about 346 MB, at start without asking. Later upstream commits do the same for prerelease's pin in `channel_gate.rs` and mark the loader `sunbird-fetches-discord;` so the launchers hold it back until that download ends. Delete these in the merge that brings them in: the guard fails when either file reads `auto_update`.
 
 When upstream adds a download to `update.rs`, the guard's `fetch::get` count fails. Send the download through `verified()`, then update the count in `colony/guard.sh`.
 

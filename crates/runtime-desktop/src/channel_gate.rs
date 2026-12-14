@@ -564,14 +564,9 @@ pub fn check_on_start() {
             installed.as_deref().unwrap_or("?"),
             pin.version
          );
-         // The launcher keeps the loader it has until this build is staged,
-         // as on stable.
-         if updater() == Updater::Sunbird
-            && !is_staged(&pin.version)
-            && crate::config::load().auto_update
-         {
-            download_on_start(pin);
-         } else if discord_pins::once_per_pin(PROMPTED, &pin.version) {
+         // Upstream downloads the pin here unasked when updates are on.
+         // DoroCord only offers it, as stable does (`offer_on_start`).
+         if discord_pins::once_per_pin(PROMPTED, &pin.version) {
             show(older_notice(&pin, installed.as_deref().unwrap_or("?")));
          }
       },
@@ -676,14 +671,6 @@ fn download_for_start(pin: Pin) {
 
 #[cfg(not(any(windows, target_os = "linux")))]
 fn download_for_start(_pin: Pin) {}
-
-#[cfg(any(windows, target_os = "linux"))]
-fn download_on_start(pin: Pin) {
-   crate::discord_prompt::fetch(crate::discord_update::Distro::pinned(pin, None));
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-fn download_on_start(_pin: Pin) {}
 
 #[cfg(any(windows, target_os = "linux"))]
 fn restart_for_discord() {

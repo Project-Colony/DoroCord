@@ -111,20 +111,6 @@ pub fn follow() {
    FOLLOWING.store(true, Ordering::Relaxed);
 }
 
-/// Downloads `distro` for the Sunbird update waiting on it, and asks for the
-/// restart once it is ready. A start that finds it still missing downloads it
-/// again.
-pub fn fetch(distro: Distro) {
-   log::info!(
-      "discord update: downloading Discord {} for DoroCord",
-      distro.version
-   );
-   follow();
-   if !discord_update::download_distro(distro) {
-      FOLLOWING.store(false, Ordering::Relaxed);
-   }
-}
-
 /// Offers `distro` unless it or a newer build was offered before. Blocks
 /// until it is answered.
 pub fn offer(distro: &Distro) {
