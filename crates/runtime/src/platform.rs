@@ -8,9 +8,14 @@ use std::{
    path::Path,
    str::FromStr,
    sync::Arc,
+   time::Instant,
 };
 
 use phoenix_hook::image::Image;
+use serde::{
+   Deserialize,
+   Serialize,
+};
 use rquickjs::{
    Ctx,
    Object,
@@ -40,8 +45,17 @@ use crate::{
    },
 };
 
+/// A Discord build and the `web/discord.json` `distros` key of the client
+/// running it, `linux-aarch64`.
+#[derive(Clone, Debug)]
+pub struct DiscordBuild {
+   pub build:  String,
+   pub distro: &'static str,
+}
+
 /// Where a wasm plugin's button goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum MountSlot {
    ComposerActions,
    /// The account row at the foot of the channel list, ahead of Mute.
@@ -122,7 +136,7 @@ pub enum UiRefusal {
 }
 
 /// A switch that stays on while any plugin holds it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tweak {
    HideFriendRequestCount,
    HideMessageRequestCount,
@@ -212,6 +226,9 @@ pub enum Decoration {
    MessageContent,
    /// After a message's timestamp, by message id.
    MessageHeader,
+   /// A message's body text, which a decorator's tint mixes into, by message
+   /// id.
+   MessageText,
    /// After a name in the member and DM lists, by user id.
    MemberName,
    /// After the author's name in message headers, by user id.
@@ -292,6 +309,60 @@ pub struct ShortcutSpec {
    pub ctrl:  bool,
    pub shift: bool,
    pub alt:   bool,
+}
+
+impl ShortcutSpec {
+   /// How the keys read on a settings page and as a shortcut setting saves
+   /// them, like `Ctrl+Shift+T`.
+   #[must_use]
+   pub fn label(&self) -> String {
+      let mac = cfg!(target_os = "macos");
+      let mut parts = Vec::new();
+      if self.ctrl {
+         parts.push(if mac { "Cmd" } else { "Ctrl" }.to_owned());
+      }
+      if self.alt {
+         parts.push(if mac { "Option" } else { "Alt" }.to_owned());
+      }
+      if self.shift {
+         parts.push("Shift".to_owned());
+      }
+      let mut chars = self.key.chars();
+      parts.push(
+         chars
+            .next()
+            .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect()),
+      );
+      parts.join("+")
+   }
+
+   /// Reads a [`Self::label`] back in any case, `None` without one key or
+   /// without Ctrl or Alt.
+   #[must_use]
+   pub fn parse(text: &str) -> Option<Self> {
+      let (mut ctrl, mut shift, mut alt, mut key) = (false, false, false, None);
+      for part in text.split('+') {
+         match part.trim().to_ascii_lowercase().as_str() {
+            "ctrl" | "cmd" => ctrl = true,
+            "alt" | "option" => alt = true,
+            "shift" => shift = true,
+            "" => return None,
+            other => {
+               if key.replace(other.to_owned()).is_some() {
+                  return None;
+               }
+            },
+         }
+      }
+      (ctrl || alt).then(|| {
+         Some(Self {
+            key: key?.into(),
+            ctrl,
+            shift,
+            alt,
+         })
+      })?
+   }
 }
 
 /// A wasm plugin's profile tab, as platforms see it.
@@ -731,10 +802,10 @@ pub trait Platform: Sync {
    /// Opens Phoenix's `OAuth2` authorize flow and returns the redirect URL.
    fn authorize(&self, request: &Authorization) -> Result<String, DiscordError>;
 
-   /// Runs libdiscord's command `request` (`{"type": name, ...args}`) and
-   /// returns its JSON reply, on clients that have the command layer.
-   fn command(&self, _name: &str, _request: &str) -> Result<String, DiscordError> {
-      Err(DiscordError::NoCommands)
+   /// Marks each server in `guilds` read the way the client's own Mark As
+   /// Read does.
+   fn mark_read(&self, _guilds: &[u64]) -> Result<(), DiscordError> {
+      Err(DiscordError::NotOnThisPlatform)
    }
 
    /// The account in front, on a platform that keeps several signed in at
@@ -742,6 +813,12 @@ pub trait Platform: Sync {
    /// what the platform already holds and never calls into Discord.
    fn front_account(&self) -> FrontAccount {
       FrontAccount::Untracked
+   }
+
+   /// The OS and CPU plugins are matched against, as `std::env::consts`
+   /// names them.
+   fn host(&self) -> (&'static str, &'static str) {
+      (std::env::consts::OS, std::env::consts::ARCH)
    }
 
    /// Keeps the platform's own JS state in `ctx`'s userdata.
@@ -771,6 +848,10 @@ pub trait Platform: Sync {
 
    /// Runs first in every gateway handler call, with the store it received.
    fn gateway(&self, store: *mut c_void);
+
+   /// Hands a queued gateway event to every open gateway until `expires`, where
+   /// the platform can, instead of waiting for the next dispatch.
+   fn deliver(&self, _event: &str, _data: &str, _expires: Instant) {}
 
    /// A plugin hook changed the text of a message from `original` to `shown`.
    fn rewritten(&self, _original: String, _shown: String) {}
@@ -809,7 +890,7 @@ pub trait Platform: Sync {
 
    /// The Discord build this runs in, as `web/discord.json` and the site's
    /// `discord_loaders` name it, when the platform reads one.
-   fn discord_build(&self) -> Option<String> {
+   fn discord_build(&self) -> Option<DiscordBuild> {
       None
    }
 
@@ -939,6 +1020,12 @@ pub trait Platform: Sync {
       Err(UiRefusal::NotOnThisPlatform)
    }
 
+   /// Turns voice channel join interception on or off. On, each user-initiated
+   /// join reaches [`crate::wasm_voice_join`].
+   fn voice_joins(&self, _on: bool) -> Result<(), UiRefusal> {
+      Err(UiRefusal::NotOnThisPlatform)
+   }
+
    /// Whether wasm plugins take `picker`'s presses, through
    /// [`crate::wasm_emoji_pick`] and [`crate::wasm_sticker_pick`].
    fn pickers(&self, _picker: Picker, _on: bool) {}
@@ -979,6 +1066,12 @@ pub trait Platform: Sync {
    /// What a native library's `query` asks the platform, like a locator's
    /// result as JSON. `None` for what the platform doesn't know.
    fn native_query(&self, _what: &str) -> Option<String> {
+      None
+   }
+
+   /// Message `id` as JSON, as the client last drew it, for messages its
+   /// cache never stored. `None` sends `stores.find-message` to the cache.
+   fn drawn_message(&self, _id: u64) -> Option<Arc<str>> {
       None
    }
 
@@ -1069,4 +1162,29 @@ pub trait Platform: Sync {
    /// Forgets what `decorator` drew for item `id`, or for every item, and
    /// asks it again.
    fn redecorate(&self, _decorator: &WasmDecorator, _id: Option<u64>) {}
+}
+
+#[cfg(test)]
+mod tests {
+   use super::ShortcutSpec;
+
+   #[test]
+   fn a_shortcut_reads_back_what_its_label_says() {
+      let spec = ShortcutSpec {
+         key:   "t".into(),
+         ctrl:  true,
+         shift: true,
+         alt:   false,
+      };
+      let label = spec.label();
+      assert!(label.ends_with("+Shift+T"), "{label}");
+      assert_eq!(ShortcutSpec::parse(&label), Some(spec));
+      assert_eq!(
+         ShortcutSpec::parse("alt + PageDown").map(|spec| spec.key),
+         Some("pagedown".into())
+      );
+      for refused in ["", "T", "Shift+T", "Ctrl+", "Ctrl+A+B", "Ctrl++"] {
+         assert_eq!(ShortcutSpec::parse(refused), None, "{refused}");
+      }
+   }
 }

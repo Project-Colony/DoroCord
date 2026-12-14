@@ -60,6 +60,27 @@ interface discord {
    resource interceptor;
 
    get: async func(path: string) -> result<response, request-error>;
+
+   /// A GIF in the signed-in account's favorites.
+   record favorite-gif {
+      /// What a message sends to show it.
+      url: string,
+      /// The media file the picker plays.
+      src: string,
+      width: u32,
+      height: u32,
+   }
+
+   enum favorites-error {
+      no-session-yet,
+      network,
+      /// Discord's settings answered without favorites that decode.
+      unreadable,
+   }
+
+   /// The signed-in account's favorite GIFs, in the order its GIF picker shows them.
+   favorite-gifs: async func() -> result<list<favorite-gif>, favorites-error>;
+
    /// Sees the client's own requests and their responses without changing them.
    observe: func(tag: u32, route: route) -> interceptor;
 }
@@ -86,9 +107,9 @@ interface discord-write {
    }
 
    send: async func(request: write) -> result<response, request-error>;
-   /// Runs one of the client's own named commands, like `list_guilds`, with a JSON object of
-   /// arguments, and returns its JSON result. Desktop only. Many act as the account.
-   command: async func(name: string, args: string) -> result<string, string>;
+   /// Marks each server in `guilds` read through the server menu's own Mark As Read. Desktop
+   /// only.
+   mark-read: async func(guilds: list<snowflake>) -> result<_, string>;
    /// Opens Discord's own authorize screen for OAuth2 application `client-id` and returns the
    /// redirect URL (`redirect-uri?code=...`) once the user approves, within 10 minutes. The URL
    /// holds a credential.

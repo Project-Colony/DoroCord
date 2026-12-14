@@ -7,7 +7,6 @@
 let
   inherit (pkgs) lib;
   android = import ./android.nix { inherit pkgs; };
-  sunhook = import ./sunhook.nix { inherit lib; };
   inherit ((lib.importTOML ../Cargo.toml).workspace.package) version;
 
   src = lib.fileset.toSource {
@@ -18,6 +17,7 @@ let
       ../Cargo.lock
       ../colony/themes
       ../crates
+      ../docs/element-rules.md
       ../wit
     ];
   };
@@ -44,19 +44,7 @@ let
   craneNightly = (crane.mkLib pkgs).overrideToolchain nightlyToolchain;
   craneStable = (crane.mkLib pkgs).overrideToolchain stableToolchain;
 
-  vendor =
-    craneLib:
-    craneLib.vendorCargoDeps {
-      inherit src;
-      overrideVendorGitCheckout =
-        _: drv:
-        drv.overrideAttrs {
-          postPatch = ''
-            substituteInPlace rust/sunhook-sys/build.rs \
-              --replace-fail '"../../shadowhook/src/main/cpp"' '"${sunhook}/shadowhook/src/main/cpp"'
-          '';
-        };
-    };
+  vendor = craneLib: craneLib.vendorCargoDeps { inherit src; };
 
   # bindgen asks `clang` for its include paths, and Nix's wrapped clang answers with the host's
   # glibc, so cross builds point it at an unwrapped clang.
@@ -147,6 +135,10 @@ in
       "BINDGEN_EXTRA_CLANG_ARGS_${env}" = "--target=${clangTarget}28 --sysroot=${ndkSysroot}";
     };
 
+  windowsApps = [
+    "phoenix-loader"
+    "phoenix-inject"
+  ];
   windows =
     arch: rustflags:
     let
@@ -166,20 +158,6 @@ in
         pkgs.llvmPackages.clang-unwrapped
         pkgs.llvmPackages.bintools-unwrapped
       ];
-      cargoExtraArgs =
-        "--locked "
-        + lib.concatMapStringsSep " " (crate: "-p ${crate}") [
-          "phoenix-hook"
-          "phoenix-sigs"
-          "phoenix-runtime"
-          "phoenix-runtime-desktop"
-          "phoenix-ui-desktop"
-          "phoenix-loader"
-          "phoenix-inject"
-          "phoenix-wire"
-          "phoenix-ui-mobile"
-          "phoenix-themes"
-        ];
       CARGO_BUILD_TARGET = target;
       "CARGO_TARGET_${lib.toUpper env}_LINKER" = "lld-link";
       "CARGO_TARGET_${lib.toUpper env}_RUSTFLAGS" = toString (

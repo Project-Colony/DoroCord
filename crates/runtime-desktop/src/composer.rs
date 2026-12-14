@@ -116,17 +116,6 @@ fn row_hidden(id: &[u8]) -> bool {
          .any(|row| bits & row.bit() != 0 && row.ids().contains(&id))
 }
 
-#[cfg(any(x86_desktop, target_os = "macos"))]
-pub fn active_view() -> Option<crate::redraw::EntityId> {
-   ACTIVE_VIEW.get()
-}
-
-#[cfg(any(x86_desktop, target_os = "macos"))]
-thread_local! {
-   static ACTIVE_VIEW: std::cell::Cell<Option<crate::redraw::EntityId>> =
-      const { std::cell::Cell::new(None) };
-}
-
 pub mod buttons {
    use std::{
       cell::Cell,
@@ -148,6 +137,7 @@ pub mod buttons {
    use phoenix_hook::image::Image;
    use phoenix_sigs::locate::{
       clickable,
+      clickable::IdArg,
       composer,
    };
 
@@ -157,6 +147,7 @@ pub mod buttons {
       gpui::{
          BtnSize,
          BtnVariant,
+         ElementIdBuf,
          RawAnyElement,
          RawDiv,
          RcFnVtbl,
@@ -261,9 +252,6 @@ pub mod buttons {
    }
 
    pub(super) fn invalidate_composers() {
-      #[cfg(any(x86_desktop, target_os = "macos"))]
-      crate::redraw::invalidate_composers_or_fallback();
-      #[cfg(not(any(x86_desktop, target_os = "macos")))]
       accessories::invalidate_discord_windows();
    }
 
@@ -293,12 +281,56 @@ pub mod buttons {
       };
       let _ = ORIG.set(orig);
       log::info!("composer buttons: hooked the button row @ {func:#x}");
+      let emoji =
+         crate::located::get("composer::composer_emoji", || composer::composer_emoji(ix, func));
+      match emoji {
+         Ok(Some(emoji)) => install_emoji(image, emoji),
+         Ok(None) => {},
+         Err(err) => log::warn!("composer buttons: {err}, plugin buttons stay off"),
+      }
       install_ids(image);
       #[cfg(any(x86_desktop, arm64_desktop))]
       if ids_hooked() {
-         super::input::install(ix);
+         super::input::install(image, ix);
       }
       install_tooltips(ix);
+   }
+
+   static ORIG_EMOJI: OnceLock<RenderFn> = OnceLock::new();
+
+   /// Hooks the emoji button's own render, where the bar names its wrapper
+   /// once the button is a component of its own.
+   fn install_emoji(image: &Image<'static>, func: usize) {
+      // SAFETY: runs from `prepare` before Discord's threads, and the emoji
+      // button's render has the bar's signature.
+      if let Some(orig) = unsafe {
+         crate::hook::<RenderFn>(
+            image,
+            func,
+            emoji_detour as *const () as usize,
+            "composer buttons: emoji button hook failed",
+         )
+      } {
+         let _ = ORIG_EMOJI.set(orig);
+         log::info!("composer buttons: hooked the emoji button @ {func:#x}");
+      }
+   }
+
+   unsafe extern "C" fn emoji_detour(
+      a0: usize,
+      a1: usize,
+      a2: usize,
+      a3: usize,
+      a4: usize,
+   ) -> RawAnyElement {
+      let orig = *ORIG_EMOJI
+         .get()
+         .expect("the detour only runs once ORIG_EMOJI is set");
+      let in_bar = IN_BAR.replace(true);
+      // SAFETY: forwards every argument to the render.
+      let out = unsafe { orig(a0, a1, a2, a3, a4) };
+      IN_BAR.set(in_bar);
+      out
    }
 
    type DivIdFn = unsafe extern "C" fn(*mut RawDiv, *mut RawDiv, *const u8, usize) -> *mut RawDiv;
@@ -321,7 +353,7 @@ pub mod buttons {
    /// The chat bar's icons sit 2.5rem apart, so they follow Discord's zoom:
    /// 1.25rem boxes with 1.25rem between ours, and less before the emoji
    /// button, whose element is wider than its icon.
-   const ICON_REMS: f32 = 1.25;
+   pub const ICON_REMS: f32 = 1.25;
    const GAP_REMS: f32 = 1.25;
    const EMOJI_GAP_REMS: f32 = 0.875;
    /// The bar puts less before the emoji button's wrapper than between its
@@ -375,16 +407,18 @@ pub mod buttons {
       let in_bar = IN_BAR.get();
       let in_panel = crate::user_panel::inside();
       #[cfg(any(x86_desktop, arm64_desktop))]
-      if in_bar && id == b"composer-field" {
+      let in_box = in_bar || super::input::in_field();
+      #[cfg(any(x86_desktop, arm64_desktop))]
+      if in_box && id == b"composer-field" {
          super::input::FIELD_DRAWN.set(true);
       }
       #[cfg(any(x86_desktop, target_os = "macos"))]
-      if in_bar && id == b"autocomplete-listbox" {
+      if in_box && id == b"autocomplete-listbox" {
          super::input::LIST_DRAWN.set(true);
       }
       if in_bar && id == ANCHOR {
          let _ = panic::catch_unwind(AssertUnwindSafe(|| join(out)));
-      } else if in_panel && id == crate::user_panel::ANCHOR {
+      } else if in_panel && crate::user_panel::is_anchor(id) {
          crate::user_panel::join(out);
       } else if in_panel && id == ACCOUNT_ANCHOR {
          let _ = panic::catch_unwind(AssertUnwindSafe(|| join_account(out)));
@@ -486,6 +520,18 @@ pub mod buttons {
          .and_then(callable)
          .and_then(|found| {
             let div = gpui::layout().map(|layout| layout.div.size);
+            let id_fits = match found.id {
+               IdArg::Str => true,
+               IdArg::Element(id) => {
+                  id.name + size_of::<gpui::SharedString>() <= size_of::<ElementIdBuf>()
+               },
+            };
+            if !id_fits {
+               return Err(format!(
+                  "Clickable takes an ElementId laid out as {:x?}",
+                  found.id
+               ));
+            }
             if found.size > CLICKABLE_CAP
                || found.inner + found.inner_size > found.size
                || div != Some(found.inner_size)
@@ -532,6 +578,8 @@ pub mod buttons {
    ) -> RawAnyElement {
       type NewFn =
          unsafe extern "C" fn(*mut u8, *const u8, usize, *mut gpui::SharedString) -> *mut u8;
+      type NewByIdFn =
+         unsafe extern "C" fn(*mut u8, *mut ElementIdBuf, *mut gpui::SharedString) -> *mut u8;
       type IntoAnyFn = unsafe extern "C" fn(*mut RawAnyElement, *mut u8) -> *mut RawAnyElement;
       let mut inner = std::mem::MaybeUninit::<RawAnyElement>::uninit();
       write_any(cell, inner.as_mut_ptr());
@@ -540,14 +588,27 @@ pub mod buttons {
       let mut built = gpui::Scratch::<CLICKABLE_CAP>::zeroed();
       let mut out = std::mem::MaybeUninit::<RawAnyElement>::uninit();
       // SAFETY: `found` was located and checked at install: `new` builds a
-      // `found.size`-byte `Clickable`, which `built` holds, taking the label;
+      // `found.size`-byte `Clickable`, which `built` holds, taking the label
+      // and an id of the kind `found.id` names, which fits `ElementIdBuf`;
       // its `Div`, as large as ours, sits in it at `found.inner`, the
       // placement byte at `found.tooltip`; and `into_any` consumes it.
       unsafe {
          let mut inner = inner.assume_init();
-         let new = std::mem::transmute::<usize, NewFn>(found.new);
          let into_any = std::mem::transmute::<usize, IntoAnyFn>(found.into_any);
-         new(built.as_mut_ptr(), id.as_ptr(), id.len(), &raw mut label);
+         match found.id {
+            IdArg::Str => {
+               let new = std::mem::transmute::<usize, NewFn>(found.new);
+               new(built.as_mut_ptr(), id.as_ptr(), id.len(), &raw mut label);
+            },
+            IdArg::Element(layout) => {
+               let new = std::mem::transmute::<usize, NewByIdFn>(found.new);
+               let mut element = ElementIdBuf::zeroed();
+               element.put(layout.tag_at, layout.tag);
+               element.put(layout.key, 0u64);
+               element.put(layout.name, gpui::SharedString::from_static(id));
+               new(built.as_mut_ptr(), &raw mut element, &raw mut label);
+            },
+         }
          // The inner `Div` need not sit aligned, so it moves out and back.
          let at = built.as_mut_ptr().add(found.inner);
          let mut div = RawDiv::zeroed();
@@ -634,7 +695,14 @@ pub mod buttons {
    ) {
       let _ = panic::catch_unwind(|| {
          if phase == modal::PHASE_BUBBLE && modal::hovered(hitbox, window) {
-            let _ = worker().send(data as u64);
+            let id = data as u64;
+            // GPUI draws the picker over the toast a press may raise, so it
+            // closes through Discord's own Ctrl+G, as `gif_menu` does.
+            #[cfg(any(x86_desktop, target_os = "macos"))]
+            if crate::gif_picker::holds(id) {
+               crate::gpui_shortcuts::press_after_input(b"g");
+            }
+            let _ = worker().send(id);
          }
       });
    }
@@ -655,14 +723,14 @@ pub mod buttons {
       let previous_list = super::input::LIST_DRAWN.replace(false);
       #[cfg(any(x86_desktop, target_os = "macos"))]
       // SAFETY: these are the original arguments in the slots checked by view_notify.
-      let previous_view = unsafe { scope_view(a3, a4) };
+      unsafe {
+         observe_app([a0, a1, a2, a3, a4]);
+      }
       // SAFETY: forwards every argument to the render.
       let mut out = unsafe { orig(a0, a1, a2, a3, a4) };
-      #[cfg(any(x86_desktop, target_os = "macos"))]
-      super::ACTIVE_VIEW.set(previous_view);
       IN_BAR.set(in_bar);
       #[cfg(any(x86_desktop, arm64_desktop))]
-      if super::input::FIELD_DRAWN.replace(previous_field) {
+      if super::input::FIELD_DRAWN.replace(previous_field) && super::input::bar_draws_field() {
          // SAFETY: the render has released its child borrows. Its pane,
          // Window and Context stay live until this detour returns.
          unsafe { super::input::apply(a0, a1, a3, a4) };
@@ -674,19 +742,18 @@ pub mod buttons {
    }
 
    #[cfg(any(x86_desktop, target_os = "macos"))]
-   unsafe fn scope_view(window: usize, cx: usize) -> Option<crate::redraw::EntityId> {
-      use crate::redraw;
-      if !redraw::available() || cx == 0 {
-         return super::ACTIVE_VIEW.replace(None);
-      }
+   unsafe fn observe_app(args: [usize; 5]) {
+      let Some(&cx) = crate::redraw::composer_window()
+         .and_then(|slot| args.get(slot + 1))
+         .filter(|&&cx| cx != 0)
+      else {
+         return;
+      };
       // SAFETY: the locator verifies the hidden result slot, the Window,
       // and that this UI-thread render reads the App at the start of Context.
-      let view = unsafe {
-         let app = ptr::with_exposed_provenance::<*mut c_void>(cx).read();
-         redraw::observe_app(app);
-         redraw::read_current_view(ptr::with_exposed_provenance_mut::<c_void>(window))
-      };
-      super::ACTIVE_VIEW.replace(view)
+      unsafe {
+         crate::redraw::observe_app(ptr::with_exposed_provenance::<*mut c_void>(cx).read());
+      }
    }
 
    /// Puts the plugin buttons in a row ahead of the element `sret` holds, on

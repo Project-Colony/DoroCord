@@ -77,10 +77,12 @@ use phoenix_sigs::{
       },
       modal::{
          Dismiss,
+         ListenerPush,
          ModalLayout,
       },
       scale_fade::ScaleFadeLayout,
       settings,
+      vec_push::VecPush,
    },
 };
 
@@ -244,6 +246,17 @@ pub enum ModalSection {
       checks:      bool,
       toggle:      OnPress,
       options:     Vec<(String, bool, OnPress)>,
+   },
+   /// A keyboard shortcut drawn like Discord's keybind field: `keys` in a box
+   /// with Edit Keybind, or Stop Recording and a red box while `recording`,
+   /// and Reset when `on_reset` is set.
+   Keybind {
+      label:       String,
+      description: Option<String>,
+      keys:        String,
+      recording:   bool,
+      on_edit:     OnPress,
+      on_reset:    Option<OnPress>,
    },
 }
 
@@ -481,7 +494,8 @@ type OverlayRenderFn = unsafe extern "C" fn(
 /// context last.
 static OVERLAY_ARGS: AtomicUsize = AtomicUsize::new(5);
 
-type VecPushAnyFn = unsafe extern "C" fn(*mut RawVecAny, *mut RawAnyElement);
+/// The main window's scope when the hooked render serves other windows too.
+static OVERLAY_SCOPE: OnceLock<phoenix_sigs::locate::modal::Scope> = OnceLock::new();
 
 type ModalNewFn = unsafe extern "C" fn(*mut RawModal, *const SharedString) -> *mut RawModal;
 type ModalIntoAnyFn = unsafe extern "C" fn(*mut RawAnyElement, *mut RawModal) -> *mut RawAnyElement;
@@ -506,6 +520,8 @@ struct RawArcStr {
 type ArcDropSlowFn = unsafe extern "C" fn(*mut RawArcStr);
 /// `FieldState::set_value(&mut self, value: &String, window, cx)`.
 type SetValueFn = unsafe extern "C" fn(*mut c_void, *const RawString, *mut c_void, *mut RawContext);
+/// `FieldState::set_value(&mut self, value, cx)`, from 101056.
+type SetValueWindowlessFn = unsafe extern "C" fn(*mut c_void, *const RawString, *mut RawContext);
 /// `FieldState::set_value(&mut self, data, len, window, cx)`, where the build
 /// passes the `&String`'s data and length instead.
 type SetValuePromotedFn =
@@ -515,6 +531,7 @@ type SetValuePromotedFn =
 #[derive(Clone, Copy)]
 enum SetValue {
    Borrowed(SetValueFn),
+   Windowless(SetValueWindowlessFn),
    Promoted(SetValuePromotedFn),
 }
 /// `App::update_entity` behind `dyn FnMut(&mut dyn Any, &mut App)`: the
@@ -567,7 +584,7 @@ struct ScaleFadeSymbols {
 }
 
 struct ModalSymbols {
-   vec_push_any:        VecPushAnyFn,
+   vec_push_any:        gpui::VecPusher,
    modal_new:           ModalNewFn,
    modal_into_any:      ModalIntoAnyFn,
    modal_child_div:     ModalChildDivFn,
@@ -576,9 +593,15 @@ struct ModalSymbols {
    layout:              ModalLayout,
 }
 
+#[derive(Clone, Copy)]
+enum ListenerPusher {
+   Call(ListenerPushFn),
+   Inline(gpui::VecPusher),
+}
+
 /// Click-outside-to-close, wired the way Discord's own overlay `backdrop` is.
 struct DismissSymbols {
-   push:                 ListenerPushFn,
+   push:                 ListenerPusher,
    is_hovered:           IsHoveredFn,
    /// `Div` offset of its `Box<Interactivity>`.
    interactivity:        usize,
@@ -929,6 +952,10 @@ impl Drop for ActiveGuard {
    fn drop(&mut self) {
       MODAL_OPEN.store(self.0.is_visible(), Ordering::Release);
    }
+}
+
+pub fn is_open() -> bool {
+   MODAL_OPEN.load(Ordering::Acquire)
 }
 
 fn active_modal() -> ActiveGuard {
@@ -1525,14 +1552,18 @@ pub fn listen_mouse_down(div: &mut RawDiv, data: *mut u8, vtbl: &'static RcFnVtb
    let (Some(sym), Some(interactivity)) = (DISMISS_SYM.get(), interactivity(div)) else {
       return false;
    };
-   // SAFETY: `interactivity` is the div's live `Interactivity`, and `push` is
-   // Discord's own `Vec<Box<dyn ..>>::push` for its mouse-down listeners.
+   // SAFETY: `interactivity` is the div's live `Interactivity`, and `push`
+   // appends to its mouse-down listeners' `Vec<Box<dyn ..>>` the way Discord
+   // does.
    unsafe {
-      (sym.push)(
-         interactivity.add(sym.mouse_down_listeners).cast::<c_void>(),
-         data,
-         vtbl,
-      );
+      let listeners = interactivity.add(sym.mouse_down_listeners).cast::<c_void>();
+      match sym.push {
+         ListenerPusher::Call(push) => push(listeners, data, vtbl),
+         ListenerPusher::Inline(pusher) => {
+            let mut boxed = [data as usize, ptr::from_ref(vtbl) as usize];
+            pusher.push(listeners, boxed.as_mut_ptr().cast());
+         },
+      }
    }
    true
 }
@@ -2167,7 +2198,17 @@ fn set_dismiss(found: &Dismiss, interactivity: usize) {
    // SAFETY: resolved and shape-checked against Discord by `sigs`.
    let _ = DISMISS_SYM.set(unsafe {
       DismissSymbols {
-         push: std::mem::transmute::<usize, ListenerPushFn>(found.listener_push),
+         push: match found.listener_push {
+            ListenerPush::Call(push) => {
+               ListenerPusher::Call(std::mem::transmute::<usize, ListenerPushFn>(push))
+            },
+            ListenerPush::Grow(grow) => {
+               ListenerPusher::Inline(gpui::VecPusher::new(VecPush::Inline {
+                  grow,
+                  size: size_of::<[usize; 2]>(),
+               }))
+            },
+         },
          is_hovered: std::mem::transmute::<usize, IsHoveredFn>(found.hitbox_is_hovered),
          interactivity,
          mouse_down_listeners: found.mouse_down_listeners,
@@ -2223,7 +2264,7 @@ pub fn install(image: &Image<'static>, ix: &LazyIndex<'_>) {
       // SAFETY: resolved and layout-verified against Discord.
       Ok(unsafe {
          ModalSymbols {
-            vec_push_any:        std::mem::transmute::<usize, VecPushAnyFn>(found.vec_push_any),
+            vec_push_any:        gpui::VecPusher::new(found.vec_push_any),
             modal_new:           std::mem::transmute::<usize, ModalNewFn>(modal_new),
             modal_into_any:      std::mem::transmute::<usize, ModalIntoAnyFn>(modal_into_any),
             modal_child_div:     std::mem::transmute::<usize, ModalChildDivFn>(modal_child_div),
@@ -2269,6 +2310,11 @@ pub fn install(image: &Image<'static>, ix: &LazyIndex<'_>) {
                   set_value:           match tf.set_value_arg {
                      ValueArg::Borrowed => {
                         SetValue::Borrowed(std::mem::transmute::<usize, SetValueFn>(tf.set_value))
+                     },
+                     ValueArg::Windowless => {
+                        SetValue::Windowless(std::mem::transmute::<usize, SetValueWindowlessFn>(
+                           tf.set_value,
+                        ))
                      },
                      ValueArg::Promoted => {
                         SetValue::Promoted(std::mem::transmute::<usize, SetValuePromotedFn>(
@@ -2323,6 +2369,9 @@ pub fn install(image: &Image<'static>, ix: &LazyIndex<'_>) {
       return;
    }
    OVERLAY_ARGS.store(args, Ordering::Release);
+   if let Some(scope) = found.overlay_scope {
+      let _ = OVERLAY_SCOPE.set(scope);
+   }
    // SAFETY: runs from `prepare` before Discord threads execute;
    // `overlay_render_detour` forwards every argument of
    // `Workspace::render_overlays`'s sret ABI returning `Vec<AnyElement>` (via
@@ -2342,7 +2391,7 @@ pub fn install(image: &Image<'static>, ix: &LazyIndex<'_>) {
    install_transitions(ix);
    crate::notices::enable(ANIMATION_FRAME.get().is_some());
    log::info!(
-      "desktop modal: hooked Workspace::render_overlays @ {:#x} (push={:#x}) {:x?}",
+      "desktop modal: hooked Workspace::render_overlays @ {:#x} (push={:x?}) {:x?}",
       found.overlay_render,
       found.vec_push_any,
       found.layout,
@@ -2523,6 +2572,7 @@ unsafe extern "C" fn set_value_trampoline(
             SetValue::Borrowed(set_value) => {
                set_value(field, env.value, env.window, &raw mut ctx);
             },
+            SetValue::Windowless(set_value) => set_value(field, env.value, &raw mut ctx),
             SetValue::Promoted(set_value) => {
                let value = &*env.value;
                set_value(field, value.ptr, value.len, env.window, &raw mut ctx);
@@ -2743,6 +2793,13 @@ unsafe extern "C" fn overlay_render_detour(
    a11: usize,
 ) -> *mut RawVecAny {
    let all = [sret as usize, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11];
+   if let Some(scope) = OVERLAY_SCOPE.get()
+      && all.get(scope.arg).is_some_and(|arg| arg.to_le_bytes()[0] != scope.value)
+      && let Some(orig) = ORIG_OVERLAY_RENDER.get().copied()
+   {
+      // SAFETY: another window's overlays, forwarded to Discord unchanged.
+      return unsafe { orig(sret, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11) };
+   }
    let args = OVERLAY_ARGS.load(Ordering::Acquire);
    let window = ptr::with_exposed_provenance_mut::<c_void>(all[args - 2]);
    let cx = ptr::with_exposed_provenance_mut::<c_void>(all[args - 1]);
@@ -2754,8 +2811,12 @@ unsafe extern "C" fn overlay_render_detour(
       // SAFETY: `app` is null or a live `&mut gpui::App` on the UI thread.
       unsafe { crate::mana_theme::flush_pending(app) };
       #[cfg(any(x86_desktop, target_os = "macos"))]
-      // SAFETY: the context holds the live App for this UI-thread render.
-      unsafe { crate::redraw::observe_app(app) };
+      // SAFETY: `cx` is this UI-thread render's live Context<Workspace>,
+      // holding the live App.
+      unsafe {
+         crate::redraw::observe_app(app);
+         crate::read_state::observe_workspace(cx);
+      }
       app
    };
    #[cfg(any(x86_desktop, target_os = "macos"))]
@@ -2814,11 +2875,13 @@ fn push_overlay(sret: *mut RawVecAny, div: RawDiv) {
    };
    let mut any = MaybeUninit::<RawAnyElement>::uninit();
    gpui::write_any(div, any.as_mut_ptr());
-   // SAFETY: `any` was initialized by `div_into_any` and `vec_push_any` is
-   // Discord's own `Vec::<AnyElement>::push`.
+   // SAFETY: `any` was initialized by `div_into_any` and `vec_push_any`
+   // appends to Discord's `Vec<AnyElement>` the way its own builders do.
    unsafe {
       let mut any = any.assume_init();
-      (msym.vec_push_any)(sret, &raw mut any);
+      msym
+         .vec_push_any
+         .push(sret.cast(), (&raw mut any).cast());
    }
 }
 
@@ -2953,6 +3016,10 @@ const WHITE_SPACE_NOWRAP: u8 = 1;
 const FLEX_NOWRAP: u8 = 0;
 const FLEX_WRAP: u8 = 1;
 const OVERFLOW_SCROLL: u8 = 3;
+/// Room above a slider for its value bubble. With a label row above it, the
+/// bubble rose 15px past a modal body's top edge (measured on Windows), so
+/// this clears that with a few pixels to spare.
+const SLIDER_BUBBLE_ROOM: f32 = 20.0;
 const POSITION_ABSOLUTE: u8 = 1;
 const DISPLAY_FLEX: u8 = 1;
 const ALIGN_CENTER: u8 = 4;
@@ -3479,6 +3546,24 @@ fn build_page_body(
             };
             body = gpui::push_div(body, select.push(block));
          },
+         ModalSection::Keybind {
+            label,
+            description,
+            keys,
+            recording,
+            on_edit,
+            on_reset,
+         } => {
+            let block = titled_block(6.0, Some(label), description.as_deref())?;
+            let keybind = Keybind {
+               id: sec_idx,
+               keys,
+               recording: *recording,
+               on_edit,
+               on_reset: on_reset.as_ref(),
+            };
+            body = gpui::push_div(body, gpui::push_div(block, keybind.build()?));
+         },
          ModalSection::Field {
             id,
             label,
@@ -3516,6 +3601,73 @@ fn build_page_body(
       }
    }
    Some(body)
+}
+
+/// A [`ModalSection::Keybind`]'s box.
+struct Keybind<'a> {
+   id:        usize,
+   keys:      &'a str,
+   recording: bool,
+   on_edit:   &'a OnPress,
+   on_reset:  Option<&'a OnPress>,
+}
+
+impl Keybind<'_> {
+   fn build(&self) -> Option<RawDiv> {
+      let pal = crate::mana_theme::sunbird_palette();
+      let mut field = gpui::h_row(8.0, true)?;
+      gpui::style_div(&mut field, |s| {
+         s.length(s.at.size[0], W_FULL);
+         s.lengths(&s.at.padding, gpui_px(6.0));
+         s.length(s.at.padding[3], gpui_px(14.0));
+         s.lengths(&s.at.corner_radii, gpui_px(8.0));
+         s.lengths(&s.at.border_widths, gpui_px(1.0));
+         s.set(s.at.align_items, ALIGN_CENTER);
+         s.solid_background(crate::mana_theme::color_to_hsla(pal.bg_code, Some(0.55)));
+         let border = if self.recording {
+            crate::mana_theme::color_to_hsla(pal.danger, Some(0.9))
+         } else {
+            crate::mana_theme::color_to_hsla(pal.border, Some(0.4))
+         };
+         s.hsla(s.at.border_color, border);
+      });
+      let (shown, color) = if self.recording {
+         (
+            "Recording...".to_owned(),
+            Some(crate::mana_theme::color_to_argb(pal.danger)),
+         )
+      } else {
+         (self.keys.to_uppercase(), None)
+      };
+      if let Some(text) = plain_text_div(&shown, color, 14.0) {
+         field = gpui::push_div(field, text);
+      }
+      let mut buttons = gpui::h_row(8.0, false)?;
+      if let Some(on_reset) = self.on_reset {
+         buttons = push_modal_button(
+            buttons,
+            &format!("sunbird-keybind-{}-reset", self.id),
+            "Reset",
+            BtnVariant::Secondary,
+            BtnSize::Small,
+            ModalAction::PageButton(Arc::clone(on_reset)),
+         );
+      }
+      let (label, variant) = if self.recording {
+         ("Stop Recording", BtnVariant::Critical)
+      } else {
+         ("Edit Keybind", BtnVariant::Secondary)
+      };
+      buttons = push_modal_button(
+         buttons,
+         &format!("sunbird-keybind-{}-edit", self.id),
+         label,
+         variant,
+         BtnSize::Small,
+         ModalAction::PageButton(Arc::clone(self.on_edit)),
+      );
+      Some(gpui::push_div(field, buttons))
+   }
 }
 
 /// Discord's own single select where this build has one, else Sunbird's
@@ -3841,8 +3993,17 @@ impl Tree<'_> {
          .collect::<Vec<_>>();
       // SAFETY: `entity` is a live `Entity<SliderState>` handle.
       let mut element = unsafe { gpui::hosted::slider(&id, (&raw const entity).cast(), &marks) }?;
+      // The value bubble draws about 40px above the thumb, outside the
+      // slider's box, and a modal's body clips it when the slider is its
+      // first row. Labeled marks hide the bubble, so those need no room.
+      let bubble = !marks.iter().any(|(_, label)| label.is_some());
       let mut wrap = gpui::raw_div()?;
-      gpui::style_div(&mut wrap, |s| s.length(s.at.size[0], W_FULL));
+      gpui::style_div(&mut wrap, |s| {
+         s.length(s.at.size[0], W_FULL);
+         if bubble {
+            s.length(s.at.padding[0], gpui_px(SLIDER_BUBBLE_ROOM));
+         }
+      });
       gpui::push_any(&mut wrap, &mut element).then_some(wrap)
    }
 
