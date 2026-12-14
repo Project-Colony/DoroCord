@@ -65,6 +65,8 @@ With the shader-background plugin on (Linux x86-64 only), the Doro button in the
 
 The file is `stickers/walker.gif` in the `sunbird` folder, by default `~/.local/share/discord-phoenix/sunbird/stickers/walker.gif`, and each press reads it again. It has to be a GIF of at most 32 MB, 512 px a side and 64 frames. Clicking Doro while she walks, or pressing the button again, stops her to play `stickers/walker-react.gif` three times, under the same limits, before she walks on. The repository ships no picture. Until you add the file, the button shows why Doro can't walk. After the plugin loads a new build of its library, Discord needs a restart before walks show.
 
+The menu entries, the taskbar, notifications and the tray use DoroCord's mochi icon. A PNG of your own at `stickers/icon.png` in the same folder replaces it: the tray reads it when Discord starts, and the menu, taskbar and notifications once the launcher is rewritten, for example with `curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- --launcher-only`.
+
 ## License and credit
 
 DoroCord is based on Sunbird v0.8.1, and later upstream tags are merged as [CONTRIBUTING.md](CONTRIBUTING.md) describes. The client, its runtime and its plugins are the work of Sunbird's contributors. Both projects are under the European Union Public Licence 1.2, in [LICENSE](../LICENSE).

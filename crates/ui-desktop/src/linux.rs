@@ -462,17 +462,33 @@ impl DesktopHost for Host {
    }
 }
 
-/// The tray icon (Sunbird's logo), written beside the launcher in
+/// The tray icon (the mochi mascot), written beside the launcher in
 /// `$XDG_DATA_HOME/dorocord`. Its file name is what the tray host looks up:
 /// Plasma draws Discord's app icon for anything named `com.discord.libdiscord`,
 /// whatever the file holds.
-const TRAY_ICON: &[u8] = include_bytes!("tools.sunbird.Sunbird.png");
+const TRAY_ICON: &[u8] = include_bytes!("dorocord.png");
 
-/// That icon, else Discord's from its `AppImage` or package, else Discord's
+/// Whether `path` is a PNG of at most 4 MB, read before handing it to the tray.
+fn own_png(path: &std::path::Path) -> bool {
+   std::fs::File::open(path).is_ok_and(|mut file| {
+      let mut magic = [0; 8];
+      file.metadata().is_ok_and(|meta| meta.is_file() && meta.len() <= 4 << 20)
+         && std::io::Read::read_exact(&mut file, &mut magic).is_ok()
+         && magic == *b"\x89PNG\r\n\x1a\n"
+   })
+}
+
+/// The user's PNG, else that icon, else Discord's from its `AppImage` or package, else Discord's
 /// icon name.
 fn icon() -> String {
+   // A PNG of the user's own in the stickers folder takes the mochi's place,
+   // as the launcher's menu icon does. The repository ships no picture.
+   let own = data_home().map(|data| data.join("discord-phoenix/sunbird/stickers/icon.png"));
+   if let Some(own) = own.filter(|path| own_png(path)) {
+      return own.to_string_lossy().into_owned();
+   }
    if let Some(dir) = data_home().map(|data| data.join("dorocord")) {
-      let png = dir.join("tools.sunbird.Sunbird.png");
+      let png = dir.join("dorocord.png");
       let current = std::fs::read(&png).is_ok_and(|bytes| bytes == TRAY_ICON);
       let written = if current {
          Ok(())

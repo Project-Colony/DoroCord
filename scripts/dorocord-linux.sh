@@ -25,19 +25,23 @@ data=${XDG_DATA_HOME:-$HOME/.local/share}
 home=$data/dorocord
 terminal_entry=$HOME/.local/bin/dorocord
 # Discord rewrites this entry on every start while it has X-Discord-AppImage.
-# Hidden: desktops match Discord's window to it by name, so it gives the
-# taskbar Discord's icon while the menu lists DoroCord's own entry.
+# Hidden: desktops match Discord's window and notifications to it by name, so
+# they get DoroCord's name and icon while the menu lists DoroCord's own entry.
 entry=$data/applications/com.discord.libdiscord.desktop
 menu_entry=$data/applications/dorocord.desktop
 gate_entry=$data/applications/dorocord-gate-only.desktop
-icon=$data/icons/hicolor/scalable/apps/tools.sunbird.Sunbird.svg
+icon=$data/icons/hicolor/scalable/apps/dorocord.svg
+# A PNG of the user's own at stickers/icon.png in Discord's DoroCord folder
+# takes the mochi's place. The repository ships no picture.
+custom_icon=$data/discord-phoenix/sunbird/stickers/icon.png
+custom_png=$data/icons/hicolor/256x256/apps/dorocord.png
 
 if [ "${1:-}" = --uninstall ]; then
    if [ -L "$terminal_entry" ] && [ "$(readlink "$terminal_entry")" = "$home/dorocord" ]; then
       rm -f "$terminal_entry"
    fi
    # The login entry DoroCord's settings add (`crates/ui-desktop/src/linux.rs`).
-   rm -rf "$home" "$entry" "$menu_entry" "$gate_entry" "$icon" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/dorocord.desktop"
+   rm -rf "$home" "$entry" "$menu_entry" "$gate_entry" "$icon" "$custom_png" "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/dorocord.desktop"
    echo "DoroCord is uninstalled. Discord itself was not changed."
    exit 0
 fi
@@ -476,32 +480,35 @@ else
 fi
 exec_args=
 [ -n "$no_runtime" ] && exec_args=" --no-runtime"
-# The logo in .github/assets on a filled square, so it shows on light and
-# dark panels. Only the menu needs it, so an unwritable icon folder never
-# stops the entries or the loader download.
-if mkdir -p "${icon%/*}" 2>/dev/null && cat 2>/dev/null >"$icon" <<'EOF'
+# DoroCord's mochi mascot on a filled square, so it shows on light and dark
+# panels. An unwritable icon folder never stops the entries or the loader
+# download: the entries then fall back to Discord's icon.
+is_png() { [ "$(head -c 8 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; }
+if [ -s "$custom_icon" ] && is_png "$custom_icon" &&
+   mkdir -p "${custom_png%/*}" 2>/dev/null && cp "$custom_icon" "$custom_png" 2>/dev/null; then
+   # A scalable icon of the same name would win over the PNG.
+   rm -f "$icon"
+   app_icon=dorocord
+elif rm -f "$custom_png" && mkdir -p "${icon%/*}" 2>/dev/null && cat 2>/dev/null >"$icon" <<'EOF'
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-  <rect x="4" y="4" width="112" height="112" rx="26" fill="#2b2d31"/>
-  <circle cx="74" cy="36" r="17" fill="#f2b04e"/>
-  <path d="M16 82 C 35 56, 52 56, 63 74 C 74 56, 91 54, 105 66" fill="none" stroke="#f2f2f0" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="4" y="4" width="112" height="112" rx="26" fill="#f7c9de"/>
+  <g transform="translate(12 24) scale(2.4)">
+    <path d="M3 24c0-10 8-17 17-17s17 7 17 17c0 7-6 10-17 10S3 31 3 24z" fill="#fffafc" stroke="#d9a9c4" stroke-width="1.6"/>
+    <circle cx="14" cy="22" r="2" fill="#5a4380"/>
+    <circle cx="26" cy="22" r="2" fill="#5a4380"/>
+    <ellipse cx="10" cy="26" rx="3" ry="1.8" fill="#f5a9cc"/>
+    <ellipse cx="30" cy="26" rx="3" ry="1.8" fill="#f5a9cc"/>
+    <circle cx="20" cy="7" r="5" fill="#f29233"/>
+    <path d="M20 3c1-3 5-4 7-3-2 2-5 3-7 3z" fill="#5fae6e"/>
+  </g>
 </svg>
 EOF
 then
-   :
+   app_icon=dorocord
 else
-   echo "Couldn't write DoroCord's icon to $icon, so the menu shows a generic one." >&2
+   echo "Couldn't write DoroCord's icon to $icon, so the entries show Discord's." >&2
+   app_icon=
 fi
-cat >"$menu_entry" <<EOF
-[Desktop Entry]
-Type=Application
-Name=DoroCord
-Comment=Discord with DoroCord
-Exec="$home/dorocord"$exec_args %U
-Icon=tools.sunbird.Sunbird
-Terminal=false
-Categories=Network;InstantMessaging;
-MimeType=x-scheme-handler/discord;
-EOF
 # Whether an icon named $1 resolves under every theme: in hicolor, which all
 # themes inherit, or in pixmaps, on any folder of the icon search path.
 has_icon() (
@@ -516,17 +523,30 @@ has_icon() (
    done
    return 1
 )
-# Discord's packages carry no icon, so outside an AppImage, which installs
-# com.discord.libdiscord, the theme's discord icon stands in.
-discord_icon=discord
-has_icon com.discord.libdiscord && discord_icon=com.discord.libdiscord
+# Discord's packages carry no icon, so without DoroCord's an AppImage's
+# com.discord.libdiscord or the theme's discord icon stands in.
+if [ -z "$app_icon" ]; then
+   app_icon=discord
+   has_icon com.discord.libdiscord && app_icon=com.discord.libdiscord
+fi
+cat >"$menu_entry" <<EOF
+[Desktop Entry]
+Type=Application
+Name=DoroCord
+Comment=Discord with DoroCord
+Exec="$home/dorocord"$exec_args %U
+Icon=$app_icon
+Terminal=false
+Categories=Network;InstantMessaging;
+MimeType=x-scheme-handler/discord;
+EOF
 cat >"$entry" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Discord
+Name=DoroCord
 Comment=Discord with DoroCord
 Exec="$home/dorocord"$exec_args %U
-Icon=$discord_icon
+Icon=$app_icon
 StartupWMClass=com.discord.libdiscord
 NoDisplay=true
 Terminal=false
@@ -541,7 +561,7 @@ Type=Application
 Name=DoroCord (access gate only)
 Comment=Discord past the access gate, without plugins
 Exec="$home/dorocord" --no-runtime %U
-Icon=tools.sunbird.Sunbird
+Icon=$app_icon
 Terminal=false
 Categories=Network;InstantMessaging;
 EOF
