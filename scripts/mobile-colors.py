@@ -43,10 +43,11 @@ OUT_DIR = REPO / "crates" / "themes" / "src" / "mobile"
 BASES = ["dark", "light", "midnight", "darker"]
 
 SOURCES = {
-   # Android alpha 359211, which added 6 slots over 359204's 463.
+   # Android alpha 359211, which added 6 slots over 359204's 463. DoroCord
+   # downloads nothing from tracker.vendetta.rocks: put the split at `file`.
    "android": {
       "file": "android-359211/config.arm64_v8a.apk",
-      "url": "https://tracker.vendetta.rocks/tracker/download/359211/config.arm64_v8a",
+      "url": None,
       "sha256": "287f15e76cf4da8bb58e9949430354da1cf3a3ad37dc64178f7b43df9aa771ec",
       "member": "lib/arm64-v8a/libapp.so",
    },
@@ -78,7 +79,7 @@ def ensure_sources(fetch):
    paths = {}
    for key, src in SOURCES.items():
       path = CACHE / src["file"]
-      if not path.exists() and fetch:
+      if not path.exists() and fetch and src["url"]:
          path.parent.mkdir(parents=True, exist_ok=True)
          subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "3", "-o", str(path), src["url"]],
                         check=True)
