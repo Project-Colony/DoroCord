@@ -151,6 +151,10 @@ fn resolve<'a>(value: &'a str, lookup: &impl Fn(&str) -> Option<&'a String>) -> 
 fn parse_color(raw: &str) -> Option<[u8; 3]> {
    let lower = raw.trim().to_ascii_lowercase();
    if let Some(hex) = lower.strip_prefix('#') {
+      // from_str_radix takes a leading sign, so `#+12345` would read as a color.
+      if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+         return None;
+      }
       let digits = match hex.len() {
          3 | 4 => hex.chars().take(3).flat_map(|c| [c, c]).collect(),
          6 | 8 => hex[..6].to_owned(),
@@ -660,6 +664,14 @@ const fn line_break(bytes: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
    use super::*;
+
+   #[test]
+   fn refuses_signed_hex_colors() {
+      assert_eq!(parse_color("#012345"), Some([0x01, 0x23, 0x45]));
+      assert_eq!(parse_color("#fA0"), Some([0xff, 0xaa, 0x00]));
+      assert_eq!(parse_color("#+12345"), None);
+      assert_eq!(parse_color("#-1234567"), None);
+   }
 
    #[test]
    fn cuts_the_background_block_out_of_the_stylesheet() {
