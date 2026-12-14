@@ -15,7 +15,6 @@ let
       ../.cargo
       ../Cargo.toml
       ../Cargo.lock
-      ../colony/themes
       ../crates
       ../docs/element-rules.md
       ../wit
