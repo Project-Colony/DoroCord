@@ -390,7 +390,7 @@ impl Pick {
       extensions: &["css", "json"],
    };
    pub const PLUGIN_LIST: Self = Self {
-      title:      "Import Sunbird Plugin List (.json)",
+      title:      "Import DoroCord Plugin List (.json)",
       label:      "Plugin Lists",
       extensions: &["json"],
    };

@@ -1,4 +1,4 @@
-//! `sunbird-plugins.json`, a list of plugins to share or carry over.
+//! `dorocord-plugins.json`, a list of plugins to share or carry over.
 //!
 //! It names each plugin an install has, whether it is on, and the settings
 //! the user changed. The site reads the same file to preselect the plugins it
@@ -29,7 +29,7 @@ const VERSION: u32 = 1;
 const MAX_BYTES: usize = 1 << 20;
 
 /// The name exports suggest.
-pub const FILE_NAME: &str = "sunbird-plugins.json";
+pub const FILE_NAME: &str = "dorocord-plugins.json";
 
 #[derive(Serialize, Deserialize)]
 struct List {
@@ -290,7 +290,7 @@ fn confirmed(count: usize, install: &[&crate::update::Listed]) -> bool {
          .map(|item| item.name.as_str())
          .collect::<Vec<_>>()
          .join(", ");
-      message = format!("{message} Installs {names} from Sunbird's catalog.");
+      message = format!("{message} Installs {names} from DoroCord's catalog.");
    }
    let choices = [
       ChoiceSpec::new("Import", false),

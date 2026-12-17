@@ -543,7 +543,7 @@ fn confirm_repo(input: &str) -> bool {
    let body = SheetBody {
       text:      format!(
          "Plugins from {input} run inside Discord as you: they can read your messages, send \
-          messages and change your account. Sunbird does not review them. Add it only if you \
+          messages and change your account. DoroCord does not review them. Add it only if you \
           trust whoever runs it."
       ),
       monospace: false,

@@ -460,7 +460,7 @@ mod windows {
             .iter()
             .try_for_each(|kept| copy_missing(&marked.join(kept), &home.join(kept)));
          match copied {
-            Ok(()) => log::info!("restored Sunbird's files from {}", marked.display()),
+            Ok(()) => log::info!("restored DoroCord's files from {}", marked.display()),
             Err(err) => {
                log::warn!("couldn't restore {}: {err}", marked.display());
                // Unmarked, so the next start tries again.

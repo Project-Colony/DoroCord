@@ -541,7 +541,7 @@ pub fn install_sections(
             false,
          ),
          button_row(
-            "Import a sunbird-plugins.json",
+            "Import a dorocord-plugins.json",
             ICON_FILE,
             Some(Press::ImportList),
             false,
@@ -560,7 +560,7 @@ pub fn install_sections(
          InputKind::Text,
       ),
       line(
-         "Sunbird does not review plugins from repositories. Add only those of people you trust.",
+         "DoroCord does not review plugins from repositories. Add only those of people you trust.",
          Color::Muted.argb(),
       ),
    ]));
