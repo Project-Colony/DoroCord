@@ -717,9 +717,10 @@ pub fn append_to_node(
 /// Appends the decorations' icons to `node` in `icon_size` px boxes, or their
 /// text where they drew none, and returns the node's handle. With
 /// `pad_icons`, icons also get a space after them, before text or whatever
-/// follows: the header's name carries the gap before the next thing in the
-/// row (the guild tag), so icons placed after the name would otherwise touch
-/// it. Member rows space their children themselves.
+/// follows, and the last item does too: the header's name carries the gap
+/// before the next thing in the row (the guild or APP tag), so what is placed
+/// after the name would otherwise touch it. Member rows space their children
+/// themselves.
 fn append_drawn(
    nodes: &Nodes,
    mut node: *mut c_void,
@@ -781,7 +782,7 @@ fn append_drawn(
       }
    }
    if pad_icons
-      && after_icons
+      && (after_icons || after_text)
       && let Some(fns) = &nodes.text
    {
       node = append_text(node, nodes.child_node, fns, " ", None);
@@ -859,6 +860,13 @@ pub mod arm64 {
    }
 
    static SYMBOLS: OnceLock<Symbols> = OnceLock::new();
+   static CHILD_NODE_ADDR: std::sync::atomic::AtomicUsize =
+      std::sync::atomic::AtomicUsize::new(0);
+
+   /// The `child_node` function this module hooked, or `0` if not installed.
+   pub fn child_node_addr() -> usize {
+      CHILD_NODE_ADDR.load(std::sync::atomic::Ordering::Acquire)
+   }
 
    std::thread_local! {
       static LAST_NAME_NODE: Cell<usize> = const { Cell::new(0) };
@@ -941,6 +949,7 @@ pub mod arm64 {
          }
       };
       let _ = SYMBOLS.set(symbols);
+      CHILD_NODE_ADDR.store(header.child_node, std::sync::atomic::Ordering::Release);
       log::info!(
          "desktop headers: hooked name @ {:#x} and child_node @ {:#x}",
          name_producer,
@@ -1016,6 +1025,7 @@ pub mod arm64 {
       let Some(symbols) = SYMBOLS.get() else {
          return node;
       };
+      let node = crate::composer::buttons::arm64_before_child_node(node, child);
       // SAFETY: forwards `child_node`'s own arguments.
       let node = unsafe { (symbols.nodes.child_node)(node, child) };
       let last = LAST_NAME_NODE.get();

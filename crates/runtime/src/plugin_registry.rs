@@ -42,6 +42,8 @@ struct Entry {
    crc32:   u32,
    #[serde(rename = "min-sunbird")]
    minimum: Option<String>,
+   #[serde(rename = "min-discord")]
+   discord: Option<String>,
 }
 
 pub struct Release {
@@ -73,6 +75,7 @@ fn parse(bytes: &[u8], origin: &str, loader: &str) -> Option<Releases> {
       sha256,
       crc32,
       minimum,
+      discord,
    } in index.plugins
    {
       let name = item.name.clone();
@@ -88,6 +91,9 @@ fn parse(bytes: &[u8], origin: &str, loader: &str) -> Option<Releases> {
       if !item.platform.supported()
          || loader < index.minimum.as_str()
          || minimum.as_deref().is_some_and(|min| loader < min)
+         || discord
+            .as_deref()
+            .is_some_and(crate::update::discord_outdated)
          || releases
             .available
             .get(&name)

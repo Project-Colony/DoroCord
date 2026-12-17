@@ -199,15 +199,26 @@ mod windows {
             })
    }
 
-   /// Shows `text` in a message box, since the launcher has no console.
+   /// Shows `text` in a message box with the error icon, since the launcher
+   /// has no console.
    pub fn alert(text: &str) {
+      message(text, 0x10);
+   }
+
+   /// Shows `text` in a message box with the information icon, for news that
+   /// is not a failure.
+   fn inform(text: &str) {
+      message(text, 0x40);
+   }
+
+   fn message(text: &str, icon: u32) {
       // SAFETY: both strings are NUL-terminated and outlive the call.
       unsafe {
          MessageBoxW(
             ptr::null_mut(),
             wide(text).as_ptr(),
             wide("DoroCord").as_ptr(),
-            0x10,
+            icon,
          )
       };
    }
@@ -584,7 +595,14 @@ mod windows {
             },
             1 => 0,
             _ => {
-               let Some(picked) = pick(&found, &default_app(local)) else {
+               let pins = site().ok().and_then(|root| {
+                  let base = wanted.unwrap_or_default().base(&root);
+                  crate::http::text(&format!("{base}/discord.json"), Duration::from_secs(10)).ok()
+               });
+               let supported = pins
+                  .as_deref()
+                  .and_then(|pins| crate::loaders::pinned(pins, PLATFORM));
+               let Some(picked) = pick(&found, &default_app(local), supported) else {
                   return Ok(None);
                };
                picked
@@ -688,15 +706,21 @@ mod windows {
 
    /// Asks which of several Discord installs to start, by index. `None` when
    /// the user cancels. Without the task dialog it takes `default`, the
-   /// official installer's, when found, else the first, and says so.
-   fn pick(apps: &[PathBuf], default: &Path) -> Option<usize> {
+   /// official installer's, when found, else the first, and says so. The
+   /// install of `supported`, the channel's pinned build, is marked.
+   fn pick(apps: &[PathBuf], default: &Path, supported: Option<&str>) -> Option<usize> {
       let labels: Vec<String> = apps
          .iter()
          .map(|app| {
             let version = crate::discord::phoenix(app)
                .and_then(|exe| crate::discord::version(&exe))
                .unwrap_or_else(|| "of an unknown version".to_owned());
-            format!("Discord {version}\n{}", app.display())
+            let note = if supported == Some(version.as_str()) {
+               " (supported)"
+            } else {
+               ""
+            };
+            format!("Discord {version}{note}\n{}", app.display())
          })
          .collect();
       let picked = command_links(
@@ -710,7 +734,7 @@ mod windows {
          Choice::Declined => None,
          Choice::NoDialog => {
             let index = apps.iter().position(|app| app == default).unwrap_or(0);
-            alert(&format!(
+            inform(&format!(
                "DoroCord found {} Discord Phoenix installs and starts the one in {}.\n\nRun the \
                 DoroCord installer with --discord <folder> to start another.",
                apps.len(),
@@ -775,11 +799,16 @@ mod windows {
       closed:   AtomicBool,
    }
 
+   /// Set once the user cancels a progress dialog, so nothing downloads again
+   /// from another source after it.
+   static CANCELED: AtomicBool = AtomicBool::new(false);
+
    /// Runs `work` on another thread under a task dialog with a progress bar
    /// and Cancel. `None` when the user canceled, which `work` sees in its
    /// `Progress`. Without the task dialog it waits for `work` unseen.
    fn progress<T: Send>(
       instruction: &str,
+      opening: &str,
       work: impl FnOnce(&crate::install::Progress) -> misstep::Result<T> + Send,
    ) -> Option<misstep::Result<T>> {
       let state = crate::install::Progress::default();
@@ -795,9 +824,11 @@ mod windows {
             finished: &finished,
             closed:   AtomicBool::new(false),
          };
-         let canceled = show_progress(instruction, &watch) && !watch.closed.load(Ordering::Acquire);
+         let canceled =
+            show_progress(instruction, opening, &watch) && !watch.closed.load(Ordering::Acquire);
          if canceled {
             state.cancel.store(true, Ordering::Relaxed);
+            CANCELED.store(true, Ordering::Relaxed);
          }
          let result = worker
             .join()
@@ -808,13 +839,13 @@ mod windows {
 
    /// Shows the progress dialog until the user cancels or `watch` finishes,
    /// false without the task dialog.
-   fn show_progress(instruction: &str, watch: &Watch<'_>) -> bool {
+   fn show_progress(instruction: &str, opening: &str, watch: &Watch<'_>) -> bool {
       let Some(show) = task_dialog() else {
          return false;
       };
       let (title, instruction) = (wide("DoroCord"), wide(instruction));
       // As wide as the lines that replace it, which keep its size.
-      let content = wide("Asking Discord's servers for the package...");
+      let content = wide(opening);
       let config = TaskConfig {
          // `TDF_ALLOW_DIALOG_CANCELLATION | TDF_SHOW_PROGRESS_BAR |
          // TDF_CALLBACK_TIMER`.
@@ -1101,7 +1132,7 @@ mod windows {
    fn reinstall_discord(local: &Path, home: &Path, asked: Option<Channel>) -> misstep::Result<()> {
       let app = default_app(local);
       if let Some(version) = install_discord(local, home, channel(local, &app, asked)?)? {
-         alert(&format!(
+         inform(&format!(
             "Discord {version} is installed in {}.",
             app.display()
          ));
@@ -1167,9 +1198,11 @@ mod windows {
       let package = &builds[picked].package;
       let version = &package.version;
       let work = app.with_file_name("app.sunbird-install");
-      let staged = progress(&format!("Installing Discord {version}"), |progress| {
-         crate::install::stage(package, &work, progress)
-      });
+      let staged = progress(
+         &format!("Installing Discord {version}"),
+         "Asking Discord's servers for the package...",
+         |progress| crate::install::stage(package, &work, progress),
+      );
       let placed = match staged {
          None => Ok(false),
          Some(Err(err)) => {
@@ -1382,10 +1415,11 @@ mod windows {
    }
 
    /// Copies this launcher into `home`, adds its shortcuts once, and
-   /// downloads `phoenix.dll` when it is missing or from another channel than
-   /// the one `asked` or saved. A failed download keeps what is already
-   /// there, so Sunbird still starts offline. A Discord build in `app` the
-   /// newest loader no longer runs on gets the one the site keeps for it.
+   /// downloads `phoenix.dll` when it is missing, has no version stamp, or is
+   /// from another channel than the one `asked` or saved. A failed download
+   /// keeps what is already there, so a start still works offline. A
+   /// Discord build in `app` the newest loader no longer runs on gets the one
+   /// the site keeps for it.
    fn install(
       local: &Path,
       home: &Path,
@@ -1415,7 +1449,9 @@ mod windows {
       }
       let dll = home.join("phoenix.dll");
       let installed = fs::read_to_string(home.join("version.txt")).unwrap_or_default();
-      let switching = Channel::of_version(installed.trim()) != channel;
+      // A missing stamp names no channel, so the DLL beside it is replaced.
+      let switching =
+         installed.trim().is_empty() || Channel::of_version(installed.trim()) != channel;
       // With a DLL on the saved channel a start makes no request. The
       // Updater's Apply replaces the DLL in place.
       if dll.is_file() && !switching {
@@ -1440,7 +1476,6 @@ mod windows {
             .as_deref()
             .and_then(|build| crate::loaders::mapped(&manifest, build, PLATFORM));
          let source = if let Some(old) = mapped {
-            // Both channels' site keeps it at its root.
             Source {
                url:     format!("{root}/loaders/{}/{LOADER_ASSET}", old.release),
                version: old.version,
@@ -1467,12 +1502,45 @@ mod windows {
          Err(err) if !dll.is_file() => {
             Err(err.context(
                "DoroCord couldn't download its files, so Discord wasn't started.\n\nCheck your \
-                internet connection, then open DoroCord again. A Wi-Fi sign-in page or an \
-                antivirus can also block the download.",
+                internet connection, then open DoroCord again. A Wi-Fi sign-in page, an \
+                antivirus, or a DNS or web filter can also block the download.",
             ))
          },
          _ => Ok(Some(dll)),
       }
+   }
+
+   /// Writes `url` to `dest` under a progress dialog headed `label`, trying
+   /// up to `attempts` times with a growing pause between them.
+   fn download(url: &str, dest: &Path, label: &str, attempts: u64) -> misstep::Result<()> {
+      progress(label, "Connecting to the download server...", |state| {
+         let once = || {
+            crate::http::download(
+               url,
+               dest,
+               Duration::from_secs(60),
+               &state.cancel,
+               |received, total| {
+                  state.downloading("", received, total);
+                  Ok(())
+               },
+            )
+         };
+         let mut downloaded = once();
+         for attempt in 1..attempts {
+            if downloaded.is_ok() || state.canceled() {
+               break;
+            }
+            state.show(
+               format!("Trying again ({} of {attempts})...", attempt + 1),
+               0,
+            );
+            thread::sleep(Duration::from_secs(attempt * 2));
+            downloaded = once();
+         }
+         downloaded
+      })
+      .unwrap_or_else(|| misstep::bail!("canceled"))
    }
 
    /// Whether `bytes` are a PE image with CRC-32 `expected`.
@@ -1552,16 +1620,7 @@ mod windows {
       // Discord waits on this download. With a DLL to fall back on, a slow one
       // gives up sooner; a first install has nothing else, so it keeps trying.
       let attempts = if dll.is_file() { 1 } else { 3 };
-      let url = &source.url;
-      let mut downloaded = crate::http::download(url, &fresh, Duration::from_secs(60));
-      for _ in 1..attempts {
-         if downloaded.is_ok() {
-            break;
-         }
-         thread::sleep(Duration::from_secs(2));
-         downloaded = crate::http::download(url, &fresh, Duration::from_secs(60));
-      }
-      if let Err(err) = downloaded {
+      if let Err(err) = download(&source.url, &fresh, "Downloading phoenix.dll", attempts) {
          let _ = fs::remove_file(&fresh);
          return Err(err);
       }
@@ -1572,10 +1631,24 @@ mod windows {
          let _ = fs::remove_file(&fresh);
          misstep::bail!("the downloaded phoenix.dll doesn't match the signed SHA256SUMS");
       }
-      if let Err(install) = replace(dll, &fresh) {
-         // A failed swap must not leave Sunbird without a DLL: the one moved
+      place(dll, &fresh, &stamp, version)
+   }
+
+   /// Swaps the checked download in and records its version. `update` trusts
+   /// `version.txt`, so the old one goes before the swap: a start that finds
+   /// no stamp downloads again, while a stamp left beside a DLL it was not
+   /// written for would pass for that DLL's version.
+   fn place(dll: &Path, fresh: &Path, stamp: &Path, version: &str) -> misstep::Result<()> {
+      if let Err(err) = fs::remove_file(stamp)
+         && err.kind() != io::ErrorKind::NotFound
+      {
+         let _ = fs::remove_file(fresh);
+         return Err(err.into());
+      }
+      if let Err(install) = replace(dll, fresh) {
+         // A failed swap must not leave DoroCord without a DLL: the one moved
          // aside went back into place, and this launch carries on with it.
-         let _ = fs::remove_file(&fresh);
+         let _ = fs::remove_file(fresh);
          if dll.is_file() {
             return Ok(());
          }
@@ -1630,7 +1703,7 @@ mod windows {
                home.display()
             ));
          },
-         _ => alert("DoroCord is uninstalled. Discord itself was not changed."),
+         _ => inform("DoroCord is uninstalled. Discord itself was not changed."),
       }
    }
 
@@ -1717,6 +1790,35 @@ mod windows {
          // Without a fresh file it fails, and the current one goes back.
          assert!(super::replace(&dest, &fresh).is_err());
          assert_eq!(std::fs::read_to_string(&dest).unwrap(), "new");
+         std::fs::remove_dir_all(&dir).unwrap();
+      }
+
+      #[test]
+      fn keeps_the_stamp_with_its_dll() {
+         let dir = std::env::temp_dir().join(format!("sunbird-place-{}", std::process::id()));
+         let _ = std::fs::remove_dir_all(&dir);
+         std::fs::create_dir_all(&dir).unwrap();
+         let dll = dir.join("phoenix.dll");
+         let fresh = dir.join("phoenix.dll.1.new");
+         let stamp = dir.join("version.txt");
+         let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap();
+         std::fs::write(&dll, "old").unwrap();
+         std::fs::write(&stamp, "1").unwrap();
+         std::fs::write(&fresh, "new").unwrap();
+         super::place(&dll, &fresh, &stamp, "2").unwrap();
+         assert_eq!(read(&dll), "new");
+         assert_eq!(read(&stamp), "2");
+         // A failed swap keeps the DLL and drops its stamp.
+         super::place(&dll, &fresh, &stamp, "3").unwrap();
+         assert_eq!(read(&dll), "new");
+         assert!(!stamp.exists());
+         // A stamp that can't be cleared stops the swap.
+         std::fs::create_dir(&stamp).unwrap();
+         std::fs::write(stamp.join("kept"), "").unwrap();
+         std::fs::write(&fresh, "newer").unwrap();
+         assert!(super::place(&dll, &fresh, &stamp, "3").is_err());
+         assert_eq!(read(&dll), "new");
+         assert!(!fresh.exists());
          std::fs::remove_dir_all(&dir).unwrap();
       }
 

@@ -9,6 +9,7 @@ use std::{
       Mutex,
       PoisonError,
    },
+   time::Duration,
 };
 
 use phoenix_runtime::{
@@ -29,6 +30,7 @@ use super::{
    supports_accessories,
 };
 use crate::modal::{
+   ChoiceOption,
    ModalButton,
    ModalSection,
    OnPress,
@@ -66,7 +68,7 @@ pub(super) fn open(name: &str, window: *mut c_void, app: *mut c_void) {
       log::warn!("desktop plugin page: GPUI text elements unavailable, not opening {name}");
       return;
    }
-   crate::modal::refill_page_fields();
+   crate::modal::refill_page_fields(&format!("sunbird-set-{name}-"));
    // A slider must not start from where another plugin's slider was dragged.
    crate::modal::recycle_sliders(SETTINGS_SLIDERS);
    stop_recording();
@@ -109,13 +111,15 @@ pub(super) fn refresh(name: &str) {
 
 fn page_button(
    label: &str,
-   primary: bool,
+   danger: bool,
    on_press: impl Fn() + Send + Sync + 'static,
 ) -> ModalButton {
    ModalButton {
       label: label.to_owned(),
-      danger: false,
-      primary,
+      icon: None,
+      size: None,
+      danger,
+      primary: false,
       on_press: Arc::new(on_press),
    }
 }
@@ -142,6 +146,7 @@ fn page(name: &str) -> Option<PageModalSpec> {
       return Some(PageModalSpec {
          title: plugin.name,
          sections,
+         frames: Vec::new(),
       });
    }
    if plugin.state.is_on() {
@@ -157,6 +162,7 @@ fn page(name: &str) -> Option<PageModalSpec> {
    Some(PageModalSpec {
       title: plugin.name,
       sections,
+      frames: Vec::new(),
    })
 }
 
@@ -193,7 +199,6 @@ fn about(plugin: &phoenix_runtime::PluginInfo) -> String {
    about.join("\n")
 }
 
-/// Edit Code, then Reload while the plugin runs, or Remove while it is off.
 fn page_actions(plugin: &phoenix_runtime::PluginInfo) -> Vec<ModalButton> {
    let mut actions = Vec::new();
    // A wasm plugin has no JS source to edit.
@@ -208,32 +213,54 @@ fn page_actions(plugin: &phoenix_runtime::PluginInfo) -> Vec<ModalButton> {
          );
       }));
    }
-   if plugin.state.is_on() && plugin.installed {
+   if !plugin.installed {
+      return actions;
+   }
+   if plugin.state.is_on() {
       let owned = plugin.name.clone();
       actions.push(page_button("Reload", false, move || {
          phoenix_runtime::reload(&owned);
          refresh(&owned);
       }));
    }
-   if !plugin.state.is_on() && plugin.installed {
-      let owned = plugin.name.clone();
-      actions.push(ModalButton {
-         label:    "Remove".to_owned(),
-         danger:   true,
-         primary:  false,
-         on_press: Arc::new(move || {
-            // Removing a plugin does not touch the GPUI window or app context.
-            run(
-               Action::UninstallPlugin(owned.clone()),
-               ptr::null_mut(),
-               ptr::null_mut(),
-            );
-            if let Some(id) = page_id(&owned) {
-               crate::modal::close_page(id);
-            }
-         }),
+   let name = plugin.name.clone();
+   actions.push(page_button("Remove", true, move || {
+      let Some(id) = page_id(&name) else { return };
+      let name = name.clone();
+      // The page worker also handles the confirmation buttons.
+      std::thread::spawn(move || {
+         let answer = crate::modal::ask(
+            format!("Remove {name}?"),
+            Some(ModalSection::Text {
+               title: None,
+               text:  "This uninstalls the plugin. If it replaced a bundled plugin, the bundled \
+                       version will be restored."
+                  .to_owned(),
+            }),
+            vec![
+               ChoiceOption {
+                  label:  "Remove".to_owned(),
+                  danger: true,
+               },
+               ChoiceOption {
+                  label:  "Cancel".to_owned(),
+                  danger: false,
+               },
+            ],
+            Duration::from_secs(120),
+         );
+         if answer != 0 {
+            return;
+         }
+         if let Err(err) = phoenix_runtime::uninstall(&name) {
+            log::warn!("sunbird settings: uninstall {name}: {err}");
+            phoenix_ui_desktop::toast(&format!("Failed to remove {name}: {err}"));
+            return;
+         }
+         crate::modal::close_page(id);
+         crate::settings::refresh();
       });
-   }
+   }));
    actions
 }
 
@@ -298,6 +325,7 @@ fn setting_section(plugin: &str, index: u32, setting: &phoenix_runtime::Setting)
             label:       setting.title.clone(),
             description: setting.description.clone(),
             initial:     value.clone(),
+            keep_text:   false,
             multiline:   setting.multiline,
             on_change:   Arc::new(move |text| {
                phoenix_runtime::set_setting(&plugin, &key, Chosen::Text(text));
@@ -310,6 +338,7 @@ fn setting_section(plugin: &str, index: u32, setting: &phoenix_runtime::Setting)
             label:       setting.title.clone(),
             description: setting.description.clone(),
             initial:     value.to_string(),
+            keep_text:   false,
             multiline:   false,
             // Text that is not a number yet waits for the next change.
             on_change:   Arc::new(move |text| {
@@ -579,6 +608,7 @@ fn select_section(
       description: setting.description.clone(),
       chosen: shown,
       open,
+      menu: None,
       checks: many,
       toggle: Arc::new(move || {
          let mut open = OPEN_SELECT.lock().unwrap_or_else(PoisonError::into_inner);
@@ -594,5 +624,42 @@ fn select_section(
          refresh(&this.0);
       }),
       options,
+   }
+}
+
+#[cfg(test)]
+mod tests {
+   use phoenix_runtime::{
+      Header,
+      PluginInfo,
+      PluginState,
+   };
+
+   use super::page_actions;
+
+   #[test]
+   fn removal_depends_on_installation_not_on_the_switch() {
+      let mut plugin = PluginInfo {
+         name:        "example".to_owned(),
+         state:       PluginState::On,
+         installed:   true,
+         header:      Header::default(),
+         settings:    Vec::new(),
+         permissions: Vec::new(),
+      };
+      let has = |plugin: &PluginInfo, label: &str| {
+         page_actions(plugin)
+            .iter()
+            .any(|button| button.label == label)
+      };
+      assert!(has(&plugin, "Remove"));
+      assert!(has(&plugin, "Reload"));
+
+      plugin.state = PluginState::Off;
+      assert!(has(&plugin, "Remove"));
+      assert!(!has(&plugin, "Reload"));
+
+      plugin.installed = false;
+      assert!(!has(&plugin, "Remove"));
    }
 }

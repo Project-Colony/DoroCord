@@ -104,6 +104,7 @@
 !scripts/*.ps1
 !scripts/*.py
 !scripts/*.sh
+!scripts/mobile-colors.json
 
 !web/
 !web/discord.json

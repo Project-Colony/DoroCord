@@ -12,10 +12,13 @@ use std::{
 };
 
 use phoenix_runtime::{
+   ButtonSpec,
+   ButtonStyle,
    Chosen,
    CommandOutcome,
    Decoration,
    Gesture,
+   HeldKeys,
    Look,
    MenuTarget,
    MountSlot,
@@ -212,11 +215,10 @@ impl Api {
       if method == Method::Get && path.starts_with("/users/@me/guilds?with_counts=true") {
          return Some(Self::ServerCounts);
       }
-      if (method, &parts[..]) == (Method::Get, &["auth", "sessions"]) {
-         return Some(Self::Sessions);
-      }
-      if (method, &parts[..]) == (Method::Get, &["users", "@me", "settings-proto", "2"]) {
-         return Some(Self::FavoriteGifs);
+      match (method, &parts[..]) {
+         (Method::Get, ["auth", "sessions"]) => return Some(Self::Sessions),
+         (Method::Get, ["users", "@me", "settings-proto", "2"]) => return Some(Self::FavoriteGifs),
+         _ => {},
       }
       if let (Method::Get, ["users", user, rest]) = (method, &parts[..])
          && rest.split('?').next() == Some("profile")
@@ -248,6 +250,19 @@ impl Api {
          server,
          channel: channel.parse().ok()?,
       })
+   }
+
+   /// Whether this changes the account's settings or what it has read, which
+   /// plugins change through the client's own functions.
+   fn bypasses(&self) -> bool {
+      let Self::Other { method, path } = self else {
+         return false;
+      };
+
+      *method != Method::Get
+         && (path.starts_with("/users/@me/settings")
+            || path.starts_with("/read-states/")
+            || path.ends_with("/ack"))
    }
 
    /// What Discord sends back with a 200 to this, empty for most.
@@ -1090,7 +1105,7 @@ impl App {
    /// When the plugin mounted none there.
    #[must_use]
    pub fn button(&self, slot: MountSlot) -> Button<'_> {
-      let (id, label) = RECORDER.button(slot).unwrap_or_else(|| {
+      let (id, spec) = RECORDER.button(slot).unwrap_or_else(|| {
          panic!(
             "no button in {slot:?} as {}, the plugin called:\n{}",
             self.host,
@@ -1100,7 +1115,7 @@ impl App {
       Button {
          app: self,
          id,
-         label,
+         spec,
       }
    }
 
@@ -1179,7 +1194,7 @@ impl App {
       self.session.wait().expect("the plugin settles");
       match action {
          RequestAction::Pass => Some(body),
-         RequestAction::Replace(body) => Some(body),
+         RequestAction::Replace(body) | RequestAction::Rewrite { body, .. } => Some(body),
          RequestAction::Drop | RequestAction::Respond { .. } => None,
       }
    }
@@ -1367,6 +1382,16 @@ impl App {
       phoenix_runtime::wasm_double_tap(&message.json(), None)
    }
 
+   /// Clicks `message` holding `held`, and whether a plugin took the click
+   /// from Discord, once what the plugin started from it has settled.
+   pub fn click(&self, message: &Message, held: HeldKeys) -> bool {
+      RECORDER.hold(held);
+      let taken = phoenix_runtime::wasm_message_click(&message.json());
+      RECORDER.hold(HeldKeys::default());
+      self.session.wait().expect("the plugin settles");
+      taken
+   }
+
    /// Has the user take option `option` of the next picker the plugin
    /// shows. A picker with no answer waiting is dismissed.
    pub fn pick(&self, option: u32) {
@@ -1383,6 +1408,12 @@ impl App {
    #[must_use]
    pub fn copied(&self) -> Vec<String> {
       RECORDER.copied()
+   }
+
+   /// What the plugin typed into the message box, oldest first.
+   #[must_use]
+   pub fn composed(&self) -> Vec<String> {
+      RECORDER.composed()
    }
 
    /// The plugin's setting `key`, as its settings page changes it.
@@ -1676,6 +1707,22 @@ impl Channel {
       self
    }
 
+   /// Never opened, so the cache keeps no read state for it until it is
+   /// read.
+   #[must_use]
+   pub fn unopened(self) -> Self {
+      RECORDER.discord(|discord| discord.unopen_channel(self.0));
+      self
+   }
+
+   /// Its row in `channels` lags its read state, naming the message before
+   /// the newest.
+   #[must_use]
+   pub fn stale(self) -> Self {
+      RECORDER.discord(|discord| discord.stale_channel(self.0));
+      self
+   }
+
    /// Puts it on screen, where a press takes place.
    #[must_use]
    pub fn open(self) -> Self {
@@ -1862,15 +1909,20 @@ impl Setting<'_> {
 
 /// A button a plugin mounted.
 pub struct Button<'app> {
-   app:   &'app App,
-   id:    u64,
-   label: String,
+   app:  &'app App,
+   id:   u64,
+   spec: ButtonSpec,
 }
 
 impl Button<'_> {
    #[must_use]
    pub fn label(&self) -> &str {
-      &self.label
+      &self.spec.label
+   }
+
+   #[must_use]
+   pub const fn style(&self) -> ButtonStyle {
+      self.spec.style
    }
 
    /// Presses the button and waits for the plugin to finish with it.
@@ -1976,7 +2028,8 @@ impl UserAction<'_> {
 ///
 /// # Panics
 ///
-/// When `body` fails as some client, with what that child printed, or when
+/// When `body` fails as some client, with what that child printed, when the
+/// plugin wrote the account's settings or read states over HTTP, or when
 /// there is no client to run as.
 pub fn run(test: &str, body: impl FnOnce(&App)) {
    // Without the test binary's own crate name, as the test harness spells it.
@@ -1992,7 +2045,19 @@ pub fn run(test: &str, body: impl FnOnce(&App)) {
       let session = Session::start(&paths, host, &plugin).unwrap_or_else(|err| panic!("{err}"));
       match session.state().unwrap_or_else(|err| panic!("{err}")) {
          PluginState::Unsupported { .. } => {},
-         PluginState::On => body(&App { session, host }),
+         PluginState::On => {
+            body(&App { session, host });
+
+            let direct = RECORDER
+               .requests()
+               .into_iter()
+               .filter(Api::bypasses)
+               .collect::<Vec<Api>>();
+            assert!(
+               direct.is_empty(),
+               "{plugin} wrote Discord's state over HTTP: {direct:?}"
+            );
+         },
          state => panic!("{plugin} did not start as {host}: {state:?}"),
       }
       return;
