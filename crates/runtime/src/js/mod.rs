@@ -62,6 +62,7 @@ use rquickjs::{
       Opt,
       Rest,
    },
+   qjs,
 };
 
 pub use crate::js::source_error::{
@@ -417,16 +418,31 @@ impl Engine {
    /// plugin's pending jobs.
    fn drain(&self) {
       self.budget.restart();
-      while !self.budget.spent() {
-         match self.runtime.execute_pending_job() {
-            Ok(true) => {},
-            Ok(false) => {
-               self.overruns.set(0);
-               JOBS_LEFT.store(false, Ordering::Release);
-               return;
-            },
-            Err(err) => log::error!("a promise job threw: {err}"),
+      // drain_jobs runs the whole queue. Short jobs can keep queuing more
+      // without ever hitting the interpreter's interrupt check.
+      let empty = self.context.with(|ctx| {
+         while !self.budget.spent() {
+            let mut owner = std::ptr::null_mut();
+            // SAFETY: Context::with holds the live runtime's lock. QuickJS
+            // writes a borrowed context to owner, which we never retain.
+            let status = unsafe {
+               qjs::JS_ExecutePendingJob(qjs::JS_GetRuntime(ctx.as_raw().as_ptr()), &raw mut owner)
+            };
+            if status == 0 {
+               return true;
+            }
+            if status < 0 {
+               // The pending exception is shared by the runtime's contexts.
+               drop(ctx.catch());
+               log::error!("a promise job threw");
+            }
          }
+         false
+      });
+      if empty {
+         self.overruns.set(0);
+         JOBS_LEFT.store(false, Ordering::Release);
+         return;
       }
       let overruns = self.overruns.get() + 1;
       if overruns < OVERRUNS {
@@ -447,13 +463,11 @@ impl Engine {
    fn starve(&self) {
       self.runtime.set_memory_limit(1);
       let mut failed = 0_u64;
-      loop {
-         match self.runtime.execute_pending_job() {
-            Ok(true) => {},
-            Ok(false) => break,
-            Err(_) => failed += 1,
+      self.context.with(|ctx| {
+         while ctx.drain_jobs().is_err() {
+            failed += 1;
          }
-      }
+      });
       self.runtime.set_memory_limit(HEAP_LIMIT);
       log::error!("promise jobs ran past {BUDGET:?}, {failed} more failed to finish");
    }
@@ -1280,6 +1294,26 @@ pub fn load_plugins(
 #[cfg(test)]
 mod tests {
    use super::*;
+
+   #[test]
+   fn promise_jobs_resume_on_the_next_entry_after_the_budget_expires() {
+      let engine = Engine::new(&GatewayRegistry::default()).unwrap();
+      let budget = Arc::clone(&engine.budget);
+      engine.console.with(|ctx| {
+         let expire = Function::new(ctx.clone(), move || {
+            budget.deadline.store(0, Ordering::Relaxed);
+         })
+         .unwrap();
+         ctx.globals().set("expire", expire).unwrap();
+         ctx.eval::<(), _>("Promise.resolve().then(expire).then(() => globalThis.done = true)")
+            .unwrap();
+      });
+      engine.drain();
+      assert!(engine.runtime.is_job_pending());
+      engine.with(|_| {});
+      assert!(!engine.runtime.is_job_pending());
+      assert!(engine.console.with(|ctx| ctx.globals().get::<_, bool>("done").unwrap()));
+   }
 
    #[test]
    fn a_file_that_cannot_be_read_leaves_the_other_plugins() {
