@@ -23,18 +23,24 @@ use std::{
    time::Duration,
 };
 
+pub(super) use phoenix_runtime::js::messages::{
+   intercept_text,
+   send_context,
+};
 use phoenix_runtime::{
    Align,
    ButtonStyle,
    ChoiceSpec,
    HeldKeys,
    IconSpec,
+   MenuSide,
    MenuTarget,
    PageEvent,
    PageKind,
    PageNode,
    PanelHeight,
    PanelWidth,
+   ShortcutSpec as Shortcut,
    Space,
    TextStyle,
    arguments::Input,
@@ -50,13 +56,15 @@ use phoenix_runtime::{
       granted,
       restart_budget,
    },
-   permissions::url_host,
+   permissions::{
+      Permission,
+      url_host,
+   },
    store::{
       self,
       Cell,
    },
 };
-use phoenix_runtime::ShortcutSpec as Shortcut;
 use rquickjs::{
    Array,
    CatchResultExt,
@@ -82,6 +90,7 @@ use crate::{
    context_menu::{
       self,
       ActionMeta,
+      RowPlace,
    },
    counts::Count,
    double_click,
@@ -169,6 +178,7 @@ pub struct DesktopAction<'js> {
    pub parent:   Option<u64>,
    /// Which context menu the row is in.
    pub kind:     MenuTarget,
+   pub place:    Option<RowPlace>,
 }
 
 impl DesktopAction<'_> {
@@ -181,6 +191,7 @@ impl DesktopAction<'_> {
          priority:    self.priority,
          has_visible: self.visible.is_some(),
          parent:      self.parent,
+         place:       self.place,
          owner:       context_menu::Owner::Js,
          kind:        self.kind,
       }
@@ -235,8 +246,12 @@ fn parse_rendered(
          text_color: None,
          icons: Vec::new(),
          side: Side::Start,
-         header: false,
+         header: accessories::Header::No,
          markup: None,
+         edits: Vec::new(),
+         row: None,
+         bare: false,
+         gray: false,
       });
    }
    if let Some(obj) = value.as_object() {
@@ -272,11 +287,15 @@ fn parse_rendered(
          text,
          color,
          tint,
-         text_color,
+         text_color: text_color.map(|rgb| accessories::BodyColor::Mix(rgb, [None; 2])),
          icons,
          side: Side::Start,
-         header: false,
+         header: accessories::Header::No,
          markup,
+         edits: Vec::new(),
+         row: None,
+         bare: false,
+         gray: false,
       });
    }
    None
@@ -918,8 +937,11 @@ fn build_menu_context<'js>(
       MenuTarget::User => ("user", "userId"),
       MenuTarget::Channel => ("channel", "channelId"),
       MenuTarget::Guild => ("guild", "guildId"),
+      MenuTarget::Folder => ("folder", "folderId"),
+      // The status menu is on yourself.
+      MenuTarget::Status => ("status", "userId"),
       // Message rows are called with `build_message_context` instead.
-      MenuTarget::Message => ("message", "messageId"),
+      MenuTarget::Message | MenuTarget::MessageToolbar => ("message", "messageId"),
    };
    arg.set("target", kind)?;
    arg.set("id", id.to_string())?;
@@ -1039,6 +1061,10 @@ fn add_action<'js>(
    } else {
       options.get::<_, Option<Function<'js>>>("relabel")?
    };
+   let place = options
+      .get::<_, Option<Object<'js>>>("place")?
+      .map(|place| menu_place(ctx, &place))
+      .transpose()?;
    let children = options.get::<_, Option<Vec<Object<'js>>>>("children")?;
    let on_press = match (
       options.get::<_, Option<Function<'js>>>("onPress")?,
@@ -1072,6 +1098,7 @@ fn add_action<'js>(
             relabel: None,
             on_press: child.get("onPress")?,
             parent: Some(id),
+            place: None,
             kind,
          })
       })
@@ -1089,6 +1116,7 @@ fn add_action<'js>(
          relabel,
          on_press,
          parent: None,
+         place,
          kind,
       },
       children,
@@ -1107,15 +1135,31 @@ fn add_message_action<'js>(
 }
 
 /// Which menu a row asked for, as `target` names it.
+fn menu_place(ctx: &Ctx<'_>, place: &Object<'_>) -> rquickjs::Result<RowPlace> {
+   let side = match place.get::<_, String>("side")?.as_str() {
+      "before" => MenuSide::Before,
+      "after" => MenuSide::After,
+      "with" => MenuSide::With,
+      _ => return Err(Exception::throw_type(ctx, "place.side must be before, after or with")),
+   };
+   let row = place.get::<_, String>("row")?;
+   RowPlace::new(side, &row)
+      .ok_or_else(|| Exception::throw_type(ctx, &format!("no menu has a row named {row:?}")))
+}
+
 fn menu_target(ctx: &Ctx<'_>, name: &str) -> rquickjs::Result<MenuTarget> {
    match name {
       "user" => Ok(MenuTarget::User),
       "channel" => Ok(MenuTarget::Channel),
       "guild" => Ok(MenuTarget::Guild),
-      _ => Err(Exception::throw_type(
-         ctx,
-         "addMenuAction target must be user, channel or guild",
-      )),
+      "folder" => Ok(MenuTarget::Folder),
+      "status" => Ok(MenuTarget::Status),
+      _ => {
+         Err(Exception::throw_type(
+            ctx,
+            "addMenuAction target must be user, channel, guild, folder or status",
+         ))
+      },
    }
 }
 
@@ -1126,7 +1170,15 @@ fn add_menu_action<'js>(
    plugin: &str,
    options: &Object<'js>,
 ) -> rquickjs::Result<Function<'js>> {
-   let kind = menu_target(ctx, &options.get::<_, String>("target")?)?;
+   let name = options.get::<_, String>("target")?;
+   let kind = menu_target(ctx, &name)?;
+   if !context_menu::supports(kind) {
+      // The same answer a wasm plugin gets for a menu this build left alone.
+      return Err(Exception::throw_message(
+         ctx,
+         &format!("addMenuAction: the {name} menu is not hooked in this build"),
+      ));
+   }
    add_action(ctx, plugin, options, kind, "addMenuAction")
 }
 
@@ -1693,6 +1745,7 @@ struct AskedChrome {
    drag_anywhere: Option<bool>,
    minimizable:   Option<bool>,
    closable:      Option<bool>,
+   close_outside: Option<bool>,
    max_height:    Option<PanelHeight>,
    width:         Option<PanelWidth>,
    min_width:     Option<f32>,
@@ -1707,6 +1760,7 @@ impl AskedChrome {
          drag_anywhere: self.drag_anywhere.unwrap_or(was.drag_anywhere),
          minimizable:   self.minimizable.unwrap_or(was.minimizable),
          closable:      self.closable.unwrap_or(was.closable),
+         close_outside: self.close_outside.unwrap_or(was.close_outside),
          max_height:    self.max_height.unwrap_or(was.max_height),
          width:         self.width.unwrap_or(was.width),
          min_width:     self.min_width.or(was.min_width),
@@ -1751,6 +1805,7 @@ fn asked_chrome(options: &Object<'_>) -> rquickjs::Result<AskedChrome> {
       drag_anywhere: drag.map(|drag| drag == "panel"),
       minimizable:   options.get::<_, Option<bool>>("minimizable")?,
       closable:      options.get::<_, Option<bool>>("closable")?,
+      close_outside: options.get::<_, Option<bool>>("dismissOnOutsidePress")?,
       max_height:    match options.get::<_, Option<Value<'_>>>("maxHeight")? {
          // "fit" is as tall as its sections, a number is that many pixels.
          Some(height) if fits(&height)? => Some(PanelHeight::Fit),
@@ -2234,6 +2289,7 @@ fn add_profile_tab<'js>(
          relabel: None,
          on_press,
          parent: None,
+         place: None,
          kind: MenuTarget::Message,
       },
       Vec::new(),
@@ -3196,68 +3252,124 @@ pub fn press_server_list_button(engine: &Engine, id: u64) {
    });
 }
 
-/// `phoenix.ui.addShortcut`: consumes a modified key while Discord is focused.
+fn global_access(ctx: &Ctx<'_>, plugin: &str) -> rquickjs::Result<bool> {
+   let Some(permissions) = granted(ctx, plugin) else {
+      return Ok(false);
+   };
+   if !permissions.allows(Permission::GlobalShortcuts) {
+      return Err(Exception::throw_type(
+         ctx,
+         "add global-shortcuts to the plugin's // @permissions line",
+      ));
+   }
+   Ok(true)
+}
+
 fn add_shortcut<'js>(
    ctx: &Ctx<'js>,
    plugin: &str,
    options: &Object<'js>,
+   global: bool,
 ) -> rquickjs::Result<Function<'js>> {
-   static NEXT_SHORTCUT: AtomicU64 = AtomicU64::new(1);
-
-   let key = options.get::<_, String>("key")?;
-   let key = shortcuts::key_name(&key)
-      .ok_or_else(|| Exception::throw_type(ctx, "this shortcut key is unavailable on this build"))?;
-   let flag = |name: &str| -> rquickjs::Result<bool> {
-      Ok(options.get::<_, Option<bool>>(name)?.unwrap_or(false))
-   };
-   let shortcut = Shortcut {
-      key,
-      ctrl:  flag("ctrl")?,
-      shift: flag("shift")?,
-      alt:   flag("alt")?,
-   };
-   if !shortcut.ctrl && !shortcut.alt {
-      return Err(Exception::throw_type(
-         ctx,
-         "a shortcut needs ctrl or alt, or it would take typed text",
-      ));
+   static NEXT: AtomicU64 = AtomicU64::new(1);
+   if global && (!cfg!(windows) || !global_access(ctx, plugin)?) {
+      return noop_handle(ctx);
    }
-   let run = options.get::<_, Function<'js>>("run")?;
    let Some(registry) = ctx.userdata::<Desktop<'js>>() else {
       return noop_handle(ctx);
    };
-   let id = NEXT_SHORTCUT.fetch_add(1, Ordering::Relaxed);
+   let key = options.get::<_, String>("key")?;
+   let flag = |name: &str| {
+      options
+         .get::<_, Option<bool>>(name)
+         .map(Option::unwrap_or_default)
+   };
+   let shortcut = Shortcut {
+      key: if global {
+         key.to_lowercase().into()
+      } else {
+         shortcuts::key_name(&key).ok_or_else(|| Exception::throw_type(ctx, "unavailable shortcut key"))?
+      },
+      ctrl: flag("ctrl")?,
+      shift: flag("shift")?,
+      alt:   flag("alt")?,
+   };
+   let run = options.get::<_, Function<'js>>("run")?;
+   let id = NEXT.fetch_add(1, Ordering::Relaxed);
+   let remove = Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+      if let Some(registry) = ctx.userdata::<Desktop<'js>>() {
+         release_shortcuts(&registry, |held, _| held == id);
+      }
+   })?;
+   let focused = if global {
+      #[cfg(windows)]
+      shortcuts::global::hold(shortcuts::global::Holder::Js(id), shortcut).map_err(|err| {
+         match err {
+            shortcuts::global::Refused::UnknownKey => {
+               Exception::throw_type(ctx, "unknown global shortcut key")
+            },
+            shortcuts::global::Refused::Unhooked => {
+               Exception::throw_message(ctx, "Windows refused global shortcuts")
+            },
+         }
+      })?;
+      None
+   } else {
+      if !shortcut.ctrl && !shortcut.alt {
+         return Err(Exception::throw_type(
+            ctx,
+            "a shortcut needs ctrl or alt, or it would take typed text",
+         ));
+      }
+      shortcuts::hold(&shortcut);
+      Some(shortcut)
+   };
    registry
       .shortcuts
       .borrow_mut()
-      .push((id, plugin.to_owned(), shortcut.clone(), run));
-   shortcuts::hold(&shortcut);
-   Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
-      let Some(registry) = ctx.userdata::<Desktop<'js>>() else {
-         return;
-      };
-      let mut held = registry.shortcuts.borrow_mut();
-      let before = held.len();
-      held.retain(|(existing, ..)| *existing != id);
-      if held.len() != before {
-         shortcuts::release(&shortcut);
-      }
-   })
+      .push((id, plugin.to_owned(), focused, run));
+   Ok(remove)
 }
 
-/// Runs the `phoenix.ui.addShortcut` handlers for `shortcut`.
+fn release_shortcuts(registry: &Desktop<'_>, remove: impl Fn(u64, &str) -> bool) {
+   registry
+      .shortcuts
+      .borrow_mut()
+      .retain(|(id, owner, key, _)| {
+         if !remove(*id, owner) {
+            return true;
+         }
+         if let Some(key) = key {
+            shortcuts::release(key);
+         } else {
+            #[cfg(windows)]
+            shortcuts::global::release(shortcuts::global::Holder::Js(*id));
+         }
+         false
+      });
+}
+
+pub fn unload_shortcuts(registry: &Desktop<'_>, plugin: &str) {
+   #[cfg(windows)]
+   shortcuts::global::cancel(plugin);
+   release_shortcuts(registry, |_, owner| owner == plugin);
+}
+
 pub fn run_shortcut(engine: &Engine, shortcut: &Shortcut) {
+   run_shortcuts(engine, |_, key| key == Some(shortcut));
+}
+
+#[cfg(windows)]
+pub fn run_global_shortcut(engine: &Engine, id: u64) {
+   run_shortcuts(engine, |held, _| held == id);
+}
+
+fn run_shortcuts(engine: &Engine, matches: impl Fn(u64, Option<&Shortcut>) -> bool) {
    engine.with(|ctx| {
-      let Some(registry) = ctx.userdata::<Desktop<'_>>() else {
-         return;
-      };
-      let handlers = registry
-         .shortcuts
-         .borrow()
-         .iter()
-         .filter(|(_, _, key, _)| key == shortcut)
-         .map(|(_, plugin, _, run)| (plugin.clone(), run.clone()))
-         .collect::<Vec<_>>();
+      let Some(registry) = ctx.userdata::<Desktop<'_>>() else { return };
+      let handlers = registry.shortcuts.borrow().iter()
+         .filter(|(id, _, key, _)| matches(*id, key.as_ref()))
+         .map(|(_, plugin, _, run)| (plugin.clone(), run.clone())).collect::<Vec<_>>();
       drop(registry);
       for (plugin, run) in handlers {
          if let Err(err) = run.call::<_, Value<'_>>(()).catch(&ctx) {
@@ -3265,6 +3377,43 @@ pub fn run_shortcut(engine: &Engine, shortcut: &Shortcut) {
          }
       }
    });
+}
+
+/// Arm on the engine thread so unload can cancel before the worker starts.
+fn record_shortcut<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<rquickjs::Promise<'js>> {
+   #[cfg(windows)]
+   if global_access(ctx, plugin)? {
+      let armed = shortcuts::global::arm(plugin, Duration::from_secs(30)).map_err(|refused| {
+         match refused {
+            shortcuts::global::Unarmed::PageClosed => {
+               Exception::throw_message(
+                  ctx,
+                  "recordShortcut requires a button press on this plugin's visible settings page",
+               )
+            },
+            shortcuts::global::Unarmed::Unhooked => {
+               Exception::throw_message(ctx, "Windows refused the keyboard hook recording needs")
+            },
+         }
+      })?;
+      return in_background(ctx, plugin, move || {
+         Settlement::Json(Ok(armed.wait().map(|shortcut| {
+            serde_json::json!({
+               "key": &*shortcut.key,
+               "ctrl": shortcut.ctrl,
+               "shift": shortcut.shift,
+               "alt": shortcut.alt,
+            })
+            .to_string()
+         })))
+      });
+   }
+   #[cfg(not(windows))]
+   let _ = plugin;
+   // Nothing waits for a key, so it settles now, with no thread.
+   let (promise, resolve, _) = ctx.promise()?;
+   resolve.call::<_, ()>((rquickjs::Null,))?;
+   Ok(promise)
 }
 
 /// `phoenix.ui.onEvent`. Desktop sends `rowClick` and `rowDoubleTap`, on
@@ -3551,6 +3700,18 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
       })?,
    )?;
    ui.set(
+      "windowSize",
+      Function::new(ctx.clone(), |ctx: Ctx<'js>| {
+         let Some((width, height)) = crate::floating_panels::plugin_window_size() else {
+            return Ok(Value::new_null(ctx));
+         };
+         let size = Object::new(ctx)?;
+         size.set("width", width)?;
+         size.set("height", height)?;
+         Ok::<_, rquickjs::Error>(size.into_value())
+      })?,
+   )?;
+   ui.set(
       "copy",
       Function::new(ctx.clone(), |ctx: Ctx<'js>, text: String| {
          phoenix_ui_desktop::copy(&text)
@@ -3572,6 +3733,12 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
          }
          phoenix_ui_desktop::open_url(&url)
             .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))
+      })?,
+   )?;
+   ui.set(
+      "discordText",
+      Function::new(ctx.clone(), |key: String, english: String| {
+         crate::discord_text::texts(&[(key, english)]).pop()
       })?,
    )?;
    let notify_owner = plugin.to_owned();
@@ -3624,7 +3791,7 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
       let owner = plugin.to_owned();
       ui.set(
          name,
-         Function::new(ctx.clone(), move |ctx: Ctx<'js>| hold_handle(&ctx, &owner, hold))?,
+         Function::new(ctx.clone(), move |ctx: Ctx<'js>| hold_handle(&ctx, &owner, hold.clone()))?,
       )?;
    }
 
@@ -3728,11 +3895,20 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
          })?,
       )?;
    }
-   let shortcut_owner = plugin.to_owned();
+   for (name, global) in [("addShortcut", false), ("addGlobalShortcut", true)] {
+      let owner = plugin.to_owned();
+      ui.set(
+         name,
+         Function::new(ctx.clone(), move |ctx: Ctx<'js>, options: Object<'js>| {
+            add_shortcut(&ctx, &owner, &options, global)
+         })?,
+      )?;
+   }
+   let record_owner = plugin.to_owned();
    ui.set(
-      "addShortcut",
-      Function::new(ctx.clone(), move |ctx: Ctx<'js>, options: Object<'js>| {
-         add_shortcut(&ctx, &shortcut_owner, &options)
+      "recordShortcut",
+      Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+         record_shortcut(&ctx, &record_owner)
       })?,
    )?;
    let event_owner = plugin.to_owned();
@@ -3963,53 +4139,6 @@ pub fn intercept_send_body(
       serde_json::to_vec(&payload).map_or(RequestAction::Pass, RequestAction::Replace)
    };
    engine.map_or_else(|| run_body(None), |engine| engine.with(|ctx| run_body(Some(&ctx))))
-}
-
-/// The context `onSend` hooks and commands get for a message to `channel_id`.
-pub fn send_context<'js>(ctx: &Ctx<'js>, channel_id: &str) -> rquickjs::Result<Object<'js>> {
-   let argument = Object::new(ctx.clone())?;
-   argument.set("channelId", channel_id)?;
-   argument.set("currentUserId", Value::new_null(ctx.clone()))?;
-   // Desktop shows a wasm command's reply the same way.
-   argument.set(
-      "reply",
-      Function::new(ctx.clone(), |text: String| phoenix_runtime::toast(&text))?,
-   )?;
-   Ok(argument)
-}
-
-/// `text` after every `phoenix.messages.onSend` hook, or `None` when one
-/// cancels the send.
-pub fn intercept_text(ctx: &Ctx<'_>, channel_id: &str, text: String) -> Option<String> {
-   let interceptors = ctx.userdata::<Registry<'_>>().map_or_default(|registry| {
-      registry
-         .interceptors
-         .borrow()
-         .iter()
-         .map(|(_, plugin, function)| (plugin.clone(), function.clone()))
-         .collect::<Vec<_>>()
-   });
-   if interceptors.is_empty() {
-      return Some(text);
-   }
-   let argument = send_context(ctx, channel_id).ok()?;
-   let mut value = text;
-   for (plugin, function) in interceptors {
-      restart_budget(ctx);
-      match function
-         .call::<_, Value<'_>>((value.clone(), argument.clone()))
-         .catch(ctx)
-      {
-         Ok(result) if result.as_bool() == Some(false) => return None,
-         Ok(result) => {
-            if let Some(text) = result.as_string().and_then(|text| text.to_string().ok()) {
-               value = text;
-            }
-         },
-         Err(err) => log::error!("[{plugin}] onSend: {err}"),
-      }
-   }
-   Some(value)
 }
 
 /// Counts the handler toward the emoji unlock. Desktop has no picker presses

@@ -149,7 +149,7 @@ fn from_global(ix: &Index<'_>, global: Func<'_>, readers: &[usize]) -> Found<Man
       return Err(format!("ManaTheme TypeId not found in {global:?}"));
    }
    let (set_global, drop_in_place, size) = locate_set_global(ix, &type_ids)?;
-   let sync_theme = locate_sync_theme(ix, set_global)?;
+   let sync_theme = locate_sync_theme(ix, set_global, readers)?;
    let sync_pool = locate_sync_pool(ix, set_global, sync_theme, readers)?;
    let get_mut = locate_get_mut(ix)?;
    let colors_size = decode_colors_size(ix, get_mut)?;
@@ -317,7 +317,10 @@ fn stores_of(isa: Isa, func: &Func<'_>) -> Vec<Stored> {
          _ => {},
       }
       for (reg, slot) in clamps.iter_mut().enumerate() {
-         if step.writes & 1 << reg != 0 {
+         // 2.0.101652 zeroes the count on its own branch when there are no
+         // stops, and zero is within any cap.
+         let zeroed = matches!(step.op, Op::Imm { reg: set, value: 0 } if usize::from(set) == reg);
+         if step.writes & 1 << reg != 0 && !zeroed {
             *slot = None;
          }
       }
@@ -931,7 +934,7 @@ fn decode_drop_layout(
 /// `App::set_global::<ManaTheme>` invokes immediately afterwards to rebuild
 /// Discord's GPUI component `Theme` global (colors, fonts, shadows) from the
 /// newly installed `ManaTheme`.
-fn locate_sync_theme(ix: &Index<'_>, set_global: usize) -> Found<usize> {
+fn locate_sync_theme(ix: &Index<'_>, set_global: usize, readers: &[usize]) -> Found<usize> {
    let func = ix.func(set_global)?;
    let shadow_loaders: Vec<usize> = ix
       .literal(b"shadow-low")
@@ -942,14 +945,33 @@ fn locate_sync_theme(ix: &Index<'_>, set_global: usize) -> Found<usize> {
    for caller in func.callers() {
       let calls = caller.calls();
       for pair in calls.windows(2) {
-         if pair[0] == set_global && shadow_loaders.binary_search(&pair[1]).is_ok() {
+         if pair[0] == set_global {
             next_callees.push(pair[1]);
          }
       }
    }
    next_callees.sort_unstable();
    next_callees.dedup();
-   one("ManaTheme sync_theme", &next_callees)
+   let mut found: Vec<usize> = next_callees
+      .iter()
+      .copied()
+      .filter(|callee| shadow_loaders.binary_search(callee).is_ok())
+      .collect();
+   if found.is_empty() {
+      // On 2.0.101989 the helper no longer loads the shadow names. It still
+      // opens by fetching the theme through a getter that falls back to
+      // `App::global`.
+      let first_call = |at: usize| ix.func(at).ok()?.calls().first().copied();
+      let reads_global = |at: usize| {
+         ix.func(at)
+            .is_ok_and(|f| f.calls().iter().any(|c| readers.contains(c)))
+      };
+      found = next_callees
+         .into_iter()
+         .filter(|&callee| first_call(callee).is_some_and(reads_global))
+         .collect();
+   }
+   one("ManaTheme sync_theme", &found)
 }
 
 /// Locates the `fn(*const c_void, *mut c_void) -> bool` pool sync helper
@@ -1261,6 +1283,10 @@ pub struct SceneDraw {
    /// index. Only Phoenix's Windows renderer has them.
    #[serde(default)]
    pub clips:   Option<usize>,
+   /// Byte offset of `Vec<PolychromeSprite>` inside the scene, where the
+   /// panic names it.
+   #[serde(default)]
+   pub pictures: Option<usize>,
 }
 
 /// Locates the GPUI renderer's `draw(&mut self, scene: &Scene)` and
@@ -1295,6 +1321,7 @@ fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
    };
    let quad_idx = piece_idx(b"quads").ok_or("scene template has no quads")?;
    let shadow_idx = piece_idx(b"shadows");
+   let picture_idx = piece_idx(b"poly");
 
    // Only inspect loads before the template address load inside `formatter`.
    // When `formatter` returns a struct via hidden `sret`, `&Scene` shifts from
@@ -1341,12 +1368,13 @@ fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
          matched.push((
             quads,
             shadow_idx.and_then(|idx| lens[idx].checked_sub(0x10)),
+            picture_idx.and_then(|idx| lens[idx].checked_sub(0x10)),
          ));
       }
    }
    matched.sort_unstable();
    matched.dedup();
-   let (quads, shadows) = one("Scene::quads offset", &matched)?;
+   let (quads, shadows, pictures) = one("Scene::quads offset", &matched)?;
 
    let draw = formatter.callers().one("renderer draw")?;
    // `draw` must read `Scene::quads` `ptr` or `len` through a register or
@@ -1380,6 +1408,7 @@ fn scene_draw_formatted(ix: &Index<'_>) -> Found<SceneDraw> {
       quads,
       shadows,
       clips,
+      pictures,
    })
 }
 
@@ -1668,6 +1697,22 @@ fn shadow_layout_confirmed(ix: &Index<'_>) -> bool {
    )
 }
 
+/// Whether GPUI's 96-byte `PolychromeSprite` keeps `corner_radii` at `+80` in
+/// the Windows shaders.
+#[cfg(x86_desktop)]
+pub(super) fn picture_layout_confirmed(ix: &Index<'_>) -> bool {
+   reflects_layout(ix, &[
+      (b"order", 0),
+      (b"pad", 4),
+      (b"tile", 8),
+      (b"grayscale", 40),
+      (b"opacity", 44),
+      (b"bounds", 48),
+      (b"content_mask", 64),
+      (b"corner_radii", 80),
+   ])
+}
+
 /// Whether some copy of a shader struct the binary carries lists `wgsl`
 /// (Linux source), `metal` (macOS source before 2498) or `reflected` (Windows
 /// DXBC or macOS AIR `(name, offset)` members) field for field.
@@ -1838,6 +1883,7 @@ fn scene_draw_metal(ix: &Index<'_>) -> Found<SceneDraw> {
       clips: None,
       quads,
       shadows: None,
+      pictures: None,
    })
 }
 

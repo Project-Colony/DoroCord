@@ -15,7 +15,7 @@ use phoenix_sigs::locate::gpui::KeyDown;
 
 use crate::shortcuts::{self, Modifiers};
 
-type Dispatch = unsafe fn(*mut c_void, *mut u8, *mut c_void) -> (bool, bool);
+pub type Dispatch = unsafe fn(*mut c_void, *mut u8, *mut c_void) -> (bool, bool);
 type DropEvent = unsafe fn(*mut u8);
 
 static ORIGINAL: OnceLock<Dispatch> = OnceLock::new();
@@ -50,6 +50,11 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
 
 pub fn ready() -> bool {
    ORIGINAL.get().is_some()
+}
+
+/// The dispatcher's original, which takes an owned `PlatformInput`.
+pub fn original() -> Option<Dispatch> {
+   ORIGINAL.get().copied()
 }
 
 /// Presses Discord's shortcut for `key` (one ASCII character) with Ctrl, or
@@ -107,7 +112,23 @@ pub fn press_after_input(keys: &'static [&'static [u8; 1]]) {
 unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool, bool) {
    let original = *ORIGINAL.wait();
    let layout = KEY_DOWN.wait();
+   // SAFETY: forwards the host's live window, owned event, and app.
+   if let Some(result) =
+      unsafe { crate::autoscroll::input(window, event, app, layout.tag, *DROP_EVENT.wait()) }
+   {
+      return result;
+   }
    let mut copy = false;
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   // SAFETY: the event this call owns.
+   let lens = unsafe { crate::elements::lens::input(event) };
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   if matches!(lens, crate::elements::lens::Input::Drop) {
+      // SAFETY: this call takes ownership of the same input the original would
+      // drop.
+      unsafe { (DROP_EVENT.wait())(event) };
+      return (false, true);
+   }
    // SAFETY: the locator validated the live PlatformInput tag and key-down fields.
    if !event.is_null() && unsafe { event.cast::<u32>().read_unaligned() } == layout.tag {
       // SAFETY: key-down owns the string and five modifier bytes at these offsets.
@@ -182,6 +203,11 @@ unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool
    }
    // SAFETY: forwards the host's live window, owned event, and app unchanged.
    let mut result = unsafe { original(window, event, app) };
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   if let crate::elements::lens::Input::PutBack(at) = lens {
+      // SAFETY: the dispatcher's window stays live until it returns.
+      unsafe { crate::elements::lens::put_back(window, at) };
+   }
    // SAFETY: this dispatcher's app stays live until it returns.
    if copy && !result.1 && unsafe { crate::selectable::copy(app) } {
       result.1 = true;
@@ -191,5 +217,6 @@ unsafe fn detour(window: *mut c_void, event: *mut u8, app: *mut c_void) -> (bool
       // SAFETY: this dispatcher's window and app stay live until it returns.
       unsafe { press(window, app, key) };
    }
+   crate::double_click::pane::run_queued(window, app.cast());
    result
 }

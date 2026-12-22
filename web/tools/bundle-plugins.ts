@@ -22,6 +22,7 @@ const out = dev ? `${args[1]}/` : fileURLToPath(new URL('../plugins/', import.me
 const only = dev ? args.slice(2) : [];
 interface Listed {
   name: string;
+  version?: string;
   description: string;
   warning?: string;
   platform?: Phoenix.Manifest['platform'];
@@ -87,21 +88,20 @@ const discordLoaders = (): Record<string, DiscordLoader> => {
   return map;
 };
 
-// The `// @` lines crates/runtime reads in Header and permissions.rs.
-const banner = (manifest: Phoenix.Manifest): string => {
-  const { permissions = [] } = manifest;
-  return [
-    `// @description ${manifest.description}`,
-    `// @version ${manifest.version}`,
-    `// @author ${manifest.author}`,
-    manifest.platform !== undefined && `// @platform ${[manifest.platform].flat().join(',')}`,
-    manifest.enabled === false && '// @enabled false',
-    manifest.warning && `// @warning ${manifest.warning}`,
-    manifest.unlisted && '// @unlisted',
-    manifest.minSunbird && `// @min-sunbird ${manifest.minSunbird}`,
-    permissions.length > 0 && `// @permissions ${permissions.join(' ')}`,
-  ].filter((line): line is string => typeof line === 'string').join('\n');
-};
+// The runtime reads one manifest field per leading comment line.
+const banner = (m: Phoenix.Manifest) => [
+  `description ${m.description}`,
+  `version ${m.version}`,
+  `author ${m.author}`,
+  m.platform && `platform ${[m.platform].flat().join(',')}`,
+  m.enabled === false && 'enabled false',
+  m.warning && `warning ${m.warning}`,
+  m.unlisted && 'unlisted',
+  m.minSunbird && `min-sunbird ${m.minSunbird}`,
+  m.minDiscord && `min-discord ${m.minDiscord}`,
+  m.restart && 'restart',
+  m.permissions?.length && `permissions ${m.permissions.join(' ')}`,
+].flatMap((field) => field ? [`// @${field.replace(/[\r\n\u2028\u2029]+/g, ' ')}`] : []).join('\n');
 
 // shader-background's library, pinned into its bundle as SHADER_BACKGROUND_NATIVE. Without both variables the
 // bundle has no library and the plugin fails to start.
@@ -131,11 +131,14 @@ for (const name of readdirSync(`${root}plugins`).sort()) {
   const defines = name === 'shader-background' ? shaderBackgroundNative() : [];
   const r = spawnSync(esbuild, [entry, '--bundle', '--format=iife', '--target=es2023', '--log-level=warning', `--banner:js=${banner(manifest)}`, ...defines, `--outfile=${out}${name}.js`],
     { stdio: 'inherit' });
+  if (r.error) throw r.error;
   if (r.status !== 0) process.exit(r.status ?? 1);
   versions[name] = manifest.version;
+  if (manifest.minDiscord) minDiscord[name] = manifest.minDiscord;
   index.push({
     name,
     description: manifest.description,
+    version: manifest.version,
     platform: manifest.platform,
     ...(manifest.warning ? { warning: manifest.warning } : {}),
   });
@@ -167,6 +170,7 @@ for (const line of manifests.split('\n').filter(Boolean)) {
   index.push({
     name,
     description: manifest.description,
+    version: manifest.version,
     platform: manifest.platform,
     ...(manifest.warning ? { warning: manifest.warning } : {}),
     format: 'wasm',

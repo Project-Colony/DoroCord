@@ -161,6 +161,8 @@ pub struct Channel {
    pub flags:           u64,
    pub position:        u32,
    pub last_message_id: Option<String>,
+   #[serde(default, skip_serializing_if = "Vec::is_empty")]
+   pub recipient_ids:   Vec<String>,
 }
 
 /// A channel's row of `read_states`, keyed by the channel.
@@ -187,10 +189,11 @@ pub struct ChannelOverride {
    pub mute_config: Option<MuteConfig>,
 }
 
-/// A server's row of `user_guild_settings`.
+/// A row of `user_guild_settings`. Direct messages have a null server id.
 #[derive(Serialize, Deserialize)]
 pub struct GuildSettings {
-   pub guild_id:          String,
+   #[serde(deserialize_with = "Deserialize::deserialize")] // Required even when null.
+   pub guild_id:          Option<String>,
    pub muted:             bool,
    pub mute_config:       Option<MuteConfig>,
    pub channel_overrides: Vec<ChannelOverride>,

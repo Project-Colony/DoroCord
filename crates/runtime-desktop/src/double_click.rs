@@ -4,6 +4,7 @@
 //! click that opens the row's menu, and the menu presses that item for it.
 
 use std::{
+   cell::Cell,
    ffi::c_void,
    ptr,
    sync::{
@@ -42,9 +43,9 @@ use crate::{
 /// `MouseButton` byte, where `Left` is 2 and `Right` 3 past the two
 /// `Navigate` niches.
 const CLICK_COUNT: usize = 0x8;
-const BUTTON: usize = 0x10;
-const LEFT: u8 = 2;
-const RIGHT: u8 = 3;
+pub const BUTTON: usize = 0x10;
+pub const LEFT: u8 = 2;
+pub const RIGHT: u8 = 3;
 const MIDDLE: u8 = 4;
 const PRESS_WINDOW: Duration = Duration::from_secs(2);
 
@@ -62,10 +63,33 @@ pub const fn primary_press(event: *const c_void) -> bool {
    button != RIGHT && button != MIDDLE
 }
 
+/// Where in the window a mouse-down event happened, in GPUI's pixels:
+/// `position` comes first, ahead of `click_count`.
+pub fn press_position(event: *const c_void) -> Option<(f32, f32)> {
+   if event.is_null() {
+      return None;
+   }
+   // SAFETY: as in [`primary_press`], reading the two `f32`s before
+   // `click_count`.
+   let [x, y] = unsafe { event.cast::<[f32; 2]>().read_unaligned() };
+   (x.is_finite() && y.is_finite() && x >= 0.0 && y >= 0.0).then_some((x, y))
+}
+
+/// Whether a mouse-down event came from the right button.
+pub const fn right_press(event: *const c_void) -> bool {
+   // SAFETY: as in [`primary_press`].
+   !event.is_null() && unsafe { event.cast::<u8>().add(BUTTON).read() } == RIGHT
+}
+
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static CLICKS: AtomicBool = AtomicBool::new(false);
 static WASM_ACTIVE: AtomicBool = AtomicBool::new(false);
 static WASM_CLICKS: AtomicBool = AtomicBool::new(false);
+thread_local! {
+   // A child such as the edit box can keep a press from bubbling to the row.
+   static PRESSED_ROW: Cell<Option<(usize, u64)>> = const { Cell::new(None) };
+}
+
 /// The message whose menu a double click pressed, and when: Discord builds a
 /// menu again on each frame it draws, so it stays empty for a moment after.
 static PRESSED: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
@@ -117,10 +141,11 @@ pub fn set_wasm_clicks(active: bool) {
    WASM_CLICKS.store(active, Ordering::Release);
 }
 
-fn active() -> bool {
+pub fn active() -> bool {
    [&ACTIVE, &CLICKS, &WASM_ACTIVE, &WASM_CLICKS]
       .iter()
       .any(|flag| flag.load(Ordering::Acquire))
+      || crate::media_actions::active()
 }
 
 fn row_json(message: u64) -> String {
@@ -232,7 +257,17 @@ pub mod pane {
          PoisonError,
       },
    };
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   use std::time::{
+      Duration,
+      Instant,
+   };
 
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   use phoenix_runtime::{
+      Gesture,
+      UiRefusal,
+   };
    use phoenix_sigs::locate::chat::PaneCommands;
 
    /// `WeakEntity<ChatPaneView>`: its id, ref counts and type.
@@ -250,6 +285,21 @@ pub mod pane {
    /// The pane each drawn message's row belongs to.
    static PANES: LazyLock<Mutex<HashMap<u64, Handle>>> =
       LazyLock::new(|| Mutex::new(HashMap::new()));
+   /// A plugin's command waiting for the next input, since the handler needs
+   /// the window and app that GPUI only passes to input listeners.
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   static QUEUED: Mutex<Option<Queued>> = Mutex::new(None);
+   /// How long a queued command waits, so a mouse move long after the
+   /// shortcut doesn't start a reply.
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   const QUEUED_FOR: Duration = Duration::from_secs(2);
+
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   struct Queued {
+      message: u64,
+      gesture: Gesture,
+      at:      Instant,
+   }
 
    pub fn install(ix: &crate::located::LazyIndex<'_>) {
       match crate::located::PANE_COMMANDS.get(ix) {
@@ -297,6 +347,46 @@ pub mod pane {
       }
       panes.insert(message, handle);
    }
+
+   /// Queues `gesture` on `message` for the next input Discord's window
+   /// dispatches, which [`run_queued`] runs it in.
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   pub fn queue(message: u64, gesture: Gesture) -> Result<(), UiRefusal> {
+      if !crate::gpui_shortcuts::ready() || COMMANDS.get().is_none() {
+         return Err(UiRefusal::NotFoundInThisBuild);
+      }
+      if !PANES
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .contains_key(&message)
+      {
+         return Err(UiRefusal::Failed);
+      }
+      *QUEUED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Queued {
+         message,
+         gesture,
+         at: Instant::now(),
+      });
+      Ok(())
+   }
+
+   /// Runs the queued command, from the input dispatch of `window` and `app`
+   /// once it returns.
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   pub fn run_queued(window: *const c_void, app: *mut u8) {
+      let queued = QUEUED.lock().unwrap_or_else(PoisonError::into_inner).take();
+      let Some(queued) = queued.filter(|queued| queued.at.elapsed() <= QUEUED_FOR) else {
+         return;
+      };
+      let item = match queued.gesture {
+         Gesture::Reply => "reply",
+         Gesture::Edit => "edit",
+      };
+      if !run(item, queued.message, window, app) {
+         log::warn!("start gesture: {} has no pane any more", queued.message);
+      }
+   }
+
    /// Runs `item` (`reply` or `edit`) on `message` in its row's pane, with the
    /// click's window and app. Whether it ran.
    pub fn run(item: &str, message: u64, window: *const c_void, app: *mut u8) -> bool {
@@ -345,8 +435,10 @@ unsafe fn row_press(
    app: *mut u8,
 ) {
    let _ = std::panic::catch_unwind(|| {
-      if phase != modal::PHASE_CAPTURE || !modal::hovered(hitbox, window) {
-         return;
+      // The buttons on a row's media answer in the bubble phase and learn
+      // their message from the row noted here.
+      if phase == modal::PHASE_CAPTURE && modal::hovered(hitbox, window) {
+         crate::media_actions::note_row(data as u64, event.cast_const().cast());
       }
       // SAFETY: GPUI passes the live `MouseDownEvent`.
       let (count, button) = unsafe {
@@ -358,18 +450,28 @@ unsafe fn row_press(
       if button != LEFT {
          return;
       }
+      if count == 1 && phase == modal::PHASE_CAPTURE {
+         // Capture reaches every row, including when the user clicked outside.
+         PRESSED_ROW.set(None);
+         return;
+      }
+      if !modal::hovered(hitbox, window) {
+         return;
+      }
       let message = data as u64;
-      let held = Os::keys_held();
-      if count == 1 {
-         if clicked(message, held) {
-            // SAFETY: `app` is the live `&mut App` GPUI handed this listener.
+      let row = (window as usize, message);
+      if count == 1 && phase == modal::PHASE_BUBBLE {
+         PRESSED_ROW.set(Some(row));
+         if clicked(message, Os::keys_held()) {
+            // SAFETY: GPUI lends the live App to the listener.
             unsafe { modal::stop_propagation(app) };
          }
          return;
       }
-      if count != 2 {
+      if count != 2 || phase != modal::PHASE_CAPTURE || PRESSED_ROW.take() != Some(row) {
          return;
       }
+      let held = Os::keys_held();
       let modifiers = Os::tap_modifiers();
       let Some(item) = phoenix_runtime::engine()
          .and_then(|engine| crate::js::ui::double_tap(&engine, message, held))

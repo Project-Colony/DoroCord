@@ -237,6 +237,7 @@ fn outcome_of(ctx: &Ctx<'_>, plugin: &str, target: Target, value: Option<&Value<
             color: None,
             tint:  None,
             icons: Vec::new(),
+            icon_tint: None,
          });
       }
       if let Some(object) = value.as_object() {
@@ -269,6 +270,7 @@ fn outcome_of(ctx: &Ctx<'_>, plugin: &str, target: Target, value: Option<&Value<
                .filter_map(|icon| icon.get::<_, Option<String>>("uri").ok().flatten())
                .filter(|uri| image_allowed(ctx, plugin, uri))
                .collect(),
+            icon_tint: None,
          });
       }
       Some(Rendered {
@@ -276,6 +278,7 @@ fn outcome_of(ctx: &Ctx<'_>, plugin: &str, target: Target, value: Option<&Value<
          color: None,
          tint:  None,
          icons: Vec::new(),
+         icon_tint: None,
       })
    });
    Outcome::Text(rendered)
@@ -382,10 +385,21 @@ fn add_settings_entry<'js>(ctx: &Ctx<'js>, plugin: &str, ui: &Object<'js>) -> rq
    Ok(())
 }
 
-/// `phoenix.ui`, the UI patch targets.
+fn shortcut_fallbacks<'js>(ctx: &Ctx<'js>, ui: &Object<'js>) -> rquickjs::Result<()> {
+   ui.set("addGlobalShortcut", Function::new(ctx.clone(), |ctx: Ctx<'js>| {
+      Function::new(ctx, || ())
+   })?)?;
+   ui.set("recordShortcut", Function::new(ctx.clone(), |ctx: Ctx<'js>| {
+      let (promise, resolve, _) = ctx.promise()?;
+      resolve.call::<_, ()>((rquickjs::Null,))?;
+      Ok::<_, rquickjs::Error>(promise)
+   })?)
+}
+
 /// `phoenix.ui`, with the raw view tree only when `tree` grants it.
 pub fn ui_object<'js>(ctx: &Ctx<'js>, plugin: &str, tree: bool) -> rquickjs::Result<Object<'js>> {
    let ui = Object::new(ctx.clone())?;
+   shortcut_fallbacks(ctx, &ui)?;
    for (method, target) in [
       ("addHeaderButton", Target::Header),
       ("addComposerButton", Target::Composer),
@@ -683,19 +697,28 @@ fn add_contribution<'js>(
       _ => options.get::<_, Option<String>>("label")?,
    };
    let needs = match target {
-      Target::Header | Target::Composer | Target::Action | Target::GifPicker => {
-         (label.is_some(), "label and onPress")
-      },
-      Target::Content | Target::Timestamp | Target::Member | Target::Author => {
-         (evaluate.is_some(), "render")
-      },
+      Target::Header
+      | Target::Composer
+      | Target::Action
+      | Target::ActionTop
+      | Target::ChannelAction
+      | Target::ChannelActionTop
+      | Target::ServerAction
+      | Target::GifPicker
+      | Target::Status => (label.is_some(), "label and onPress"),
+      Target::Content
+      | Target::Timestamp
+      | Target::Mark
+      | Target::Member
+      | Target::ProfileName
+      | Target::Author => (evaluate.is_some(), "render"),
       Target::Profile | Target::Tab | Target::TabPage => {
          (label.is_some() && evaluate.is_some(), "title and render")
       },
    };
    let missing_press = matches!(
       target,
-      Target::Header | Target::Composer | Target::Action | Target::GifPicker
+      Target::Header | Target::Composer | Target::Action | Target::GifPicker | Target::Status
    ) && press.is_none();
    if !needs.0 || missing_press {
       return Err(Exception::throw_type(
