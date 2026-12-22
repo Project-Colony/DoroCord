@@ -1246,8 +1246,9 @@ fn forget_updated(updated: &[String]) {
 
 /// Copies from before the `@permissions` line load with no permissions, so an
 /// update that declares some installs at launch instead of waiting for a tap.
+/// `DoroCord` on a desktop installs nothing unasked, so there it waits too.
 fn restore_permissions(update: &Update) -> Vec<String> {
-   if update.loader.is_some() {
+   if update.loader.is_some() || !cfg!(any(target_os = "android", target_os = "ios")) {
       return Vec::new();
    }
    let declares = |source: &str| {
