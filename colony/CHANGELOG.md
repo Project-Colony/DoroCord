@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.3.0...dorocord-v0.3.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** update rquickjs to 0.15 ([#16](https://github.com/Project-Colony/DoroCord/issues/16)) ([d353aa8](https://github.com/Project-Colony/DoroCord/commit/d353aa805ee5f0a25068bd7dba5d00f5ce5d986f))
+* **deps:** update wasmtime to 51.0.2 ([#15](https://github.com/Project-Colony/DoroCord/issues/15)) ([46dd072](https://github.com/Project-Colony/DoroCord/commit/46dd072b07538cc1773902da74f25eb89777b837))
+
 ## [0.3.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.2.0...dorocord-v0.3.0) (2026-12-14)
 
 
