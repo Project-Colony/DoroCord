@@ -388,7 +388,7 @@ impl DesktopHost for Host {
       // needs no escaping inside the quotes.
       let text = format!(
          "[Desktop Entry]\nType=Application\nName=DoroCord\nComment=Discord with \
-          DoroCord\nExec=\"{}\"\nIcon=discord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+          DoroCord\nExec=\"{}\"\nIcon=dorocord\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
          launcher.display()
       );
       if let Some(dir) = entry.parent() {
