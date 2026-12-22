@@ -18,16 +18,27 @@ env:
 jobs:
   release-please:
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      pull-requests: write
+    # release-please writes with the App token below, not GITHUB_TOKEN.
+    permissions: {}
     outputs:
       created: ${{ steps.release.outputs.release_created }}
       tag: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+      # A release PR opened with GITHUB_TOKEN gets no CI, and the weekly merge in
+      # Project-Colony-Resources only merges the ones colony-release-bot opened.
+      - name: Get a colony-release-bot token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.COLONY_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.COLONY_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         id: release
         with:
+          token: ${{ steps.app.outputs.token }}
           config-file: colony/release-please-config.json
           manifest-file: colony/.release-please-manifest.json
   # Ubuntu 22.04 links the loaders against an older glibc than Discord's

@@ -62,7 +62,7 @@ pound                   = "0.6.2"
 proc-macro2             = "1"
 quote                   = "1"
 regress                 = "0.12"
-rquickjs                = { features = [ "parallel" ], version = "0.15" }
+rquickjs                = { features = [ "parallel" ], version = "0.15.0" }
 rusqlite                = { default-features = false, features = [ "bundled" ], version = "0.43" }
 serde                   = { features = [ "derive" ], version = "1" }
 serde_ignored           = "0.1"
@@ -78,7 +78,7 @@ wasmtime                = { default-features = false, features = [
   "pulley",
   "runtime",
   "std"
-], version = "51" }
+], version = "51.0.2" }
 wasmparser              = { default-features = false, features = [ "component-model", "std" ], version = "0.264" }
 wit-component           = "0.264"
 wit-parser              = "0.264"
