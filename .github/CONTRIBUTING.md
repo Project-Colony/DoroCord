@@ -93,6 +93,8 @@ Resolve conflicts this way:
 - `Cargo.lock`: `git checkout --theirs Cargo.lock && cargo metadata --format-version 1 >/dev/null && git add Cargo.lock`. `cargo metadata` adds the `colony` crate's dependencies back and points sunhook at the mirror.
 - A workflow that upstream changed and DoroCord deleted: `git rm .github/workflows/<file>`. Read any new upstream workflow as well. The guard only looks for Sunbird host names in it.
 - `crates/runtime/src/update.rs`, `scripts/dorocord-linux.sh` (upstream's `scripts/sunbird-linux.sh`), `scripts/install-discord.sh` and `crates/inject/src/main.rs`: keep the fork's hunks (the release URL, `verified()`, the launcher's fetch gate, the removed self-update code) and take upstream's side everywhere else.
+- `crates/runtime-desktop/src/lib.rs`: the start calls `update::check_and_notify()`. Upstream's `check_and_apply_plugins()` installs plugin updates without asking.
+- A user agent or link in a plugin that names a Sunbird host, such as fix-embeds' `AGENT`: use this repository's address, since `colony/guard.sh` checks the built plugins too.
 
 Upstream commit 08e9084 adds `State::Available(distro) if crate::config::load().auto_update =>` to `crates/runtime-desktop/src/discord_update.rs`. That arm downloads the Discord package, about 346 MB, at start without asking. Later upstream commits do the same for prerelease's pin in `channel_gate.rs` and mark the loader `sunbird-fetches-discord;` so the launchers hold it back until that download ends. Delete these in the merge that brings them in: the guard fails when either file reads `auto_update`.
 
