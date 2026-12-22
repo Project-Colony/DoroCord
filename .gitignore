@@ -46,7 +46,7 @@
 !crates/inject/testdata/*.bin
 !crates/runtime/phoenix.d.ts
 !crates/ui-desktop/src/dashboard.html
-!crates/ui-desktop/src/tools.sunbird.Sunbird.png
+!crates/ui-desktop/src/dorocord.png
 !crates/themes/src/mobile/*.in
 !crates/themes/tests/
 !crates/themes/tests/*.rs
@@ -104,6 +104,12 @@
 !scripts/*.ps1
 !scripts/*.py
 !scripts/*.sh
+!scripts/mobile-colors.json
+!scripts/microcord/
+!scripts/microcord/*.sh
+!scripts/microcord/*.py
+!scripts/microcord/dcb.toml
+!scripts/microcord/README.md
 
 !web/
 !web/discord.json

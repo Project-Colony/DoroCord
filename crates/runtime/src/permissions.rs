@@ -31,7 +31,7 @@ use crate::banner;
 pub enum PermissionError {
    #[error(
       "@permissions: {0} is not one of gateway, rewrite, gateway-send, discord, discord-read, \
-       discord-write, http, messages, hooks, native"
+       discord-write, http, files, messages, global-shortcuts, hooks, native"
    )]
    Unknown(String),
 }
@@ -53,9 +53,14 @@ pub enum Permission {
    DiscordWrite,
    /// `phoenix.fetch` to any host, and images and links from any host.
    Http,
+   /// Create files in a new export folder, without read access.
+   Files,
    /// Reading and rewriting message and composer text.
    Messages,
-   /// Host modules and the raw view tree. Implies the rest but `Native`.
+   /// Shortcuts pressed in any app, and recording one, which takes the next key
+   /// pressed anywhere.
+   GlobalShortcuts,
+   /// Host modules and the raw view tree.
    Hooks,
    /// `phoenix.native` and the plugin's own native library, which reaches
    /// anything. Granted only once the user accepts it (`crate::native`).
@@ -72,7 +77,9 @@ impl Permission {
          Self::DiscordRead => "Discord API reads",
          Self::DiscordWrite => "Discord API writes",
          Self::Http => "Web requests",
+         Self::Files => "Save files",
          Self::Messages => "Messages",
+         Self::GlobalShortcuts => "Global shortcuts",
          Self::Hooks => "Hooks",
          Self::Native => "Native code",
       }
@@ -87,7 +94,9 @@ impl Permission {
          Self::DiscordRead => "read anything as you",
          Self::DiscordWrite => "change anything as you",
          Self::Http => "any host",
+         Self::Files => "write new files in DoroCord's exports folder",
          Self::Messages => "read and rewrite",
+         Self::GlobalShortcuts => "keys pressed in any app",
          Self::Hooks => "full access",
          Self::Native => "runs its own code, unchecked",
       }
@@ -103,7 +112,9 @@ impl fmt::Display for Permission {
          Self::DiscordRead => "discord-read",
          Self::DiscordWrite => "discord-write",
          Self::Http => "http",
+         Self::Files => "files",
          Self::Messages => "messages",
+         Self::GlobalShortcuts => "global-shortcuts",
          Self::Hooks => "hooks",
          Self::Native => "native",
       })
@@ -121,7 +132,9 @@ impl FromStr for Permission {
          "discord-read" => Ok(Self::DiscordRead),
          "discord-write" => Ok(Self::DiscordWrite),
          "http" => Ok(Self::Http),
+         "files" => Ok(Self::Files),
          "messages" => Ok(Self::Messages),
+         "global-shortcuts" => Ok(Self::GlobalShortcuts),
          "hooks" => Ok(Self::Hooks),
          "native" => Ok(Self::Native),
          _ => Err(PermissionError::Unknown(name.to_owned())),
@@ -461,7 +474,10 @@ impl Permissions {
          Self::Console => true,
          Self::Declared(declared) => {
             declared.contains(&permission)
-               || (permission != Permission::Native && declared.contains(&Permission::Hooks))
+               || (!matches!(
+                  permission,
+                  Permission::Native | Permission::GlobalShortcuts | Permission::Files
+               ) && declared.contains(&Permission::Hooks))
          },
       }
    }
@@ -620,14 +636,18 @@ mod tests {
    }
 
    #[test]
-   fn hooks_do_not_imply_native_code() {
+   fn hooks_do_not_imply_separate_grants() {
       let hooks = Permissions::Declared(BTreeSet::from([Permission::Hooks]));
       assert!(hooks.allows(Permission::Http));
-      assert!(!hooks.allows(Permission::Native));
-      assert_eq!(
-         hooks.widened(&"// @permissions hooks native".parse().unwrap()),
-         [Permission::Native]
-      );
+      for grant in [
+         Permission::Files,
+         Permission::GlobalShortcuts,
+         Permission::Native,
+      ] {
+         assert!(!hooks.allows(grant));
+         let updated = format!("// @permissions hooks {grant}").parse().unwrap();
+         assert_eq!(hooks.widened(&updated), [grant]);
+      }
    }
 
    #[test]

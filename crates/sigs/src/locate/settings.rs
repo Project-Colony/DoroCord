@@ -1611,6 +1611,35 @@ pub fn optimistic_delete_of<'ix>(ix: &'ix Index<'ix>) -> Found<OptimisticDelete>
    optimistic_delete(ix, ix.func(registry.entry(id).handler)?)
 }
 
+/// Discord's settings setter, `fn(sret, client, key, key_len, value)`.
+///
+/// Phoenix split edits out of `ops/settings.rs`. In either file, the setter has
+/// several callers and calls one helper dozens of times: each dotted-key branch
+/// validates its value and calls the same apply helper.
+pub fn user_settings_set(ix: &Index<'_>) -> Found<usize> {
+   const CALLERS: usize = 4;
+   const REPEATS: usize = 50;
+
+   let mut found = Vec::new();
+   let sources = ["ops/settings.rs", "ops/settings/edits.rs"];
+   for func in sources.into_iter().flat_map(|path| ix.source(path)) {
+      if func.callers().len() < CALLERS {
+         continue;
+      }
+      let mut counts = HashMap::<usize, usize>::new();
+      for (_, callee) in func.calls_at() {
+         *counts.entry(callee).or_default() += 1;
+      }
+      if counts.values().copied().max().unwrap_or(0) >= REPEATS {
+         found.push(func.start);
+      }
+   }
+   let setter = only(found, "user settings setter")?;
+   Abi::sret(&[Arg::Ptr, Arg::Ptr, Arg::Scalar, Arg::Ptr])
+      .check(ix, "user settings setter", setter)?;
+   Ok(setter)
+}
+
 /// The Settings layer's render, `fn(sret: *mut AnyElement, layer, window, cx)`.
 ///
 /// The one function that loads both its `layer-trap-` focus-trap id and

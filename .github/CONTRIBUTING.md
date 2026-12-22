@@ -20,6 +20,8 @@ sh colony/guard.sh target/dev-fast/libphoenix.so target/dev-fast/libshader_backg
 
 `colony/guard.sh --tree` fails when `Cargo.toml`, `Cargo.lock`, a crate's `Cargo.toml` or a workflow names a Sunbird host, when the `site=` default of either install script no longer matches the repository in `crates/colony/src/lib.rs`, or when a change undoes one of the fork's network rules, such as the launcher's fetch gate, `verified()` in `crates/runtime/src/update.rs` or the deletion of upstream's `check.yml`, `discord.yml` and `deploy-site.yml` workflows. Its message names the rule that failed. `colony/launcher-test.sh` installs the launcher into a temporary home with `curl` replaced by a logger, and fails if starting the launcher makes a request.
 
+On Windows, turn on Developer Mode and run `git config --system core.symlinks true` before building. The sunhook dependency reaches its C sources through a git symlink, and without it `phoenix-loader` fails in sunhook's `build.rs`.
+
 ## Trying shader-background before a release
 
 Released builds of the `shader-background` plugin load `libshader_background.so` from the GitHub release, pinned by SHA-256. The runtime downloads nothing when `<home>/native/<sha256>.so` already holds a file with that hash, so a local build can take the place of the release copy. On Linux, `<home>` is `~/.local/share/discord-phoenix/sunbird`. The plugin and the release build cover Linux x86_64 only. The crate itself builds everywhere: Linux arm64 gets the full drawer, and other systems get a stub that refuses to start.
@@ -93,6 +95,8 @@ Resolve conflicts this way:
 - `Cargo.lock`: `git checkout --theirs Cargo.lock && cargo metadata --format-version 1 >/dev/null && git add Cargo.lock`. `cargo metadata` adds the `colony` crate's dependencies back and points sunhook at the mirror.
 - A workflow that upstream changed and DoroCord deleted: `git rm .github/workflows/<file>`. Read any new upstream workflow as well. The guard only looks for Sunbird host names in it.
 - `crates/runtime/src/update.rs`, `scripts/dorocord-linux.sh` (upstream's `scripts/sunbird-linux.sh`), `scripts/install-discord.sh` and `crates/inject/src/main.rs`: keep the fork's hunks (the release URL, `verified()`, the launcher's fetch gate, the removed self-update code) and take upstream's side everywhere else.
+- `crates/runtime-desktop/src/lib.rs`: the start calls `update::check_and_notify()`. Upstream's `check_and_apply_plugins()` installs plugin updates without asking, and the guard fails when it comes back.
+- A user agent or link in a plugin that names a Sunbird host, such as fix-embeds' `AGENT`: use this repository's address, since `colony/guard.sh` checks the built plugins too.
 
 Upstream commit 08e9084 adds `State::Available(distro) if crate::config::load().auto_update =>` to `crates/runtime-desktop/src/discord_update.rs`. That arm downloads the Discord package, about 346 MB, at start without asking. Later upstream commits do the same for prerelease's pin in `channel_gate.rs` and mark the loader `sunbird-fetches-discord;` so the launchers hold it back until that download ends. Delete these in the merge that brings them in: the guard fails when either file reads `auto_update`.
 
