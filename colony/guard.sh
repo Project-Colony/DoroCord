@@ -26,6 +26,7 @@ grep -qF 'update_launcher(&BTreeMap::new())' crates/runtime-desktop/src/recovery
 ! grep -q 'crate::install(' crates/runtime/src/update.rs || fail 'catalog install bypasses verified()'
 grep -qF 'const ORIGINS: [&str; 0] = [];' crates/runtime/src/plugin_registry.rs || fail 'the plugin registry reads a remote origin again'
 ! grep -q 'auto_update' crates/runtime-desktop/src/discord_update.rs crates/runtime-desktop/src/channel_gate.rs || fail 'a start downloads Discord unasked again'
+! grep -rq 'check_and_apply_plugins(' crates/runtime-desktop/src || fail 'a start installs plugin updates unasked again'
 ! grep -rlE 'update::(assets\(\)|ASSETS|RELEASES)' crates/runtime/src crates/runtime-desktop/src || fail 'release URL used outside update.rs'
 ! grep -lE "$hosts" Cargo.toml Cargo.lock crates/*/Cargo.toml .github/workflows/*.yml || fail 'a build input names a Sunbird host'
 ! grep -qE '"0{64}"' crates/colony/src/lib.rs || fail 'release keys are still placeholders'
