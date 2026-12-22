@@ -13,7 +13,7 @@ base64     = { workspace = true }
 gif        = { default-features = false, features = [ "std" ], version = "0.14" }
 image-webp = "0.2"
 libc       = { workspace = true }
-naga       = { features = [ "spv-out", "wgsl-in" ], version = "31" }
+naga       = { features = [ "spv-out", "wgsl-in" ], version = "30" }
 png        = "0.18"
 serde      = { workspace = true }
 serde_json = { workspace = true }
@@ -21,4 +21,4 @@ zune-core  = "0.5"
 zune-jpeg  = "0.5"
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-naga = { features = [ "msl-out", "spv-out" ], version = "31" }
+naga = { features = [ "msl-out", "spv-out" ], version = "30" }
