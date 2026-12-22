@@ -275,7 +275,7 @@ trait DesktopHost {
       false
    }
 
-   /// The installed DoroCord launcher that starts Discord with the loader:
+   /// The installed `DoroCord` launcher that starts Discord with the loader:
    /// `dorocord.exe`, the Linux `dorocord` script, or `Sunbird.app`.
    fn launcher() -> Option<PathBuf> {
       None

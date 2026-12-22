@@ -12,7 +12,7 @@
 //! Start Menu and Desktop shortcuts, and downloads `phoenix.dll` there when
 //! it is missing or on another channel, checked against the release's signed
 //! `SHA256SUMS`. It never replaces itself. Discord's own files stay
-//! untouched, so its updates never undo DoroCord. `--uninstall` removes both.
+//! untouched, so its updates never undo `DoroCord`. `--uninstall` removes both.
 //!
 //! `--channel <stable|prerelease>`, or `SUNBIRD_CHANNEL`, saves the update
 //! channel in `launcher.conf` before the download, so an install whose

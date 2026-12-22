@@ -129,6 +129,7 @@ pub fn latest(manifest: &str) -> Option<Package> {
 
 /// Whether Discord `build` is older than `pin`. Unreadable versions never
 /// are.
+#[cfg(test)]
 pub fn older(build: &str, pin: &str) -> bool {
    matches!((parts(build), parts(pin)), (Some(build), Some(pin)) if build < pin)
 }

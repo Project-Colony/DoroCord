@@ -322,7 +322,7 @@ pub fn check() {
 /// Checks on this thread at startup, and offers the pinned build in a
 /// notification when Discord is older (once per pinned build). True when it
 /// is downloadable, so no other notice needs to point at it. Upstream
-/// downloads it here unasked when updates are on; DoroCord only offers it, so
+/// downloads it here unasked when updates are on; `DoroCord` only offers it, so
 /// this loader carries no `sunbird-fetches-discord;` mark and the launchers
 /// never hold it back for the pin.
 pub fn offer_on_start() -> bool {

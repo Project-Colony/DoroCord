@@ -299,7 +299,7 @@ fn links() -> misstep::Result<Vec<PathBuf>> {
       .collect())
 }
 
-/// Shortcuts that may start Discord. DoroCord's own are left out.
+/// Shortcuts that may start Discord. `DoroCord`'s own are left out.
 fn discord_links() -> misstep::Result<Vec<PathBuf>> {
    Ok(links()?
       .into_iter()
