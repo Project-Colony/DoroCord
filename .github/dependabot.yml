@@ -1,18 +1,44 @@
+# The groups and commit prefixes follow Project-Colony-Resources
+# (templates/dependabot.yml): its weekly merge takes green minor, patch and
+# security groups by itself. Major and 0.x minor updates, and the actions group,
+# wait for a person.
 version: 2
 updates:
-  - package-ecosystem: cargo
-    directory: "/"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    cooldown:
-      default-days: 7
   - package-ecosystem: github-actions
-    directory: "/"
+    directory: /
     schedule:
       interval: weekly
+      day: friday
+      time: "07:00"
+      timezone: Europe/Brussels
     cooldown:
       default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
     groups:
       actions:
         patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: friday
+      time: "07:00"
+      timezone: Europe/Brussels
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: fix
+      include: scope
+    open-pull-requests-limit: 5
+    allow:
+      - dependency-type: all
+    groups:
+      cargo-security:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      cargo-minor:
+        update-types: ["minor", "patch"]
