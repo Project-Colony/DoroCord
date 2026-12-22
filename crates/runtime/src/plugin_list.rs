@@ -87,9 +87,9 @@ pub enum ListError {
    NotStarted,
    #[error("the file is over 1 MiB, not a plugin list")]
    TooLarge,
-   #[error("not a Sunbird plugin list: {0}")]
+   #[error("not a DoroCord plugin list: {0}")]
    Json(serde_json::Error),
-   #[error("the list is format {0}, update Sunbird to import it")]
+   #[error("the list is format {0}, update DoroCord to import it")]
    Newer(u32),
 }
 
