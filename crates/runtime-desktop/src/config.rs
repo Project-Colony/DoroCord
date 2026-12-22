@@ -254,7 +254,7 @@ mod tests {
          onboarded:          true,
          auto_start:         false,
          start_minimized:    true,
-         auto_update:        true,
+         auto_update:        false,
          patch_build_expiry: false,
          developer_mode:     true,
          tray_icon:          false,
@@ -262,10 +262,10 @@ mod tests {
       };
       assert_eq!(LauncherConfig::parse(&config.render()), config);
       let parsed = LauncherConfig::parse(
-         "# comment\r\nauto_update = true\r\nonboarded=yes\nother=true\nauto_start\n",
+         "# comment\r\nauto_update = false\r\nonboarded=yes\nother=true\nauto_start\n",
       );
       assert_eq!(parsed, LauncherConfig {
-         auto_update: true,
+         auto_update: false,
          ..LauncherConfig::default()
       });
       assert_eq!(
