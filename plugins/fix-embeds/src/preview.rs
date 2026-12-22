@@ -14,7 +14,7 @@ use crate::{
 };
 
 /// Mirrors send people on to the original site and answer bots with the tags.
-const AGENT: &str = "Mozilla/5.0 (compatible; SunbirdBot/1.0; +https://sunbird.tools)";
+const AGENT: &str = "Mozilla/5.0 (compatible; DoroCordBot/1.0; +https://github.com/Project-Colony/DoroCord)";
 // The host buffers the whole response if a server ignores Range.
 const LONGEST: usize = 1 << 20;
 /// Discord's own limits on an embed's texts, in characters.

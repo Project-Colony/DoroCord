@@ -1170,7 +1170,7 @@ fn apply_update(slot: Slot, update: &Update) {
          return;
       }
       let msg = format!(
-         "Sunbird {version} is available, {}.",
+         "DoroCord {version} is available, {}.",
          platform.loader_update_hint()
       );
       slot.finish(Some(msg.clone()));

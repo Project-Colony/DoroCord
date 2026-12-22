@@ -105,7 +105,7 @@ fn developer_card(b: &Builder) -> RawDiv {
          "sunbird-tray-icon",
          title,
          Some(&format!(
-            "Show Sunbird's menu in the {place}. Without it, use these settings, or {} for \
+            "Show DoroCord's menu in the {place}. Without it, use these settings, or {} for \
              DevTools.",
             phoenix_ui_desktop::DEVTOOLS_SHORTCUT
          )),

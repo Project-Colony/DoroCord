@@ -546,7 +546,7 @@ $1"
       echo "Discord $installed is installed in $dir${installed_app:+/$installed_app}"
    fi
    if [ -n "$sunbird" ] && unsupported "$installed"; then
-      echo "Sunbird doesn't support Discord $installed. Install Discord $pinned for Sunbird $channel." >&2
+      echo "DoroCord doesn't support Discord $installed. Install Discord $pinned for DoroCord $channel." >&2
       if ! (true 2>/dev/null 3<>/dev/tty); then
          echo "Run the installer in a terminal to confirm the replacement." >&2
          exit 1
@@ -651,7 +651,7 @@ $1"
    if [ -n "$sunbird" ] && [ "$pick" != 1 ]; then
       selected=$(sed -n "${pick}p" "$list" | cut -d'|' -f2)
       if unsupported "$selected"; then
-         echo "Sunbird doesn't support Discord $selected. Discord may crash or plugins may not work." >&3
+         echo "DoroCord doesn't support Discord $selected. Discord may crash or plugins may not work." >&3
          printf 'Install Discord %s instead? [y] recommended, [n] keep %s, [Esc] cancel ' "$pinned" "$selected" >&3
          answer=$(dd bs=1 count=1 <&3 2>/dev/null)
          printf '\n' >&3

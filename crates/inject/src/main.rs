@@ -214,7 +214,7 @@ mod windows {
    }
 
    fn message(text: &str, kind: u32) -> i32 {
-      let title = wide("Sunbird");
+      let title = wide("DoroCord");
       if let Some(show) = task_dialog() {
          let (headline, detail) = text.split_once("\n\n").unwrap_or((text, ""));
          let (headline, detail) = (wide(headline), wide(detail));
@@ -356,7 +356,7 @@ mod windows {
          unsafe { CloseHandle(process) };
       }
       if !stopped {
-         misstep::bail!("Sunbird couldn't close Discord. Quit Discord and try again.");
+         misstep::bail!("DoroCord couldn't close Discord. Quit Discord and try again.");
       }
       Ok(())
    }
@@ -698,7 +698,7 @@ mod windows {
    }
 
    fn offer_pin(build: &str, pin: &str, action: &str, detail: &str) -> Choice {
-      let warning = format!("Sunbird doesn't support Discord {build}.");
+      let warning = format!("DoroCord doesn't support Discord {build}.");
       let install = format!("{action} Discord {pin} (recommended)");
       let content = "Discord may crash or some plugins may not work.";
       match command_links(&warning, content, &[
@@ -1311,7 +1311,7 @@ mod windows {
    ) -> misstep::Result<bool> {
       if current.is_none() && app.exists() && fs::read_dir(app)?.next().is_some() {
          misstep::bail!(
-            "Sunbird couldn't identify the app in {}, so it won't replace it.",
+            "DoroCord couldn't identify the app in {}, so it won't replace it.",
             app.display()
          );
       }

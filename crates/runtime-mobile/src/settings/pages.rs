@@ -137,7 +137,7 @@ impl Import {
       )];
       if self == Self::Repositories {
          form.push(line(
-            "Sunbird does not review plugins from repositories. Add only those of people you \
+            "DoroCord does not review plugins from repositories. Add only those of people you \
              trust.",
             Color::Muted.argb(),
          ));
