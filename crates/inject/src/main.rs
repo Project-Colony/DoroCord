@@ -669,7 +669,9 @@ mod windows {
             };
             match offer_pin(&build, &pin.version, action, &detail) {
                Choice::Picked(0) => {
-                  if !reuse && !place_discord(home, &target, &pin, current.as_deref())? {
+                  if reuse {
+                     forget_loader(home);
+                  } else if !place_discord(home, &target, &pin, current.as_deref())? {
                      return Ok(None);
                   }
                   channel(local, &target, Some(selected))?;
@@ -1349,12 +1351,19 @@ mod windows {
       if !placed? {
          return Ok(false);
       }
+      forget_loader(home);
       // What Sunbird staged for the Discord this replaced.
       let _ = fs::remove_dir_all(home.join("discord"));
       if current.is_some() && let Err(err) = crate::discord::carry_login() {
          alert(&format!("{err:#}"));
       }
       Ok(true)
+   }
+
+   /// Drops the DLL's version stamp, so [`install`] downloads the newest one:
+   /// the DLL already here may predate the Discord this launcher now starts.
+   fn forget_loader(home: &Path) {
+      let _ = fs::remove_file(home.join("version.txt"));
    }
 
    /// `name` from the release at `site`, checked against its signed
