@@ -518,7 +518,7 @@ fn sync_indicator() {
    }
 }
 
-/// The tray icon (the mochi mascot), written beside the launcher in
+/// The tray icon, DoroCord's, written beside the launcher in
 /// `$XDG_DATA_HOME/dorocord`. Its file name is what the tray host looks up:
 /// Plasma draws Discord's app icon for anything named `com.discord.libdiscord`,
 /// whatever the file holds.
@@ -537,8 +537,8 @@ fn own_png(path: &std::path::Path) -> bool {
 /// The user's PNG, else that icon, else Discord's from its `AppImage` or package, else Discord's
 /// icon name.
 fn icon() -> String {
-   // A PNG of the user's own in the stickers folder takes the mochi's place,
-   // as the launcher's menu icon does. The repository ships no picture.
+   // A PNG of the user's own in the stickers folder takes DoroCord's place, as
+   // the launcher's menu icon does.
    let own = data_home().map(|data| data.join("discord-phoenix/sunbird/stickers/icon.png"));
    if let Some(own) = own.filter(|path| own_png(path)) {
       return own.to_string_lossy().into_owned();

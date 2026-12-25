@@ -32,7 +32,7 @@ menu_entry=$data/applications/dorocord.desktop
 gate_entry=$data/applications/dorocord-gate-only.desktop
 icon=$data/icons/hicolor/scalable/apps/dorocord.svg
 # A PNG of the user's own at stickers/icon.png in Discord's DoroCord folder
-# takes the mochi's place. The repository ships no picture.
+# takes the place of DoroCord's.
 custom_icon=$data/discord-phoenix/sunbird/stickers/icon.png
 custom_png=$data/icons/hicolor/256x256/apps/dorocord.png
 
@@ -480,35 +480,24 @@ else
 fi
 exec_args=
 [ -n "$no_runtime" ] && exec_args=" --no-runtime"
-# DoroCord's mochi mascot on a filled square, so it shows on light and dark
-# panels. An unwritable icon folder never stops the entries or the loader
-# download: the entries then fall back to Discord's icon.
+# The user's PNG, else DoroCord's from the release. Without either the entries
+# fall back to Discord's icon, so neither ever stops them or the loader download.
 is_png() { [ "$(head -c 8 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; }
-if [ -s "$custom_icon" ] && is_png "$custom_icon" &&
-   mkdir -p "${custom_png%/*}" 2>/dev/null && cp "$custom_icon" "$custom_png" 2>/dev/null; then
-   # A scalable icon of the same name would win over the PNG.
-   rm -f "$icon"
-   app_icon=dorocord
-elif rm -f "$custom_png" && mkdir -p "${icon%/*}" 2>/dev/null && cat 2>/dev/null >"$icon" <<'EOF'
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
-  <rect x="4" y="4" width="112" height="112" rx="26" fill="#f7c9de"/>
-  <g transform="translate(12 24) scale(2.4)">
-    <path d="M3 24c0-10 8-17 17-17s17 7 17 17c0 7-6 10-17 10S3 31 3 24z" fill="#fffafc" stroke="#d9a9c4" stroke-width="1.6"/>
-    <circle cx="14" cy="22" r="2" fill="#5a4380"/>
-    <circle cx="26" cy="22" r="2" fill="#5a4380"/>
-    <ellipse cx="10" cy="26" rx="3" ry="1.8" fill="#f5a9cc"/>
-    <ellipse cx="30" cy="26" rx="3" ry="1.8" fill="#f5a9cc"/>
-    <circle cx="20" cy="7" r="5" fill="#f29233"/>
-    <path d="M20 3c1-3 5-4 7-3-2 2-5 3-7 3z" fill="#5fae6e"/>
-  </g>
-</svg>
-EOF
-then
-   app_icon=dorocord
-else
-   echo "Couldn't write DoroCord's icon to $icon, so the entries show Discord's." >&2
-   app_icon=
+app_icon=
+if mkdir -p "${custom_png%/*}" 2>/dev/null; then
+   if is_png "$custom_icon"; then
+      cp "$custom_icon" "$custom_png.new" 2>/dev/null || true
+   else
+      curl -fsSL --proto "$proto" --proto-redir =https --max-time 15 -o "$custom_png.new" "$site/dorocord.png" 2>/dev/null || true
+   fi
+   if is_png "$custom_png.new" && mv -f "$custom_png.new" "$custom_png" || [ -f "$custom_png" ]; then
+      # Up to 0.4.0 the icon was an SVG, which would win over the PNG.
+      rm -f "$icon" 2>/dev/null || true
+      app_icon=dorocord
+   fi
+   rm -f "$custom_png.new"
 fi
+[ -n "$app_icon" ] || echo "Couldn't get DoroCord's icon, so the entries show Discord's." >&2
 # Whether an icon named $1 resolves under every theme: in hicolor, which all
 # themes inherit, or in pixmaps, on any folder of the icon search path.
 has_icon() (

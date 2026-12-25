@@ -692,9 +692,8 @@ pub fn install_listed(name: &str) -> Result<crate::installer::Installed, crate::
    let file = format!("{name}.{}", format.extension());
    let url = format!("{}{file}", assets());
    // add() saves under the name, so it is cleaned as a pasted link's would be.
-   // verified() refuses files the signed SHA256SUMS does not list.
    let name = crate::installer::name_of(&url, &[&file], None)?;
-   crate::add(name, verified(&url)?, &url, None)
+   crate::add(name, fetch_plugin(&file)?, &url, None)
 }
 
 /// Installs `item` from the catalog that lists it: the site's, or the
@@ -958,19 +957,63 @@ fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
 }
 
 /// GETs `url` and checks it against its release's signed `SHA256SUMS`.
+fn verified(url: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
+   verified_or(url, None)
+}
+
+/// [`verified`], or `saved` without a download when the release's signed list
+/// still names those bytes.
 // shortcut: fetches SHA256SUMS and its .sig again for every file (2 small GETs
 // each); cache them per check if update traffic grows.
-fn verified(url: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
+fn verified_or(url: &str, saved: Option<Vec<u8>>) -> Result<Vec<u8>, crate::fetch::FetchError> {
    let (base, name) = url.rsplit_once('/').unwrap_or(("", url));
    let sums = crate::fetch::get(&format!("{base}/{}", colony::SUMS))?;
    let sig = crate::fetch::get(&format!("{base}/{}.sig", colony::SUMS))?;
+   let check = |bytes: &[u8]| colony::check(&sums, &sig, name, bytes);
+   if let Some(saved) = saved.filter(|saved| check(saved).is_ok()) {
+      return Ok(saved);
+   }
    let bytes = crate::fetch::get(url)?;
-   colony::check(&sums, &sig, name, &bytes).map_err(|message| {
-      crate::fetch::FetchError::Platform {
-         url: url.to_owned(),
-         message,
-      }
-   })?;
+   check(&bytes).map_err(|message| failed(url, message))?;
+   Ok(bytes)
+}
+
+fn failed(url: &str, message: String) -> crate::fetch::FetchError {
+   crate::fetch::FetchError::Platform {
+      url: url.to_owned(),
+      message,
+   }
+}
+
+/// Every plugin of a release, as `plugins/<file>` in one zip. GitHub lists a
+/// release's files side by side and has no folders.
+const PLUGINS: &str = "plugins.zip";
+
+/// Plugin `file` from the release's [`PLUGINS`]. The zip stays in `cache/`, so
+/// several plugins of one release cost one download.
+fn fetch_plugin(file: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
+   let url = format!("{}{PLUGINS}", assets());
+   let path = crate::state().map(|state| state.home.join("cache").join(PLUGINS));
+   let saved = path.as_ref().and_then(|path| fs::read(path).ok());
+   let archive = verified_or(&url, saved)?;
+   if let Some(path) = path
+      && let Err(err) = crate::atomic_file::write_if_changed(&path, &archive)
+   {
+      log::warn!(
+         "{}: {err}, the next plugin downloads it again",
+         path.display()
+      );
+   }
+   unpack_plugin(&archive, file).map_err(|err| failed(&url, format!("{file}: {err}")))
+}
+
+fn unpack_plugin(archive: &[u8], file: &str) -> zip::result::ZipResult<Vec<u8>> {
+   let mut archive = zip::ZipArchive::new(io::Cursor::new(archive))?;
+   let mut bytes = Vec::new();
+   io::Read::read_to_end(
+      &mut archive.by_name(&format!("plugins/{file}"))?,
+      &mut bytes,
+   )?;
    Ok(bytes)
 }
 
@@ -1409,7 +1452,7 @@ pub fn verify_loader(
 /// The site's `plugins/<name>.js`, checked against its CRC-32.
 pub fn download_plugin(name: &str, expected_crc: Option<u32>) -> Result<String, String> {
    let asset = format!("{name}.js");
-   let bytes = fetch_asset(&asset)?;
+   let bytes = fetch_plugin(&asset).map_err(|err| format!("download {asset}: {err}"))?;
    if let Some(expected) = expected_crc {
       check_crc(&asset, expected, &bytes)?;
    }
@@ -1420,7 +1463,9 @@ pub fn download_plugin(name: &str, expected_crc: Option<u32>) -> Result<String, 
 fn download_component(name: &str, expected_crc: Option<u32>) -> Result<Vec<u8>, String> {
    let asset = format!("{name}.wasm");
    let expected = expected_crc.ok_or_else(|| format!("{asset}: version.json lists no CRC-32"))?;
-   download_verified(&asset, crate::WASM_MAGIC, expected)
+   let bytes = fetch_plugin(&asset).map_err(|err| format!("download {asset}: {err}"))?;
+   verify_asset(&asset, crate::WASM_MAGIC, expected, &bytes)?;
+   Ok(bytes)
 }
 
 /// Where plugins for a loader not installed yet wait, with that loader's
@@ -1623,6 +1668,22 @@ mod tests {
    };
 
    use super::*;
+
+   #[test]
+   fn takes_one_plugin_out_of_the_release_archive() {
+      let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+      let stored = zip::write::SimpleFileOptions::default()
+         .compression_method(zip::CompressionMethod::Stored);
+      for (file, text) in [("plugins/a.wasm", "\0asm-a"), ("plugins/b.js", "phoenix")] {
+         zip.start_file(file, stored).unwrap();
+         io::Write::write_all(&mut zip, text.as_bytes()).unwrap();
+      }
+      let archive = zip.finish().unwrap().into_inner();
+      assert_eq!(unpack_plugin(&archive, "a.wasm").unwrap(), b"\0asm-a");
+      assert_eq!(unpack_plugin(&archive, "b.js").unwrap(), b"phoenix");
+      assert!(unpack_plugin(&archive, "c.js").is_err());
+      assert!(unpack_plugin(b"not a zip", "a.wasm").is_err());
+   }
 
    #[test]
    fn reads_the_loaders_kept_for_dropped_discord_builds() {
