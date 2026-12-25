@@ -9,7 +9,7 @@ set -eu
 app=crates/ui-desktop/src/dorocord.png face=plugins/doro/src/face.ts
 [ -f "$app" ] && [ -f "$face" ] || { echo 'run this from the repository root' >&2; exit 1; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-magick "$1" -background none -resize 256x256 -gravity center -extent 256x256 -strip -define png:color-type=6 "$t/app.png"
+magick "$1" -background none -resize 256x256 -gravity center -extent 256x256 -strip -depth 8 -define png:color-type=6 "$t/app.png"
 magick "${2:-$1}" -trim +repage -background none -resize 64x64 -gravity center -extent 64x64 \
    -background black -alpha remove -alpha off -colorspace Gray -level 15%,85% -gamma 1.3 "$t/tones.png"
 magick -size 64x64 xc:white "$t/tones.png" -alpha off -compose CopyOpacity -composite -strip "$t/face.png"

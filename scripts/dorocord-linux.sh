@@ -492,7 +492,7 @@ if mkdir -p "${custom_png%/*}" 2>/dev/null; then
    fi
    if is_png "$custom_png.new" && mv -f "$custom_png.new" "$custom_png" || [ -f "$custom_png" ]; then
       # Up to 0.4.0 the icon was an SVG, which would win over the PNG.
-      rm -f "$icon"
+      rm -f "$icon" 2>/dev/null || true
       app_icon=dorocord
    fi
    rm -f "$custom_png.new"
