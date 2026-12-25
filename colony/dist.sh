@@ -13,7 +13,12 @@ jq --argjson ex "$exclude" '.plugins |= with_entries(select(.key as $k | $ex | i
    | .plugin_versions |= (. // {} | with_entries(select(.key as $k | $ex | index($k) | not)))
    | .plugin_min_discord |= (. // {} | with_entries(select(.key as $k | $ex | index($k) | not)))' web/version.json >"$out/version.json"
 jq 'del(.android)' web/discord.json >"$out/discord.json"
-jq -r '.[] | "\(.name).\(.format // "js")"' "$out/index.json" | while IFS= read -r f; do cp "web/plugins/$f" "$out/"; done
+# A GitHub release has no folders, so the plugins go in one zip. Stored, not compressed, so that guard.sh can read them in it.
+pack=$(mktemp -d); trap 'rm -rf "$pack"' EXIT
+mkdir "$pack/plugins"
+jq -r '.[] | "\(.name).\(.format // "js")"' "$out/index.json" | while IFS= read -r f; do cp "web/plugins/$f" "$pack/plugins/"; done
+zip=$(cd "$out" && pwd)/plugins.zip
+(cd "$pack" && zip -q -0 -X -r "$zip" plugins)
 cp web/plugins/libphoenix-linux-*.so web/plugins/shader-background-linux-x86_64.so "$out/"
 for dll in web/plugins/phoenix-windows-*.dll; do [ ! -e "$dll" ] || cp "$dll" "$out/"; done
 cp scripts/dorocord-linux.sh scripts/install-discord.sh "$@" "$out/"
@@ -23,4 +28,4 @@ for f in "$out"/libphoenix-*.so "$out"/phoenix-*.dll; do
    [ ! -e "$f" ] || grep -qaF "phoenix-version:$loader;" "$f" || fail "$f is not loader $loader"
 done
 sum=$(sha256sum "$out/shader-background-linux-x86_64.so")
-grep -qF "${sum%% *}" "$out/shader-background.js" || fail 'shader-background.js does not pin shader-background-linux-x86_64.so'
+grep -qF "${sum%% *}" "$pack/plugins/shader-background.js" || fail 'shader-background.js does not pin shader-background-linux-x86_64.so'
