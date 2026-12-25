@@ -3,6 +3,7 @@
 
 use std::{
    collections::{
+      BTreeMap,
       BTreeSet,
       VecDeque,
    },
@@ -32,6 +33,7 @@ use phoenix_runtime::{
    ButtonSpec,
    ChoiceSpec,
    CommandRefusal,
+   Decoration,
    DmListLayoutSpec,
    Face,
    Gesture,
@@ -112,8 +114,8 @@ struct State {
    /// What the plugins registered and have not taken back.
    kept:     BTreeSet<String>,
    host:     Host,
-   /// Menu rows by the menu they sit in, with their labels.
-   actions:  Vec<(MenuTarget, String, u64)>,
+   /// Menu rows by the menu they sit in, with their labels and registered children.
+   actions:  Vec<(MenuTarget, String, Vec<String>, u64)>,
    /// Buttons on message media, with their labels.
    media:    Vec<(String, u64)>,
    /// The status each scripted Discord request gets, and the body when the
@@ -123,6 +125,8 @@ struct State {
    toasts:   Vec<String>,
    /// The links the plugins opened in the browser.
    opened:   Vec<String>,
+   /// The channels the plugins opened the voice message recorder in.
+   voice:    Vec<u64>,
    copied:   Vec<String>,
    /// Text the plugins typed into the message box, oldest first.
    composed: Vec<String>,
@@ -140,7 +144,8 @@ struct State {
    /// The parts of Discord the plugins keep hidden, by the host's id.
    hidden:   Vec<(u64, String)>,
    /// What sites other than Discord answer, by the start of the URL.
-   web:      Vec<(String, Response)>,
+   web:          Vec<(String, Response)>,
+   voice_status: BTreeMap<u64, String>,
    front:    u64,
    switch:   Option<u64>,
    parallel: bool,
@@ -306,6 +311,7 @@ impl Recorder {
             requests: Vec::new(),
             toasts:   Vec::new(),
             opened:   Vec::new(),
+            voice:    Vec::new(),
             copied:   Vec::new(),
             composed: Vec::new(),
             draft:    String::new(),
@@ -316,7 +322,8 @@ impl Recorder {
             file:     None,
             tweaks:   Vec::new(),
             hidden:   Vec::new(),
-            web:      Vec::new(),
+            web:          Vec::new(),
+            voice_status: BTreeMap::new(),
             front:    ACCOUNT,
             switch:   None,
             parallel: false,
@@ -381,7 +388,7 @@ impl Recorder {
             .iter()
             .rev()
             .find(|(known, ..)| *known == menu)
-            .map(|(_, label, id)| (*id, label.clone()))
+            .map(|(_, label, _, id)| (*id, label.clone()))
       })
    }
 
@@ -392,8 +399,19 @@ impl Recorder {
             .actions
             .iter()
             .filter(|(known, ..)| *known == menu)
-            .map(|(_, label, id)| (*id, label.clone()))
+            .map(|(_, label, _, id)| (*id, label.clone()))
             .collect()
+      })
+   }
+
+   /// The submenu labels registered on action `id`.
+   pub fn action_children(&self, id: u64) -> Vec<String> {
+      self.with(|state| {
+         state
+            .actions
+            .iter()
+            .find(|(.., known)| *known == id)
+            .map_or_default(|(_, _, children, _)| children.clone())
       })
    }
 
@@ -432,6 +450,10 @@ impl Recorder {
 
    pub fn page(&self) -> Option<(u64, PageSpec)> {
       self.with(|state| state.page.clone())
+   }
+
+   pub fn voice_status(&self) -> Option<String> {
+      self.with(|state| state.voice_status.values().next().cloned())
    }
 
    pub fn panel(&self) -> Option<PanelSpec> {
@@ -512,6 +534,10 @@ impl Recorder {
 
    pub fn banners(&self) -> Vec<(String, String)> {
       self.with(|state| state.banners.clone())
+   }
+
+   pub fn recorders(&self) -> Vec<u64> {
+      self.with(|state| state.voice.clone())
    }
 
    pub fn opened(&self) -> Vec<String> {
@@ -896,9 +922,16 @@ impl Platform for Recorder {
 
       self.keep(format!("action {}", action.id));
       self.with(|state| {
-         state
-            .actions
-            .push((action.target, action.row.label.clone(), action.id));
+         state.actions.push((
+            action.target,
+            action.row.label.clone(),
+            action
+               .children
+               .iter()
+               .map(|choice| choice.label.clone())
+               .collect(),
+            action.id,
+         ));
       });
       Ok(())
    }
@@ -938,6 +971,22 @@ impl Platform for Recorder {
    fn remove_shortcut(&self, id: u64) {
       record(format!("remove_shortcut {id:?}"));
       self.free(&format!("shortcut {id}"));
+   }
+
+   fn voice_status(&self) -> Result<(), UiRefusal> {
+      self.asked("voice_status".to_owned(), Host::desktop_ui)
+   }
+
+   fn show_voice_status(&self, id: u64, text: Option<&str>) {
+      record(format!("show_voice_status {id:?} {text:?}"));
+      self.set(format!("voice status {id}"), text.is_some());
+      self.with(|state| {
+         if let Some(text) = text {
+            state.voice_status.insert(id, text.to_owned());
+         } else {
+            state.voice_status.remove(&id);
+         }
+      });
    }
 
    fn show_user_panel(&self, id: u64, panel: Option<&PanelSpec>) {
@@ -1024,7 +1073,7 @@ impl Platform for Recorder {
    fn action_removed(&self, action: &WasmAction) {
       record(format!("action_removed {action:?}"));
       self.free(&format!("action {}", action.id));
-      self.with(|state| state.actions.retain(|(_, _, id)| *id != action.id));
+      self.with(|state| state.actions.retain(|(.., id)| *id != action.id));
    }
 
    fn gif_action_removed(&self, action: &WasmGifAction) {
@@ -1041,6 +1090,16 @@ impl Platform for Recorder {
    fn completions_removed(&self, id: u64) {
       record(format!("completions_removed {id:?}"));
       self.free(&format!("completions {id}"));
+   }
+
+   fn supports_decoration(&self, decoration: Decoration) -> Result<(), UiRefusal> {
+      self.with(|state| {
+         match (decoration, state.host) {
+            (Decoration::TimeoutTooltip, Host::Linux | Host::Windows) => Ok(()),
+            (Decoration::TimeoutTooltip, _) => Err(UiRefusal::NotOnThisPlatform),
+            _ => Ok(()),
+         }
+      })
    }
 
    fn decorator_removed(&self, decorator: &WasmDecorator) {
@@ -1152,6 +1211,16 @@ impl Platform for Recorder {
    fn start_gesture(&self, message: u64, gesture: Gesture) -> Result<(), UiRefusal> {
       record(format!("start_gesture {message} {gesture:?}"));
       Ok(())
+   }
+
+   fn record_voice(&self, channel: u64) -> Result<(), UiRefusal> {
+      self.with(|state| {
+         if !matches!(state.host, Host::Linux | Host::Windows) {
+            return Err(UiRefusal::NotOnThisPlatform);
+         }
+         state.voice.push(channel);
+         Ok(())
+      })
    }
 
    fn command_added(&self, command: &WasmCommand) -> Result<(), CommandRefusal> {
