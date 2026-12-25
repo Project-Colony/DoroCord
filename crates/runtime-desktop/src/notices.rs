@@ -226,7 +226,12 @@ fn expire(native_animation: bool) {
       }
       let next = shown
          .iter()
-         .filter_map(|shown| shown.until)
+         .filter_map(|shown| {
+            // Only a draw ends a swipe, and a hidden window has none, so its
+            // passed deadline would wake this thread without a pause.
+            let until = shown.until?;
+            Some(if shown.id == swiped { until.max(now + FALLBACK_TICK) } else { until })
+         })
          .chain(animate_at)
          .min();
       drop(match next {
