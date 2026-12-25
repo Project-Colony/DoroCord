@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.5.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.4.0...dorocord-v0.5.0) (2026-12-25)
+
+
+### Features
+
+* let the plugins' face come from its own picture ([63e4192](https://github.com/Project-Colony/DoroCord/commit/63e419253b9cb08d9fdde3a36978c0bff26eda6b))
+* make Doro the picture of DoroCord ([4739513](https://github.com/Project-Colony/DoroCord/commit/4739513af6a7b290315000ccfa202ef85f07877b))
+* redraw the plugins' Doro for small sizes ([bec5605](https://github.com/Project-Colony/DoroCord/commit/bec5605a90b4a5d2e373d6c366fed4305cfa64bc))
+* ship a release's plugins in one plugins.zip ([aa81b7a](https://github.com/Project-Colony/DoroCord/commit/aa81b7ac89b8daecbbfe0608687b30a8beca92f0))
+* sync Sunbird through 21beb881 and put the plugins in one zip ([673176b](https://github.com/Project-Colony/DoroCord/commit/673176b563e4823d8a99ce7bb3f72a2dfdba98b4))
+* sync Sunbird upstream through 10ba914a ([797587a](https://github.com/Project-Colony/DoroCord/commit/797587a6b816a112462e7328b9271d6551fa547a))
+* sync Sunbird upstream through 3b8caa57 ([7b4b1ab](https://github.com/Project-Colony/DoroCord/commit/7b4b1ab0e1cd0f0018f8f0b7b83757d0c1b9ee02))
+* sync Sunbird upstream through 871f98cc ([043ac90](https://github.com/Project-Colony/DoroCord/commit/043ac905b846375a855d133d54740535aca4b81e))
+* take every DoroCord picture from one PNG ([c354584](https://github.com/Project-Colony/DoroCord/commit/c3545841b2bc6370aa4697068cf3dc0b299365a3))
+
+
+### Bug Fixes
+
+* **deps:** bump the cargo-minor group with 2 updates ([#24](https://github.com/Project-Colony/DoroCord/issues/24)) ([3c87b90](https://github.com/Project-Colony/DoroCord/commit/3c87b9050ec6cd1eb15c2088917a9e793ee80f9e))
+* keep a held notice from using a whole core ([46f962c](https://github.com/Project-Colony/DoroCord/commit/46f962cc2d7a34435c736ff6bdcea7a0e7a24c11))
+* keep an icon problem from stopping the Linux installer ([74173bc](https://github.com/Project-Colony/DoroCord/commit/74173bcdbd1766cca5b6912b909c4752a3dd51d1))
+
 ## [0.4.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.3.1...dorocord-v0.4.0) (2026-12-22)
 
 
