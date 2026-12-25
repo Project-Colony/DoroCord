@@ -21,7 +21,7 @@ zip=$(cd "$out" && pwd)/plugins.zip
 (cd "$pack" && zip -q -0 -X -r "$zip" plugins)
 cp web/plugins/libphoenix-linux-*.so web/plugins/shader-background-linux-x86_64.so "$out/"
 for dll in web/plugins/phoenix-windows-*.dll; do [ ! -e "$dll" ] || cp "$dll" "$out/"; done
-cp scripts/dorocord-linux.sh scripts/install-discord.sh "$@" "$out/"
+cp scripts/dorocord-linux.sh scripts/install-discord.sh crates/ui-desktop/src/dorocord.png "$@" "$out/"
 jq -e '.launcher_crcs == {} and .discord_loaders == {}' "$out/version.json" >/dev/null || fail 'version.json lists launchers or old loaders'
 loader=$(jq -r .loader "$out/version.json")
 for f in "$out"/libphoenix-*.so "$out"/phoenix-*.dll; do
