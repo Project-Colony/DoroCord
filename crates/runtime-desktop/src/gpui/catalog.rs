@@ -169,7 +169,7 @@ fn hide_installed(b: &Builder, row: RawDiv, installed: Installed) -> RawDiv {
 
 /// The site's plugins, or under `root` a card saying why there are none yet.
 /// One unreachable catalog leaves the others listed.
-fn official_items(b: &Builder, root: RawDiv) -> (RawDiv, Vec<Listed>) {
+pub(super) fn official_items(b: &Builder, root: RawDiv) -> (RawDiv, Vec<Listed>) {
    let catalog = update::catalog();
    if matches!(catalog, Catalog::Unfetched) {
       update::fetch_catalog();
@@ -261,15 +261,21 @@ fn repositories(b: &Builder, added: &[Repo]) -> RawDiv {
    card
 }
 
-/// A listed plugin's card: its name, description and note, and its install
-/// button over its desktop support and, for a repository's, a warning that
-/// it is not official.
-fn item_card(b: &Builder, item: &Listed, installed: bool) -> RawDiv {
+/// `item`'s description, with the note its catalog adds.
+pub(super) fn description(item: &Listed) -> String {
    let mut desc = item.description.clone();
    if let Some(note) = item.warning.as_deref().filter(|note| !note.is_empty()) {
       desc.push_str(" · Note: ");
       desc.push_str(note);
    }
+   desc
+}
+
+/// A listed plugin's card: its name, description and note, and its install
+/// button over its desktop support and, for a repository's, a warning that
+/// it is not official.
+fn item_card(b: &Builder, item: &Listed, installed: bool) -> RawDiv {
+   let mut desc = description(item);
 
    let compat = b.compat_badge(DesktopCompat::of(&item.name, &item.platform));
    let unofficial = item.repo.as_deref().map(|repo| {

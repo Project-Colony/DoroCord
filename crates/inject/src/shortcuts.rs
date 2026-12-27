@@ -229,11 +229,16 @@ pub fn sync(app: &Path, launcher: &Path, remove: bool) -> misstep::Result<()> {
    let icon = crate::discord::client(app).unwrap_or_else(|| app.join("Discord.exe"));
    if remove {
       for (lnk, ..) in &links {
-         let _ = fs::remove_file(lnk);
+         if let Err(err) = fs::remove_file(lnk)
+            && err.kind() != std::io::ErrorKind::NotFound
+         {
+            return Err(err.into());
+         }
       }
       init_com()?;
       // Back to Discord, since the launcher they start is about to go.
       for lnk in discord_links()? {
+         let _ = drop_chosen_icon(&lnk, launcher, &icon);
          let _ = retarget(&lnk, |path| same_path(path, launcher), &icon);
       }
       return Ok(());
@@ -415,6 +420,23 @@ fn retarget(
    if shortcut.icon.as_os_str().is_empty() {
       shortcut.set_icon(&shortcut.target)?;
    }
+   shortcut.save()
+}
+
+/// Points the icon of `shortcut` back at `icon` when it starts `launcher` and
+/// shows the image chosen in the settings, `icon-<crc>.ico`
+/// (`crates/runtime-desktop/src/app_icon.rs`).
+fn drop_chosen_icon(shortcut: &Path, launcher: &Path, icon: &Path) -> misstep::Result<()> {
+   let shortcut = Shortcut::load(shortcut)?;
+   let chosen = shortcut
+      .icon
+      .file_name()
+      .and_then(OsStr::to_str)
+      .is_some_and(|name| name.starts_with("icon-"));
+   if !chosen || !same_path(&shortcut.target, launcher) {
+      return Ok(());
+   }
+   shortcut.set_icon(icon)?;
    shortcut.save()
 }
 

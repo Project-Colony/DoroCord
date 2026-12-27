@@ -15,7 +15,10 @@
 #[cfg(windows)] mod windows;
 
 use std::{
-   path::PathBuf,
+   path::{
+      Path,
+      PathBuf,
+   },
    sync::{
       Arc,
       OnceLock,
@@ -28,6 +31,8 @@ use std::{
 
 #[cfg(target_os = "linux")] use linux::Host as Os;
 #[cfg(target_os = "macos")] use macos::Host as Os;
+#[cfg(target_os = "macos")] pub use macos::bundle_info;
+#[cfg(target_os = "macos")] pub use macos::cursor;
 #[cfg(target_os = "macos")] pub use macos::input;
 #[cfg(target_os = "macos")] pub use macos::redraw_windows;
 #[cfg(windows)] use windows::Host as Os;
@@ -124,8 +129,9 @@ impl TrayAction {
       match self {
          Self::OpenDevtools => open_devtools(),
          Self::ReloadAll => {
+            static RELOADING: AtomicBool = AtomicBool::new(false);
             if let Some(reload) = &config.on_reload_all {
-               reload();
+               dispatch_once("sunbird-reload", &RELOADING, || reload());
             }
          },
          Self::CheckUpdates => {
@@ -134,16 +140,15 @@ impl TrayAction {
             }
          },
          Self::SafeRestart => {
-            if let Some(restart) = config.on_safe_restart.clone() {
-               // Restarting exits the process, so it runs off the menu's
-               // thread.
-               std::thread::spawn(move || restart());
+            static RESTARTING: AtomicBool = AtomicBool::new(false);
+            if let Some(restart) = &config.on_safe_restart {
+               dispatch_once("sunbird-restart", &RESTARTING, || restart());
             }
          },
          Self::CopyUrl => {
-            let url = (config.devtools_url)();
-            if copy(&url).is_ok() {
-               Os::notify("DoroCord", &format!("Copied {url}"));
+            match copy(&(config.devtools_url)()) {
+               Ok(()) => Os::notify("DoroCord", "Copied DevTools URL"),
+               Err(err) => log::warn!("tray: could not copy the DevTools URL: {err}"),
             }
          },
          Self::OpenPlugins => {
@@ -260,6 +265,12 @@ trait DesktopHost {
       false
    }
 
+   /// Opens the window of a [`Splash`]. The closure sets its bar to a
+   /// percentage, and dropping it closes the window.
+   fn splash() -> Option<SplashWindow> {
+      None
+   }
+
    /// Starts the tray and hotkeys after [`config`] is set.
    fn start_tray() {}
 
@@ -276,7 +287,7 @@ trait DesktopHost {
    }
 
    /// The installed `DoroCord` launcher that starts Discord with the loader:
-   /// `dorocord.exe`, the Linux `dorocord` script, or `Sunbird.app`.
+   /// `dorocord.exe`, the Linux `dorocord` script, or `DoroCord.app`.
    fn launcher() -> Option<PathBuf> {
       None
    }
@@ -294,6 +305,12 @@ trait DesktopHost {
    /// Makes Discord's own start-at-login entry start it through
    /// [`Self::launcher`].
    fn claim_startup() -> Result<(), Error> {
+      Err(Error::Unsupported)
+   }
+
+   /// Shows the image at `icon` as the app's icon, or the install's own for
+   /// `None`.
+   fn set_app_icon(_icon: Option<&Path>) -> Result<(), Error> {
       Err(Error::Unsupported)
    }
 }
@@ -383,18 +400,45 @@ pub fn f1_taken() -> bool {
    TAKE_F1.load(Ordering::Relaxed)
 }
 
-/// Opens the Sunbird `DevTools` / Runtime Console in the default browser
-/// ([`DEVTOOLS_SHORTCUT`] while Discord Phoenix is focused).
-pub fn open_devtools() {
-   if let Some(config) = config() {
-      open_page(&(config.devtools_url)());
+/// Menu and shortcut callbacks must not wait for the work or queue another
+/// copy while the last one is still running.
+fn dispatch_once(name: &str, busy: &'static AtomicBool, work: impl FnOnce() + Send + 'static) {
+   if busy.swap(true, Ordering::AcqRel) {
+      return;
+   }
+   if let Err(err) = std::thread::Builder::new()
+      .name(name.to_owned())
+      .spawn(move || {
+         work();
+         busy.store(false, Ordering::Release);
+      })
+   {
+      busy.store(false, Ordering::Release);
+      log::warn!("{name}: {err}");
    }
 }
 
-fn open_page(url: &str) {
-   if let Err(err) = open_url(url) {
-      log::warn!("desktop ui: could not open {url}: {err}");
+/// Opens the Sunbird `DevTools` / Runtime Console in the default browser
+/// ([`DEVTOOLS_SHORTCUT`] while Discord Phoenix is focused).
+pub fn open_devtools() {
+   let Some(config) = config() else { return };
+   let open = || {
+      let url = (config.devtools_url)();
+      #[cfg(windows)]
+      let result = validate_url(&url).and_then(|()| windows::shell_open(&url));
+      #[cfg(not(windows))]
+      let result = open_url(&url);
+      if let Err(err) = result {
+         log::warn!("desktop ui: could not open DevTools: {err}");
+      }
+   };
+   #[cfg(windows)]
+   {
+      static OPENING: AtomicBool = AtomicBool::new(false);
+      dispatch_once("sunbird-devtools", &OPENING, open);
    }
+   #[cfg(not(windows))]
+   open();
 }
 
 /// Copies `text` to the system clipboard.
@@ -520,13 +564,26 @@ pub fn pick_plugin_file() -> Option<(String, Vec<u8>)> {
 
 /// Opens `url` in the system's default browser / handler.
 pub fn open_url(url: &str) -> Result<(), Error> {
-   if !url.starts_with("https://") && !url.starts_with("http://") && !url.starts_with("discord://")
-   {
-      return Err(Error::Platform {
-         message: format!("refusing to open non-web URL: {url}"),
-      });
-   }
+   validate_url(url)?;
    Os::open(url)
+}
+
+fn validate_url(url: &str) -> Result<(), Error> {
+   let starts = |prefix: &str| {
+      url.get(..prefix.len())
+         .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+   };
+   if starts("https://")
+      || starts("http://")
+      || starts("discord://")
+      || starts("magnet:?") && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+   {
+      Ok(())
+   } else {
+      Err(Error::Platform {
+         message: "refusing to open non-web URL".to_owned(),
+      })
+   }
 }
 
 type InApp = Box<dyn Fn(&str, Option<&str>) -> bool + Send + Sync>;
@@ -576,6 +633,18 @@ pub fn claim_links() -> Result<(), Error> {
 /// Makes Discord's own "open on startup" switch start Discord with Sunbird.
 pub fn claim_startup() -> Result<(), Error> {
    Os::claim_startup()
+}
+
+/// Shows the image at `icon` as the app's icon, or the install's own for
+/// `None`, wherever this OS lets a running app change it.
+///
+/// On macOS that is this run's Dock tile, from any image `AppKit` reads; the
+/// launcher draws the bundle itself from its next start. On Windows it is an
+/// `.ico` for Discord's windows and for every shortcut that starts the
+/// launcher. On Linux it is a PNG for the menu entries the installer wrote,
+/// which is where desktops take a window's icon from.
+pub fn set_app_icon(icon: Option<&Path>) -> Result<(), Error> {
+   Os::set_app_icon(icon)
 }
 
 static NOTIFICATION_HANDLER: OnceLock<fn(&str, &str)> = OnceLock::new();
@@ -629,6 +698,57 @@ pub fn toast(message: &str) {
    }
 }
 
+/// How many mouse pointers Windows lists, which cursor packs follow.
+pub const POINTERS: usize = 15;
+
+/// A mouse pointer of the user's, its frames as premultiplied BGRA, each with
+/// how long it shows.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PointerImage {
+   pub width:  usize,
+   pub height: usize,
+   pub hot:    [u16; 2],
+   pub frames: Vec<(Vec<u8>, std::time::Duration)>,
+}
+
+type SplashWindow = Box<dyn Fn(u8) + Send + Sync>;
+
+const SPLASH_TITLE: &str = "Getting DoroCord ready";
+const SPLASH_BODY: &str =
+   "After an update, DoroCord reads through Discord once. This can take a minute.";
+
+/// The progress of a slow start, in a small window while Discord has none.
+/// Dropping it closes the window.
+pub struct Splash(Option<SplashWindow>);
+
+/// Opens a [`Splash`]. Where no window opens, one notification says the same.
+#[must_use]
+pub fn splash() -> Splash {
+   let window = Os::splash();
+   if window.is_none() {
+      splash_failed();
+   }
+   Splash(window)
+}
+
+/// Off the caller's thread, since a notification server may be slow to answer
+/// and Discord waits for the scan. Windows would show it only once Discord is
+/// up, from the tray.
+fn splash_failed() {
+   if !cfg!(windows) {
+      std::thread::spawn(|| Os::notify(SPLASH_TITLE, SPLASH_BODY));
+   }
+}
+
+impl Splash {
+   /// Moves the bar to `done` of `total`.
+   pub fn show(&self, done: usize, total: usize) {
+      if let Some(set) = &self.0 {
+         set(u8::try_from(done.min(total) * 100 / total.max(1)).unwrap_or(100));
+      }
+   }
+}
+
 /// Shows a titled desktop notification.
 pub fn notify(title: &str, body: Option<&str>) {
    match body {
@@ -655,6 +775,34 @@ mod tests {
    fn rejects_unsafe_url_schemes() {
       assert!(open_url("file:///C:/Windows/notepad.exe").is_err());
       assert!(open_url("javascript:alert(1)").is_err());
+      assert!(validate_url("HTTPS://example.invalid").is_ok());
+      assert!(validate_url("magnet:?bad arg").is_err());
+      assert!(
+         !open_url("file:///private")
+            .unwrap_err()
+            .to_string()
+            .contains("private")
+      );
+   }
+
+   #[test]
+   fn skips_repeated_actions_while_busy() {
+      use std::sync::mpsc;
+
+      static BUSY: AtomicBool = AtomicBool::new(false);
+      let (done, wait) = mpsc::channel();
+      let (release, blocked) = mpsc::channel();
+      dispatch_once("first", &BUSY, move || {
+         blocked.recv().unwrap();
+         done.send(()).unwrap();
+      });
+      let (tx, rx) = mpsc::channel();
+      dispatch_once("second", &BUSY, move || tx.send(()).unwrap());
+      assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+      release.send(()).unwrap();
+      wait
+         .recv_timeout(std::time::Duration::from_secs(5))
+         .unwrap();
    }
 
    #[test]

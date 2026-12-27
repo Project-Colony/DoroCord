@@ -7,6 +7,9 @@
 //! verify its CRC-32 against `version.json` and hot-reload it. A loader
 //! update is the platform's ([`crate::Platform::update_loader`]).
 
+#[cfg(any(target_os = "android", test))]
+pub mod android;
+
 use std::{
    collections::{
       BTreeMap,
@@ -607,6 +610,15 @@ pub fn status() -> Option<String> {
    }
 }
 
+/// The step the running update shows, `None` when none runs.
+#[must_use]
+pub fn running_step() -> Option<String> {
+   match &*progress() {
+      Progress::Running(line) => Some(line.clone()),
+      Progress::Idle | Progress::Finished(_) => None,
+   }
+}
+
 /// Whether an update holds the slot.
 #[must_use]
 pub fn busy() -> bool {
@@ -881,7 +893,8 @@ fn plugin_version(version: &str) -> Option<semver::Version> {
 }
 
 /// Unparseable versions leave legacy site and repository updates to the CRC.
-pub(crate) fn newer_version(listed: &str, running: &str) -> Option<bool> {
+#[must_use]
+pub fn newer_version(listed: &str, running: &str) -> Option<bool> {
    let listed = plugin_version(listed)?;
    let running = plugin_version(running)?;
    Some(listed.cmp_precedence(&running).is_gt())
@@ -958,18 +971,29 @@ fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
 
 /// GETs `url` and checks it against its release's signed `SHA256SUMS`.
 fn verified(url: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
-   verified_or(url, None)
+   verified_or(url, &signed_list(url)?, None)
 }
 
-/// [`verified`], or `saved` without a download when the release's signed list
-/// still names those bytes.
-// shortcut: fetches SHA256SUMS and its .sig again for every file (2 small GETs
-// each); cache them per check if update traffic grows.
-fn verified_or(url: &str, saved: Option<Vec<u8>>) -> Result<Vec<u8>, crate::fetch::FetchError> {
-   let (base, name) = url.rsplit_once('/').unwrap_or(("", url));
-   let sums = crate::fetch::get(&format!("{base}/{}", colony::SUMS))?;
-   let sig = crate::fetch::get(&format!("{base}/{}.sig", colony::SUMS))?;
-   let check = |bytes: &[u8]| colony::check(&sums, &sig, name, bytes);
+/// `SHA256SUMS` and its signature, from the release that holds `url`.
+// shortcut: fetched again for every file (2 small GETs each); cache them per
+// check if update traffic grows.
+fn signed_list(url: &str) -> Result<[Vec<u8>; 2], crate::fetch::FetchError> {
+   let (base, _) = url.rsplit_once('/').unwrap_or(("", url));
+   Ok([
+      crate::fetch::get(&format!("{base}/{}", colony::SUMS))?,
+      crate::fetch::get(&format!("{base}/{}.sig", colony::SUMS))?,
+   ])
+}
+
+/// [`verified`] against the `list` of its release, or `saved` without a
+/// download when that list still names those bytes.
+fn verified_or(
+   url: &str,
+   [sums, sig]: &[Vec<u8>; 2],
+   saved: Option<Vec<u8>>,
+) -> Result<Vec<u8>, crate::fetch::FetchError> {
+   let (_, name) = url.rsplit_once('/').unwrap_or(("", url));
+   let check = |bytes: &[u8]| colony::check(sums, sig, name, bytes);
    if let Some(saved) = saved.filter(|saved| check(saved).is_ok()) {
       return Ok(saved);
    }
@@ -992,10 +1016,15 @@ const PLUGINS: &str = "plugins.zip";
 /// Plugin `file` from the release's [`PLUGINS`]. The zip stays in `cache/`, so
 /// several plugins of one release cost one download.
 fn fetch_plugin(file: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
+   // One at a time, so the next install finds the zip instead of downloading it too.
+   static FETCHING: Mutex<()> = Mutex::new(());
    let url = format!("{}{PLUGINS}", assets());
+   // Before the lock, so installs that can't reach the release fail together.
+   let list = signed_list(&url)?;
+   let _fetching = FETCHING.lock().unwrap_or_else(PoisonError::into_inner);
    let path = crate::state().map(|state| state.home.join("cache").join(PLUGINS));
    let saved = path.as_ref().and_then(|path| fs::read(path).ok());
-   let archive = verified_or(&url, saved)?;
+   let archive = verified_or(&url, &list, saved)?;
    if let Some(path) = path
       && let Err(err) = crate::atomic_file::write_if_changed(&path, &archive)
    {
@@ -1380,8 +1409,8 @@ fn install_update(
    }
    crate::native::pin(name);
    match fetched {
-      Fetched::Js(source) => crate::save_source_locked(name, source, true),
-      Fetched::Wasm(bytes) => crate::save_wasm_locked(name, &bytes),
+      Fetched::Js(source) => crate::save_source_locked(name, source, true, false),
+      Fetched::Wasm(bytes) => crate::save_wasm_locked(name, &bytes, false),
    }
    .map_err(|err| err.to_string())?;
    drop(guard);
@@ -1582,27 +1611,25 @@ pub fn adopt_staged(home: &Path, plugins: &Path) {
          },
       };
       let path = entry.path();
-      let Some(component) = path.extension().and_then(|extension| {
-         match extension.to_str()? {
-            "js" => Some(false),
-            "wasm" => Some(true),
-            _ => None,
-         }
-      }) else {
-         continue;
+      let other = match path.extension().and_then(std::ffi::OsStr::to_str) {
+         Some("js") => "wasm",
+         Some("wasm") => "js",
+         _ => continue,
       };
       let moved = entry.file_type().and_then(|kind| {
          if !kind.is_file() {
             return Err(io::Error::new(ErrorKind::InvalidData, "not a regular file"));
          }
-         fs::rename(&path, plugins.join(entry.file_name()))?;
-         // The component replaces the plugin's JS build, which would otherwise
-         // stay on disk.
-         if component {
-            let js = plugins.join(path.with_extension("js").file_name().unwrap_or_default());
-            remove_if_exists(&js)?;
+         let target = plugins.join(entry.file_name());
+         let previous = target.with_extension(other);
+         if !previous.try_exists()? {
+            return fs::rename(&path, target);
          }
-         Ok(())
+         // A leftover wasm file hides the JS build at startup. Keep the stage
+         // until cleanup succeeds so either format change can be retried.
+         atomic_file::write_if_changed(&target, &fs::read(&path)?)?;
+         remove_if_exists(&previous)?;
+         fs::remove_file(&path)
       });
       if let Err(err) = moved {
          failed = true;
@@ -1762,6 +1789,35 @@ mod tests {
       fs::remove_dir(plugins.join("blocked.js")).unwrap();
       adopt_staged(&home, &plugins);
       assert_eq!(fs::read(plugins.join("blocked.js")).unwrap(), b"blocked");
+      assert!(!stage.exists());
+      fs::remove_dir_all(home).unwrap();
+   }
+
+   #[test]
+   fn adoption_retries_format_changes_until_the_old_build_is_gone() {
+      let home = stage_dir();
+      let stage = home.join(STAGED);
+      let plugins = home.join("plugins");
+      fs::create_dir_all(plugins.join("blocked.js")).unwrap();
+      fs::write(stage.join(STAGED_FOR), VERSION).unwrap();
+      fs::write(plugins.join("switch.wasm"), b"old").unwrap();
+      fs::write(stage.join("switch.js"), b"script").unwrap();
+      fs::write(stage.join("blocked.wasm"), b"component").unwrap();
+
+      adopt_staged(&home, &plugins);
+      assert_eq!(fs::read(plugins.join("switch.js")).unwrap(), b"script");
+      assert!(!plugins.join("switch.wasm").exists());
+      assert!(!stage.join("switch.js").exists());
+      assert!(stage.join("blocked.wasm").is_file());
+
+      fs::remove_dir(plugins.join("blocked.js")).unwrap();
+      fs::write(plugins.join("blocked.js"), b"old").unwrap();
+      adopt_staged(&home, &plugins);
+      assert_eq!(
+         fs::read(plugins.join("blocked.wasm")).unwrap(),
+         b"component"
+      );
+      assert!(!plugins.join("blocked.js").exists());
       assert!(!stage.exists());
       fs::remove_dir_all(home).unwrap();
    }

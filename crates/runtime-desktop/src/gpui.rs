@@ -26,6 +26,7 @@ use std::{
 };
 
 use phoenix_runtime::{
+   DecorationHit,
    plugin_list::matches_query,
    update::{
       self,
@@ -437,6 +438,12 @@ pub fn zoomed(px: f32) -> u64 {
    gpui_rems(px / 16.0)
 }
 
+/// `px` at Discord's zoom alone. Outside its settings pages, rems carry the
+/// chat font size too, which its own dialogs and server list leave out.
+pub fn at_zoom(px: f32) -> u64 {
+   gpui_px(crate::headers::zoom_px(px))
+}
+
 /// Encodes `Some(Length::Definite(DefiniteLength::Fraction(f)))`, a share of
 /// the parent like [`W_FULL`].
 pub fn fraction(f: f32) -> u64 {
@@ -678,6 +685,8 @@ enum Action {
    ToggleDeveloperMode,
    SetStartupSetting(fn(&mut crate::config::LauncherConfig, bool)),
    SetTrayIcon,
+   SetWideComposer,
+   SetThemeUpdates,
    /// The Prerelease Channel switch, which `channel_gate` may hold back.
    SetPrerelease,
    ChannelStep(ChannelStep),
@@ -689,6 +698,10 @@ enum Action {
    ApplyUpdates,
    RestartSunbird,
    RestartWithoutPlugins,
+   /// Asks for a PNG to show as the app's icon.
+   ChooseAppIcon,
+   /// Goes back to the install's own icon, or to Discord's.
+   ResetAppIcon(crate::config::AppIcon),
    #[cfg(any(windows, target_os = "linux"))]
    DiscordUpdate(DiscordStep),
    RefreshCatalog,
@@ -699,6 +712,8 @@ enum Action {
    ExportPlugins,
    ImportPlugins,
    InstallCatalog(String),
+   /// A plugin that is not installed, from its switch in the Plugins tab.
+   InstallPlugin(String),
    /// A plugin a repository lists: the repository's index URL and the name.
    InstallFromRepo(String, String),
    AddRepository,
@@ -799,6 +814,17 @@ unsafe fn switch_callback(
             // The channel switch shows a restart row once it differs.
             crate::settings::refresh();
          },
+         Action::SetThemeUpdates => {
+            crate::config::update(|config| config.update_themes = on);
+            std::thread::spawn(crate::config::save_switch_or_report);
+            crate::settings::refresh();
+         },
+         Action::SetWideComposer => {
+            crate::config::update(|config| config.wide_composer = on);
+            std::thread::spawn(crate::config::save_switch_or_report);
+            crate::composer::room::refresh();
+            crate::settings::refresh();
+         },
          Action::SetTrayIcon => {
             crate::config::update(|config| config.tray_icon = on);
             std::thread::spawn(crate::config::save_switch_or_report);
@@ -815,6 +841,10 @@ unsafe fn switch_callback(
             crate::settings::refresh();
          },
          Action::TogglePlugin(name) => phoenix_runtime::set_enabled(&name, on),
+         Action::InstallPlugin(name) => {
+            plugins::install(name);
+            crate::settings::refresh();
+         },
          Action::ToggleTheme(file) => themes::toggle(file, on),
          Action::ToggleIconPack(folder) => themes::toggle_icon_pack(folder, on),
          Action::SetCatalogInstalled(_) => {
@@ -885,6 +915,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
       match action {
          Action::SetTab(tab) => {
             select_tab(tab);
+            crate::settings::back_to_top();
          },
          Action::SetFilter(filter) => {
             let mut ui = UI_STATE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -922,12 +953,17 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::ChannelStep(ChannelStep::Download) => crate::channel_gate::download(),
          Action::ChannelStep(ChannelStep::Cancel) => crate::channel_gate::cancel(),
          Action::CheckUpdates => update::check_now(),
-         Action::ApplyUpdates => update::apply(),
+         Action::ApplyUpdates => {
+            crate::notices::dismiss_update();
+            update::apply();
+         },
          Action::RestartSunbird => crate::restart_after_update(),
          // Restarting exits the process, so it runs off Discord's UI thread.
          Action::RestartWithoutPlugins => {
             std::thread::spawn(crate::safe_mode::restart_without_plugins);
          },
+         Action::ChooseAppIcon => crate::app_icon::choose(),
+         Action::ResetAppIcon(to) => crate::app_icon::reset(to),
          #[cfg(any(windows, target_os = "linux"))]
          Action::DiscordUpdate(step) => general::run_discord_step(step),
          Action::RefreshCatalog => {
@@ -976,7 +1012,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::ImportThemeFile => themes::import_file(),
          Action::ImportThemeUrl => themes::import_url(),
          Action::DeleteTheme(file) => themes::confirm_delete(&file),
-         Action::EditTheme(file) => themes::edit(file),
+         Action::EditTheme(file) => themes::edit(&file),
          Action::ThemeSettings(file) => themes::open_settings(file),
          Action::OpenIconPack(folder) => themes::open_icon_pack(&folder),
          Action::DeleteIconPack(folder) => themes::confirm_delete_icon_pack(&folder),
@@ -1399,8 +1435,8 @@ impl Style {
 struct Builder {
    sym:   &'static GpuiSymbols,
    theme: chrome::Theme,
-   /// Encodes text and icon sizes given in px: [`gpui_px`], or [`zoomed`]
-   /// under messages.
+   /// Encodes text and icon sizes given in px: [`gpui_px`], [`zoomed`] under
+   /// messages and in the settings pages, or [`at_zoom`] in dialogs.
    size:  fn(f32) -> u64,
 }
 
@@ -1545,7 +1581,15 @@ impl Builder {
       d
    }
 
-   fn push_decoration(&self, parent: RawDiv, mut child: RawDiv, owner: Option<u64>) -> RawDiv {
+   fn push_decoration(
+      &self,
+      parent: RawDiv,
+      mut child: RawDiv,
+      owner: Option<DecorationHit>,
+   ) -> RawDiv {
+      if owner.is_some_and(|hit| phoenix_runtime::wasm_decorator_clicks(hit.decorator)) {
+         self.style_div(&mut child, |s| s.set(s.at.mouse_cursor, CURSOR_POINTING_HAND));
+      }
       crate::double_click::listen_decoration(&mut child, owner);
       self.push_div(parent, child)
    }
@@ -1705,7 +1749,7 @@ impl Builder {
       // native select looks the same.
       let icon = if open { "icons/ChevronSmallUp.svg" } else { "icons/ChevronSmallDown.svg" };
       let drawn = SVG.get().is_some_and(|svgs| {
-         let mut chevron = svg_icon(self, svgs, icon, gpui_px(20.0), muted);
+         let mut chevron = svg_icon(self, svgs, icon, (self.size)(20.0), muted);
          self.push_any(&mut picker, &mut chevron)
       });
       if !drawn {
@@ -1796,7 +1840,7 @@ impl Builder {
       });
       let path = crate::icons::path(&phoenix_runtime::IconSpec::Mana(mana.to_owned()));
       if let (Some(svgs), Some(path)) = (SVG.get(), path) {
-         let mut icon = svg_icon(self, svgs, path, gpui_px(20.0), color);
+         let mut icon = svg_icon(self, svgs, path, (self.size)(20.0), color);
          self.push_any(&mut cell, &mut icon);
       } else {
          cell = self.push_div(cell, self.text_line(label, color, 13.0)?);
@@ -1821,7 +1865,7 @@ impl Builder {
          s.lengths(&s.at.corner_radii, gpui_px(4.0));
       });
       if let (Some(svgs), Some(path)) = (SVG.get(), crate::icons::register(svg)) {
-         let mut icon = svg_icon(self, svgs, path, gpui_px(18.0), color);
+         let mut icon = svg_icon(self, svgs, path, (self.size)(18.0), color);
          self.push_any(&mut button, &mut icon);
       } else {
          button = self.push_div(button, self.text_line(fallback, color, 16.0)?);
@@ -2010,8 +2054,11 @@ pub fn dropdown(
    checks: bool,
    clickable: impl Fn(RawDiv, Option<usize>) -> RawDiv,
 ) -> Option<(RawDiv, Option<RawDiv>)> {
-   let sym = SYMBOLS.get()?;
-   Some(Builder::new(sym).dropdown(chosen, open, options, checks, clickable))
+   let b = Builder {
+      size: at_zoom,
+      ..Builder::new(SYMBOLS.get()?)
+   };
+   Some(b.dropdown(chosen, open, options, checks, clickable))
 }
 
 /// Shows the pointing hand over `div`, as over anything pressable.
@@ -2320,15 +2367,6 @@ pub fn supports_accessories() -> bool {
       .is_some_and(|s| s.div_push_any.is_some() && s.str_into_any.is_some())
 }
 
-/// One accessory line under a message: plain `text`, or its `markup`.
-pub struct Line {
-   pub text:   String,
-   pub color:  Option<u32>,
-   pub markup: Option<Arc<crate::markup::Prepared>>,
-   /// The decorator that drew it, told of a click on it.
-   pub owner:  Option<u64>,
-}
-
 /// Wraps a rendered message row `RawAnyElement` in place with native GPUI
 /// accessory lines underneath, its `marks` beside its text and an optional
 /// tinted left accent bar.
@@ -2337,7 +2375,7 @@ pub fn wrap_with_accessories(
    header: &[Piece],
    marks: &[Piece],
    message: u64,
-   lines: &[Line],
+   lines: &[crate::accessories::RenderedAccessory],
    tint: Option<u32>,
    row: Option<u32>,
 ) -> bool {
@@ -2379,23 +2417,22 @@ pub fn wrap_with_accessories(
       return false;
    }
 
-   // Marks show beside the text while the pointer is over the row, where a
-   // row can tell, else with the header pieces under the content.
-   let hovered = (!marks.is_empty())
-      .then(|| mark_layer(&b, marks))
-      .flatten();
-   let under = if hovered.is_some() {
-      header.to_vec()
-   } else {
-      [header, marks].concat()
-   };
+   // The timestamp leaves room for one icon. Text needs its own line.
+   let hovered = mark_layer(&b, marks);
+   let under = header
+      .iter()
+      .chain(marks.iter().filter(|mark| under_content(mark, hovered.is_some())))
+      .cloned()
+      .collect::<Vec<_>>();
    if !under.is_empty() || !lines.is_empty() {
       let mut acc_box = b.v_stack(2.0);
       // Indent accessories under the message text column, which starts
       // 4.5rem into the row: 72px at 100% zoom and 79px at 110%, as Discord's
       // zoom sets the rem size.
       b.style_div(&mut acc_box, |s| {
+         const ALIGN_START: u8 = 2;
          let [_, right, bottom, left] = s.at.padding;
+         s.set(s.at.align_items, ALIGN_START);
          s.length(right, gpui_rems(1.0));
          s.length(bottom, gpui_rems(0.25));
          s.length(left, gpui_rems(4.5));
@@ -2403,25 +2440,30 @@ pub fn wrap_with_accessories(
       if !under.is_empty() {
          acc_box = b.push_div(acc_box, inline_row(&b, &under, 12.0));
       }
-      for Line {
-         text,
-         color,
-         markup,
-         owner,
-      } in lines
-      {
-         if let Some(markup) = markup {
-            let drawn = markup::draw(&b, markup, message, color.map(argb_to_hsla));
-            acc_box = b.push_decoration(acc_box, drawn, *owner);
-            continue;
-         }
-         let hsla = color.map_or(muted, argb_to_hsla);
-         for subline in text.lines() {
-            if subline.is_empty() {
-               continue;
+      for line in lines {
+         let hsla = line.color.map_or(muted, argb_to_hsla);
+         let markup = line
+            .markup
+            .as_ref()
+            .map(|markup| markup::draw(&b, markup, message, line.color.map(argb_to_hsla)));
+         if line.owner.is_some()
+            && let Some(icons) = icon_row(&b, &line.icons, hsla, 12.0)
+         {
+            let mut row = b.h_row_gap(zoomed(4.0), false);
+            row = b.push_div(row, icons);
+            if !line.text.is_empty()
+               && let Some(text) = markup.or_else(|| b.text_line(&line.text, hsla, 12.0))
+            {
+               row = b.push_div(row, text);
             }
-            if let Some(line_div) = b.text_line(subline, hsla, 12.0) {
-               acc_box = b.push_decoration(acc_box, line_div, *owner);
+            acc_box = b.push_decoration(acc_box, row, line.owner);
+         } else if let Some(drawn) = markup {
+            acc_box = b.push_decoration(acc_box, drawn, line.owner);
+         } else {
+            for subline in line.text.lines().filter(|line| !line.is_empty()) {
+               if let Some(div) = b.text_line(subline, hsla, 12.0) {
+                  acc_box = b.push_decoration(acc_box, div, line.owner);
+               }
             }
          }
       }
@@ -2448,79 +2490,41 @@ pub fn wrap_with_accessories(
    true
 }
 
-/// Where a message's marks sit in its row, in rems: the text column starts
-/// 4.5rem in, and the marks end half a rem short of it, level with the first
-/// line of text.
 #[cfg(x86_desktop)]
-const MARK_LEFT: f32 = 0.5;
-#[cfg(x86_desktop)]
-const MARK_TOP: f32 = 0.3125;
-/// The room the marks have, which they fill from its end.
-#[cfg(x86_desktop)]
-const MARK_GUTTER: f32 = 3.5;
-
-/// The marks that fit [`MARK_GUTTER`] whole, in px at 100% zoom as
-/// [`inline_row`] lays them out: an icon that would be cut is left out with
-/// all after it. A piece drawn as text is kept and cut where the room ends.
-/// A piece with neither draws nothing and takes no room.
-#[cfg(x86_desktop)]
-fn fitting(marks: &[Piece]) -> Vec<Piece> {
-   const ICON: f32 = icon_px(NAME_PIECE_PX);
-   const ROOM: f32 = MARK_GUTTER * 16.0;
-   let mut used = 0.0;
-   let mut kept = Vec::<Piece>::new();
-   for piece in marks {
-      if piece.icons.is_empty() {
-         // One whose icon could not be drawn, say.
-         if piece.text.is_empty() {
-            continue;
-         }
-         kept.push(piece.clone());
-         break;
-      }
-      let mut width = if kept.is_empty() { used } else { used + 4.0 };
-      let mut fit = 0;
-      for _ in &piece.icons {
-         let next = width + ICON + if fit == 0 { 0.0 } else { 2.0 };
-         if next > ROOM {
-            break;
-         }
-         width = next;
-         fit += 1;
-      }
-      if fit == 0 {
-         break;
-      }
-      let mut whole = piece.clone();
-      whole.icons.truncate(fit);
-      kept.push(whole);
-      used = width;
-      if fit < piece.icons.len() {
-         break;
-      }
-   }
-   kept
+fn beside_time(marks: &[Piece]) -> Option<Piece> {
+   let mark = marks.iter().find(|mark| !mark.icons.is_empty())?;
+   Some(Piece {
+      text: String::new(),
+      color: mark.color,
+      icons: vec![mark.icons[0].clone()],
+      owner: mark.owner,
+   })
 }
 
-/// `marks` over the row of a message without a header, left of its text and
-/// seen only while the pointer is over the row, so they take no line. `None`
-/// where a `Div` takes no hover style.
+const fn under_content(mark: &Piece, hovered: bool) -> bool {
+   if mark.icons.is_empty() { !mark.text.is_empty() } else { !hovered }
+}
+
+/// A single icon to the left of the timestamp on rows without a header.
 #[cfg(x86_desktop)]
 fn mark_layer(b: &Builder, marks: &[Piece]) -> Option<RawDiv> {
    /// Set once a layer took no hover style, after which none is tried.
    static BROKEN: OnceLock<()> = OnceLock::new();
-   const JUSTIFY_END: u8 = 3;
 
-   if BROKEN.get().is_some() || !supports_hover_style() {
+   // At 16px per rem the timestamp can start at 13px. A font size of
+   // 8px gives an 11px icon, with 2px to spare. Both scale with the row.
+   const MARK_PX: f32 = 8.0;
+   const MARK_TOP: f32 = 7.5 / 16.0;
+
+   if marks.is_empty() || BROKEN.get().is_some() || SVG.get().is_none() || !supports_hover_style() {
       return None;
    }
+   let mark = beside_time(marks)?;
    let mut layer = b.raw_div();
    b.style_div(&mut layer, |s| {
       s.set(s.at.position, POSITION_ABSOLUTE);
       s.lengths(&s.at.inset, gpui_px(0.0));
-      let [top, _, _, left] = s.at.padding;
-      s.length(top, gpui_rems(MARK_TOP));
-      s.length(left, gpui_rems(MARK_LEFT));
+      s.length(s.at.padding[0], gpui_rems(MARK_TOP));
       s.float(s.at.opacity, 0.0);
    });
    if !hover_style(&mut layer, "sunbird-message-mark", |s| s.float(s.at.opacity, 1.0)) {
@@ -2529,17 +2533,8 @@ fn mark_layer(b: &Builder, marks: &[Piece]) -> Option<RawDiv> {
       log::warn!("message marks: no native hover style, so they draw under the content");
       return None;
    }
-   // Only marks that fit are drawn, next to the text, so none is cut in half
-   // or drawn over it. Text keeps its width and is cut off instead.
-   let mut row = inline_row(b, &fitting(marks), NAME_PIECE_PX);
-   b.style_div(&mut row, |s| s.float(s.at.flex_shrink, 0.0));
-   let mut gutter = b.h_row_gap(gpui_px(0.0), false);
-   b.style_div(&mut gutter, |s| {
-      s.length(s.at.size[0], gpui_rems(MARK_GUTTER));
-      s.set(s.at.justify_content, JUSTIFY_END);
-      s.set(s.at.overflow_x, OVERFLOW_HIDDEN);
-   });
-   Some(b.push_div(layer, b.push_div(gutter, row)))
+   let mark = inline_row(b, &[mark], MARK_PX);
+   Some(b.push_div(layer, mark))
 }
 
 #[cfg(not(x86_desktop))]
@@ -2560,7 +2555,7 @@ pub struct Piece {
    pub color: Option<u32>,
    pub icons: Vec<Icon>,
    /// The decorator that drew it on a message, told of a click on it.
-   pub owner: Option<u64>,
+   pub owner: Option<DecorationHit>,
 }
 
 /// An icon a plugin rendered: asset paths from [`crate::icons::register`], one
@@ -3006,36 +3001,41 @@ pub const fn icon_px(font_px: f32) -> f32 {
    font_px + 3.0
 }
 
+fn icon_row(b: &Builder, glyphs: &[Icon], hsla: [f32; 4], font_px: f32) -> Option<RawDiv> {
+   let svg = SVG.get().filter(|_| !glyphs.is_empty())?;
+   let size = icon_px(font_px);
+   let icon_size = zoomed(size);
+   let mut icons = b.h_row_gap(zoomed(2.0), false);
+   for icon in glyphs {
+      let radius = zoomed(f32::from(icon.radius).min(size / 2.0));
+      let image = icon
+         .uri
+         .as_deref()
+         .and_then(|uri| image_sized(uri, icon_size, icon_size, radius));
+      let mut element = image.unwrap_or_else(|| {
+         if icon.frames.len() > 1 {
+            DREW_ANIMATED.set(true);
+         }
+         svg_icon(
+            b,
+            svg,
+            icon.path(),
+            icon_size,
+            icon.color.map_or(hsla, argb_to_hsla),
+         )
+      });
+      b.push_any(&mut icons, &mut element);
+   }
+   Some(icons)
+}
+
 /// [`inline_row`] with its text at `weight`, sized in rems so icons, text and
 /// gaps follow Discord's zoom.
 fn inline_row_weighted(b: &Builder, pieces: &[Piece], font_px: f32, weight: Option<f32>) -> RawDiv {
-   let size = icon_px(font_px);
-   let icon_size = zoomed(size);
    let mut row = b.h_row_gap(zoomed(4.0), false);
    for piece in pieces {
       let hsla = piece.color.map_or_else(accessory_muted, argb_to_hsla);
-      if let Some(svg) = SVG.get().filter(|_| !piece.icons.is_empty()) {
-         let mut icons = b.h_row_gap(zoomed(2.0), false);
-         for icon in &piece.icons {
-            let radius = zoomed(f32::from(icon.radius).min(size / 2.0));
-            let image = icon
-               .uri
-               .as_deref()
-               .and_then(|uri| image_sized(uri, icon_size, icon_size, radius));
-            let mut element = image.unwrap_or_else(|| {
-               if icon.frames.len() > 1 {
-                  DREW_ANIMATED.set(true);
-               }
-               svg_icon(
-                  b,
-                  svg,
-                  icon.path(),
-                  icon_size,
-                  icon.color.map_or(hsla, argb_to_hsla),
-               )
-            });
-            b.push_any(&mut icons, &mut element);
-         }
+      if let Some(icons) = icon_row(b, &piece.icons, hsla, font_px) {
          row = b.push_decoration(row, icons, piece.owner);
       } else if !piece.text.is_empty()
          && let Some(line) = b.text_line_sized(
@@ -3250,7 +3250,7 @@ pub fn render_sunbird_page(
    let Some(sym) = SYMBOLS.get() else {
       return false;
    };
-   let b = Builder::new(sym);
+   let b = Builder::new(sym).zoomed();
 
    ACTIONS
       .lock()
@@ -3276,11 +3276,11 @@ impl PluginFilter {
       }
    }
 
-   const fn keeps(self, plugin: &phoenix_runtime::PluginInfo) -> bool {
+   const fn keeps(self, on: bool) -> bool {
       match self {
          Self::All => true,
-         Self::Enabled => plugin.state.is_on(),
-         Self::Disabled => !plugin.state.is_on(),
+         Self::Enabled => on,
+         Self::Disabled => !on,
       }
    }
 }
@@ -3363,34 +3363,14 @@ mod tests {
 
    #[cfg(x86_desktop)]
    #[test]
-   fn only_marks_that_fit_whole_are_kept() {
-      let kept = |icons: &[usize]| {
-         super::fitting(&marks(icons))
-            .iter()
-            .map(|piece| piece.icons.len())
-            .collect::<Vec<_>>()
+   fn one_icon_shows_beside_the_time_and_text_under_the_content() {
+      let pieces = marks(&[0, 3, 1]);
+      assert!(super::beside_time(&pieces[..1]).is_none());
+      assert_eq!(super::beside_time(&pieces).unwrap().icons.len(), 1);
+      let under = |hovered| {
+         pieces.iter().map(|mark| super::under_content(mark, hovered)).collect::<Vec<_>>()
       };
-      assert_eq!(kept(&[1]), [1]);
-      assert_eq!(kept(&[3]), [3], "three icons of a piece take 52px of 56");
-      assert_eq!(kept(&[4]), [3], "the fourth would be cut");
-      assert_eq!(kept(&[1, 1, 1]), [1, 1, 1], "pieces stand 4px apart, so the third ends at 56px");
-      assert_eq!(kept(&[1, 1, 1, 1]), [1, 1, 1]);
-      assert_eq!(kept(&[2, 2]), [2, 1]);
-      assert_eq!(kept(&[4, 1]), [3], "none is drawn after one that was left out");
-      assert_eq!(kept(&[1, 0, 1]), [1, 0], "text is kept, and ends the marks");
-   }
-
-   #[cfg(x86_desktop)]
-   #[test]
-   fn a_mark_that_draws_nothing_hides_none_after_it() {
-      let mut pieces = marks(&[1, 0, 1]);
-      pieces[1].text.clear();
-
-      let kept = super::fitting(&pieces)
-         .iter()
-         .map(|piece| piece.icons.len())
-         .collect::<Vec<_>>();
-
-      assert_eq!(kept, [1, 1]);
+      assert_eq!(under(true), [true, false, false]);
+      assert_eq!(under(false), [true, true, true]);
    }
 }
