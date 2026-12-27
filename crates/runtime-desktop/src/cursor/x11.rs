@@ -6,6 +6,7 @@ use std::{
    ffi::{
       CStr,
       CString,
+      OsStr,
       OsString,
       c_char,
       c_void,
@@ -105,15 +106,89 @@ fn encode(cursor: &Cursor) -> Option<Vec<u8>> {
    Some(out)
 }
 
-/// Writes the theme into `folder`, on top of the user's `inherits` for the
+/// The theme the user's desktop sets, as `libXcursor` and Discord find it: the
+/// variable, else the X server's resources, where GNOME, Xfce and others put
+/// it.
+fn desktop_theme() -> Option<String> {
+   type Open = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+   type Resources = unsafe extern "C" fn(*mut c_void) -> *const c_char;
+   type Close = unsafe extern "C" fn(*mut c_void) -> i32;
+
+   if let Ok(theme) = std::env::var("XCURSOR_THEME")
+      && !theme.is_empty()
+   {
+      return Some(theme);
+   }
+   // SAFETY: each symbol is read with its type from X11/Xlib.h, and the
+   // resources are copied before their connection closes.
+   let resources = unsafe {
+      let lib = libc::dlopen(c"libX11.so.6".as_ptr(), libc::RTLD_NOW);
+      if lib.is_null() {
+         return None;
+      }
+      let find = |name: &CStr| NonNull::new(libc::dlsym(lib, name.as_ptr()));
+      let open = std::mem::transmute::<NonNull<c_void>, Open>(find(c"XOpenDisplay")?);
+      let read = std::mem::transmute::<NonNull<c_void>, Resources>(find(c"XResourceManagerString")?);
+      let close = std::mem::transmute::<NonNull<c_void>, Close>(find(c"XCloseDisplay")?);
+      let display = open(ptr::null());
+      if display.is_null() {
+         return None;
+      }
+      let text = read(display);
+      let resources =
+         (!text.is_null()).then(|| CStr::from_ptr(text).to_string_lossy().into_owned());
+      close(display);
+      resources?
+   };
+   theme_in(&resources)
+}
+
+/// `Xcursor.theme` in the X server's `resources`.
+fn theme_in(resources: &str) -> Option<String> {
+   resources.lines().find_map(|line| {
+      let (name, theme) = line.split_once(':')?;
+      let theme = theme.trim();
+      (matches!(name.trim(), "Xcursor.theme" | "Xcursor*theme" | "*Xcursor.theme")
+         && !theme.is_empty())
+      .then(|| theme.to_owned())
+   })
+}
+
+/// What the theme in `folder` can inherit `theme` by. An index file ends a
+/// name at a space or comma, so a theme with one goes by a link.
+fn inherited(folder: &Path, theme: &str, path: &OsStr) -> io::Result<String> {
+   const LINK: &str = "desktop";
+
+   if !theme.contains(|c: char| c.is_whitespace() || matches!(c, ',' | ';')) {
+      return Ok(theme.to_owned());
+   }
+   let found = std::env::split_paths(path)
+      .map(|base| base.join(theme))
+      .find(|dir| dir.is_dir());
+   Ok(match found {
+      Some(dir) => {
+         symlink(dir, folder.join(LINK))?;
+         LINK.to_owned()
+      },
+      None => "default".to_owned(),
+   })
+}
+
+/// Writes the theme into `folder`, on top of the desktop's `theme` for the
 /// pointers without a file.
-fn write(folder: &Path, cursors: &[Option<Cursor>; ROLES], inherits: &str) -> io::Result<()> {
+fn write(
+   folder: &Path,
+   cursors: &[Option<Cursor>; ROLES],
+   theme: &str,
+   path: &OsStr,
+) -> io::Result<()> {
    match fs::remove_dir_all(folder) {
       Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
       _ => {},
    }
    let pointers = folder.join(THEME).join("cursors");
    fs::create_dir_all(&pointers)?;
+   let inherits = inherited(folder, theme, path)?;
    fs::write(
       folder.join(THEME).join("index.theme"),
       format!("[Icon Theme]\nName=DoroCord\nInherits={inherits}\n"),
@@ -153,32 +228,40 @@ unsafe extern "C" fn getenv_detour(name: *const c_char) -> *mut c_char {
    unsafe { std::mem::transmute::<*mut c_void, GetEnv>(GETENV.load(Ordering::Acquire))(name) }
 }
 
-/// Where cursor themes are, as libXcursor looks for them, after `folder`.
+/// `folder`, then where Discord looks for cursor themes without
+/// `XCURSOR_PATH`, in its order.
 fn search_path(folder: &Path) -> OsString {
+   let set = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
    let mut path = folder.as_os_str().to_owned();
    path.push(":");
-   path.push(std::env::var_os("XCURSOR_PATH").filter(|set| !set.is_empty()).unwrap_or_else(|| {
-      let home = std::env::var("HOME").unwrap_or_default();
-      let data = std::env::var("XDG_DATA_HOME")
-         .ok()
-         .filter(|set| !set.is_empty())
-         .unwrap_or_else(|| format!("{home}/.local/share"));
-      format!(
-         "{data}/icons:{home}/.icons:/usr/local/share/icons:/usr/share/icons:/usr/share/pixmaps"
-      )
-      .into()
+   path.push(set("XCURSOR_PATH").unwrap_or_else(|| {
+      let home = set("HOME").unwrap_or_default();
+      let own = set("XDG_DATA_HOME").unwrap_or_else(|| format!("{home}/.local/share"));
+      let shared = set("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
+      let mut bases = vec![format!("{own}/icons"), format!("{home}/.icons")];
+      bases.extend(
+         shared
+            .split(':')
+            .filter(|base| !base.is_empty())
+            .map(|base| format!("{base}/icons")),
+      );
+      bases.extend([
+         "/usr/share/pixmaps".to_owned(),
+         format!("{home}/.cursors"),
+         "/usr/share/cursors/xorg-x11".to_owned(),
+      ]);
+      bases.join(":")
    }));
    path
 }
 
 /// Writes the theme into `folder` and answers `getenv` with it.
 pub fn install(folder: &Path, cursors: &[Option<Cursor>; ROLES]) -> Result<(), String> {
-   let inherits = std::env::var("XCURSOR_THEME")
-      .ok()
-      .filter(|theme| !theme.is_empty())
-      .unwrap_or_else(|| "default".to_owned());
-   write(folder, cursors, &inherits).map_err(|err| format!("{}: {err}", folder.display()))?;
-   let path = CString::new(search_path(folder).into_vec()).map_err(|err| err.to_string())?;
+   let desktop = desktop_theme().unwrap_or_else(|| "default".to_owned());
+   let path = search_path(folder);
+   write(folder, cursors, &desktop, &path)
+      .map_err(|err| format!("{}: {err}", folder.display()))?;
+   let path = CString::new(path.into_vec()).map_err(|err| err.to_string())?;
    let theme = CString::new(THEME).map_err(|err| err.to_string())?;
    let _ = ANSWERS.set([(c"XCURSOR_THEME", theme), (c"XCURSOR_PATH", path)]);
    // SAFETY: a NUL-terminated name.
@@ -212,7 +295,7 @@ mod tests {
             (vec![2; 8], Duration::from_millis(50)),
          ],
       });
-      write(&folder, &cursors, "Adwaita").unwrap();
+      write(&folder, &cursors, "Adwaita", OsStr::new("")).unwrap();
       let theme = folder.join(THEME);
       let index = fs::read_to_string(theme.join("index.theme")).unwrap();
       let linked = fs::read(theme.join("cursors/hand2")).unwrap();
@@ -233,5 +316,28 @@ mod tests {
       assert_eq!(words[19], 0x0101_0101);
       assert_eq!(words[29], 50, "the second frame's time");
       assert_eq!(linked.len(), 128);
+   }
+   #[test]
+   fn a_desktop_theme_with_a_space_goes_by_a_link() {
+      let folder = std::env::temp_dir().join(format!("sunbird-inherit-{}", std::process::id()));
+      let base = folder.join("themes");
+      fs::create_dir_all(base.join("Capitaine Cursors/cursors")).unwrap();
+      let path = base.as_os_str();
+      let plain = inherited(&folder, "Bibata-Modern-Ice", path).unwrap();
+      let linked = inherited(&folder, "Capitaine Cursors", path).unwrap();
+      let followed = folder.join(&linked).join("cursors").is_dir();
+      let gone = inherited(&folder, "No Such Theme", path).unwrap();
+      fs::remove_dir_all(&folder).unwrap();
+
+      assert_eq!((plain.as_str(), linked.as_str()), ("Bibata-Modern-Ice", "desktop"));
+      assert!(followed);
+      assert_eq!(gone, "default");
+   }
+
+   #[test]
+   fn reads_the_theme_from_the_servers_resources() {
+      let resources = "Xft.dpi:\t96\nXcursor.size:\t24\nXcursor.theme:\tCapitaine Cursors\n";
+      assert_eq!(theme_in(resources).as_deref(), Some("Capitaine Cursors"));
+      assert_eq!(theme_in("Xcursor.size: 24\nXcursor.theme:\n"), None);
    }
 }

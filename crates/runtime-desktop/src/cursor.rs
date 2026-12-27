@@ -75,16 +75,20 @@ pub fn install(home: &Path) {
    }
    #[cfg(windows)]
    let done = windows::install(files);
+   #[cfg(any(target_os = "linux", target_os = "macos"))]
+   let cursors = files.map(|file| read(&file?));
+   // Each file that can't be read was named in the log.
+   #[cfg(any(target_os = "linux", target_os = "macos"))]
+   if cursors.iter().all(Option::is_none) {
+      return;
+   }
    #[cfg(target_os = "macos")]
-   let done = phoenix_ui_desktop::cursor::install(files.map(|file| read(&file?)));
+   let done = phoenix_ui_desktop::cursor::install(cursors);
    #[cfg(target_os = "linux")]
-   let done = {
-      let cursors = files.map(|file| read(&file?));
-      if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty()) {
-         wayland::install(cursors)
-      } else {
-         x11::install(&home.join("cache/pointer"), &cursors)
-      }
+   let done = if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty()) {
+      wayland::install(cursors)
+   } else {
+      x11::install(&home.join("cache/pointer"), &cursors)
    };
    match done {
       Ok(()) => log::info!("cursor: {found} files from {}", folder.display()),
