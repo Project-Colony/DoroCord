@@ -27,6 +27,7 @@ use crate::{
 };
 
 mod icon;
+mod splash;
 
 const CF_UNICODETEXT: u32 = 13;
 const SM_SWAPBUTTON: i32 = 23;
@@ -1446,6 +1447,10 @@ impl DesktopHost for Host {
 
    fn progress(progress: &crate::Progress<'_>) -> bool {
       toast::progress(progress)
+   }
+
+   fn splash() -> Option<crate::SplashWindow> {
+      splash::open()
    }
 
    fn start_tray() {

@@ -19,6 +19,9 @@ static SCENE: OnceLock<SceneDraw> = OnceLock::new();
 /// run.
 pub static DRAW_HOOKED: AtomicBool = AtomicBool::new(false);
 
+/// Whether Discord drew a window yet, its sign-in screen included.
+pub static DRAWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Tells native libraries a draw of `renderer` starts, and that it ended when
 /// dropped.
 #[cfg(any(x86_desktop, arm64_desktop))]
@@ -27,6 +30,7 @@ struct NativeDraw(usize);
 #[cfg(any(x86_desktop, arm64_desktop))]
 impl NativeDraw {
    fn enter(renderer: usize) -> Self {
+      DRAWN.store(true, std::sync::atomic::Ordering::Release);
       phoenix_runtime::native::draw(renderer, true);
       Self(renderer)
    }

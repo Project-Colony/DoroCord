@@ -1932,6 +1932,7 @@ impl Platform for Desktop {
    fn refresh(&self) {
       settings::refresh();
       gpui::plugin_page::refresh_open();
+      follow_update();
    }
 
    fn toast(&self, message: &str) {
@@ -2074,6 +2075,16 @@ impl Platform for Desktop {
          format!("Loader update failed: {msg}")
       });
       slot.finish(Some(msg.clone()));
+      if loader_is_installed(version) {
+         let restart = notices::Notice {
+            duration: None,
+            actions: vec![notices::NoticeAction::new("Restart", true, restart_after_update)],
+            ..notices::Notice::plain("DoroCord", "DoroCord", Some(&msg))
+         };
+         if notices::show_update(restart).is_some() {
+            return;
+         }
+      }
       phoenix_ui_desktop::toast(&msg);
    }
 
@@ -2761,6 +2772,31 @@ fn update_is_staged(update: &phoenix_runtime::update::Update) -> bool {
       .unwrap_or_else(PoisonError::into_inner)
       .as_ref()
       .is_some_and(|installed| installed.ready_for(update))
+}
+
+/// Keeps the running update's step in a notice, since only the Updater tab
+/// shows it otherwise, and closes that notice when the update ends.
+fn follow_update() {
+   static SHOWN: Mutex<Option<(String, u64)>> = Mutex::new(None);
+
+   let mut shown = SHOWN.lock().unwrap_or_else(PoisonError::into_inner);
+   // Read under the lock, or a late thread could put back an ended step.
+   let step = phoenix_runtime::update::running_step();
+   if shown.as_ref().map(|(step, _)| step) == step.as_ref() {
+      return;
+   }
+   let last = shown.take();
+   *shown = step.and_then(|step| {
+      let notice = notices::Notice {
+         duration: None,
+         ..notices::Notice::plain("DoroCord", &step, None)
+      };
+      notices::show(notice).map(|id| (step, id))
+   });
+   drop(shown);
+   if let Some((_, id)) = last {
+      notices::dismiss(id);
+   }
 }
 
 fn restart_after_update() {

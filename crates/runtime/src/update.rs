@@ -610,6 +610,15 @@ pub fn status() -> Option<String> {
    }
 }
 
+/// The step the running update shows, `None` when none runs.
+#[must_use]
+pub fn running_step() -> Option<String> {
+   match &*progress() {
+      Progress::Running(line) => Some(line.clone()),
+      Progress::Idle | Progress::Finished(_) => None,
+   }
+}
+
 /// Whether an update holds the slot.
 #[must_use]
 pub fn busy() -> bool {

@@ -11,6 +11,13 @@ use std::{
       BufReader,
       Write as _,
    },
+   os::{
+      fd::{
+         AsRawFd as _,
+         OwnedFd,
+      },
+      unix::net::UnixStream,
+   },
    path::PathBuf,
    process::{
       Child,
@@ -253,6 +260,75 @@ tray.set_status(AI.IndicatorStatus.ACTIVE)
 GLib.io_add_watch(0, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, lambda *_: Gtk.main_quit())
 Gtk.main()
 "#;
+
+/// The window of a [`crate::Splash`], with the same bindings. Takes the icon,
+/// the title and the text, reads percentages and closes when its stdin does.
+/// A window of one fixed size floats on tiling desktops.
+const SPLASH_PY: &str = r#"
+import os, sys, gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, GLib, GdkPixbuf
+GLib.set_prgname("dorocord")
+window = Gtk.Window(title="DoroCord", resizable=False, decorated=False)
+window.set_position(Gtk.WindowPosition.CENTER)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=28)
+try:
+    box.add(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(sys.argv[1], 128, 128)))
+except GLib.Error:
+    pass
+title = Gtk.Label()
+title.set_markup('<span size="x-large" weight="bold">%s</span>' % GLib.markup_escape_text(sys.argv[2]))
+box.add(title)
+box.add(Gtk.Label(label=sys.argv[3], wrap=True, max_width_chars=44, justify=Gtk.Justification.CENTER))
+bar = Gtk.ProgressBar(margin_top=8)
+box.add(bar)
+window.add(box)
+window.connect("destroy", Gtk.main_quit)
+def read(*_):
+    lines = os.read(0, 4096).split()
+    if not lines:
+        Gtk.main_quit()
+        return False
+    bar.set_fraction(int(lines[-1]) / 100)
+    return True
+GLib.io_add_watch(0, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, read)
+window.show_all()
+Gtk.main()
+"#;
+
+fn splash() -> Option<crate::SplashWindow> {
+   // A socket, since a write to a closed pipe raises SIGPIPE, and before
+   // Discord's `main` that still ends the process.
+   let (ours, theirs) = UnixStream::pair().ok()?;
+   let mut python = Command::new("python3");
+   python
+      .args(["-I", "-c", SPLASH_PY])
+      .arg(icon())
+      .args([crate::SPLASH_TITLE, crate::SPLASH_BODY])
+      .stdin(Stdio::from(OwnedFd::from(theirs)))
+      .stdout(Stdio::null())
+      .stderr(Stdio::null());
+   let mut child = python.spawn().ok()?;
+   thread::spawn(move || {
+      // It fails without GTK's Python bindings or a display.
+      if !child.wait().is_ok_and(|status| status.success()) {
+         crate::splash_failed();
+      }
+   });
+   Some(Box::new(move |percent| {
+      let line = format!("{percent}\n");
+      // SAFETY: `ours` is open and `line` outlives the call. A window the
+      // user closed only makes it fail.
+      unsafe {
+         libc::send(
+            ours.as_raw_fd(),
+            line.as_ptr().cast(),
+            line.len(),
+            libc::MSG_NOSIGNAL | libc::MSG_DONTWAIT,
+         )
+      };
+   }))
+}
 
 fn pipe_to(mut command: Command, text: &str) -> bool {
    let Ok(mut child) = command
@@ -561,6 +637,10 @@ impl DesktopHost for Host {
 
    fn progress(progress: &Progress<'_>) -> bool {
       self::progress(progress)
+   }
+
+   fn splash() -> Option<crate::SplashWindow> {
+      self::splash()
    }
 
    fn start_tray() {

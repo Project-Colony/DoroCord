@@ -25,6 +25,10 @@ use std::{
       },
    },
    thread,
+   time::{
+      Duration,
+      Instant,
+   },
 };
 
 use phoenix_hook::image::Image;
@@ -716,7 +720,10 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
    let Some(missing) = missing else {
       return;
    };
-   let next = AtomicUsize::new(0);
+   // Nothing is saved after an update of Discord or of the locators, and the
+   // scan then takes up to a minute with no window on screen.
+   let splash = (missing.len() == locators.len()).then(phoenix_ui_desktop::splash);
+   let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
    let workers = thread::available_parallelism()
       .map_or(1, NonZero::get)
       .min(missing.len());
@@ -725,10 +732,27 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
          scope.spawn(|| {
             while let Some(locator) = missing.get(next.fetch_add(1, Ordering::Relaxed)) {
                locator.run(ix);
+               let done = done.fetch_add(1, Ordering::Relaxed) + 1;
+               if let Some(splash) = &splash {
+                  splash.show(done, missing.len());
+               }
             }
          });
       }
    });
+   if let Some(splash) = splash {
+      // Discord's window takes a few seconds more.
+      thread::spawn(move || {
+         let end = Instant::now() + Duration::from_secs(20);
+         while !crate::gpui_theme::radius::DRAWN.load(Ordering::Acquire)
+            && !crate::modal::window_seen()
+            && Instant::now() < end
+         {
+            thread::sleep(Duration::from_millis(100));
+         }
+         drop(splash);
+      });
+   }
 }
 
 /// The saved results, as `locators.json` holds them.

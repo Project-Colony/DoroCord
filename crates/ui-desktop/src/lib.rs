@@ -264,6 +264,12 @@ trait DesktopHost {
       false
    }
 
+   /// Opens the window of a [`Splash`]. The closure sets its bar to a
+   /// percentage, and dropping it closes the window.
+   fn splash() -> Option<SplashWindow> {
+      None
+   }
+
    /// Starts the tray and hotkeys after [`config`] is set.
    fn start_tray() {}
 
@@ -688,6 +694,44 @@ pub fn toast(message: &str) {
    log::info!("[toast] {message}");
    if !in_app(message, None) {
       Os::notify("DoroCord", message);
+   }
+}
+
+type SplashWindow = Box<dyn Fn(u8) + Send + Sync>;
+
+const SPLASH_TITLE: &str = "Getting DoroCord ready";
+const SPLASH_BODY: &str =
+   "After an update, DoroCord reads through Discord once. This can take a minute.";
+
+/// The progress of a slow start, in a small window while Discord has none.
+/// Dropping it closes the window.
+pub struct Splash(Option<SplashWindow>);
+
+/// Opens a [`Splash`]. Where no window opens, one notification says the same.
+#[must_use]
+pub fn splash() -> Splash {
+   let window = Os::splash();
+   if window.is_none() {
+      splash_failed();
+   }
+   Splash(window)
+}
+
+/// Off the caller's thread, since a notification server may be slow to answer
+/// and Discord waits for the scan. Windows would show it only once Discord is
+/// up, from the tray.
+fn splash_failed() {
+   if !cfg!(windows) {
+      std::thread::spawn(|| Os::notify(SPLASH_TITLE, SPLASH_BODY));
+   }
+}
+
+impl Splash {
+   /// Moves the bar to `done` of `total`.
+   pub fn show(&self, done: usize, total: usize) {
+      if let Some(set) = &self.0 {
+         set(u8::try_from(done.min(total) * 100 / total.max(1)).unwrap_or(100));
+      }
    }
 }
 
