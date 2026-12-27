@@ -144,6 +144,16 @@ pub fn restart() -> Result<(), String> {
    let launcher = phoenix_ui_desktop::launcher().ok_or("the DoroCord launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
+   // `exit` runs every library's exit handlers while Discord's other threads
+   // still draw. NVIDIA's driver frees what they draw with, so Discord crashed
+   // and its window hung until the core was written.
+   #[cfg(target_os = "linux")]
+   {
+      crate::safe_mode::clean_exit();
+      // SAFETY: ends the process at once and touches none of its memory.
+      unsafe { libc::_exit(0) }
+   }
+   #[cfg(not(target_os = "linux"))]
    std::process::exit(0);
 }
 
