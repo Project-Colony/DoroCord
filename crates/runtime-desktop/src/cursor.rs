@@ -15,16 +15,20 @@ use std::path::{
    Path,
    PathBuf,
 };
-#[cfg(target_os = "linux")] use std::time::Duration;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::time::Duration;
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use phoenix_ui_desktop::PointerImage as Cursor;
 
 const FOLDER: &str = "stickers/cursor";
 /// Windows lists 15 pointers.
-const ROLES: usize = 15;
-#[cfg(target_os = "linux")]
+const ROLES: usize = phoenix_ui_desktop::POINTERS;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const MAX_FILE: u64 = 4 << 20;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const MAX_SIDE: usize = 256;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const MAX_FRAMES: usize = 128;
 
 /// The cursor files in `folder`, by their place in Windows' list.
@@ -71,6 +75,8 @@ pub fn install(home: &Path) {
    }
    #[cfg(windows)]
    let done = windows::install(files);
+   #[cfg(target_os = "macos")]
+   let done = phoenix_ui_desktop::cursor::install(files.map(|file| read(&file?)));
    #[cfg(target_os = "linux")]
    let done = {
       let cursors = files.map(|file| read(&file?));
@@ -86,7 +92,7 @@ pub fn install(home: &Path) {
    }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn read(path: &Path) -> Option<Cursor> {
    // Follows links, as the read does.
    let small = std::fs::metadata(path)
@@ -104,37 +110,26 @@ fn read(path: &Path) -> Option<Cursor> {
    cursor
 }
 
-#[cfg(target_os = "linux")]
-/// A cursor file: its frames as premultiplied BGRA, each with how long it
-/// shows.
-#[derive(Debug, PartialEq, Eq)]
-struct Cursor {
-   width:  usize,
-   height: usize,
-   hot:    [u16; 2],
-   frames: Vec<(Vec<u8>, Duration)>,
-}
-
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
    Some(u16::from_le_bytes(
       bytes.get(at..at.checked_add(2)?)?.try_into().ok()?,
    ))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
    Some(u32::from_le_bytes(
       bytes.get(at..at.checked_add(4)?)?.try_into().ok()?,
    ))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn usize_at(bytes: &[u8], at: usize) -> Option<usize> {
    usize::try_from(u32_at(bytes, at)?).ok()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// The RIFF chunks in `bytes`, each its name and content.
 fn chunks(bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
    let mut at = 0;
@@ -148,7 +143,7 @@ fn chunks(bytes: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
    })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// Reads an `.ani` or `.cur` file, `None` when it is neither or holds PNG
 /// images.
 fn parse(bytes: &[u8]) -> Option<Cursor> {
@@ -217,7 +212,7 @@ fn parse(bytes: &[u8]) -> Option<Cursor> {
    cursor
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 /// The first image of a `.cur` file: its size, hot spot and pixels as
 /// premultiplied BGRA.
 fn image(icon: &[u8]) -> Option<([usize; 2], [u16; 2], Vec<u8>)> {
@@ -290,7 +285,7 @@ fn image(icon: &[u8]) -> Option<([usize; 2], [u16; 2], Vec<u8>)> {
    Some(([width, height], hot, out))
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
    use super::*;
 

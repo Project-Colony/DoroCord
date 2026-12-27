@@ -11,6 +11,13 @@ use std::{
       c_void,
    },
    io::Write as _,
+   os::{
+      fd::{
+         AsRawFd as _,
+         OwnedFd,
+      },
+      unix::net::UnixStream,
+   },
    path::{
       Path,
       PathBuf,
@@ -87,7 +94,8 @@ fn osascript(line: &str, title: &str, body: &str) -> Option<String> {
       .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-const AGENT_LABEL: &str = "tools.sunbird.launcher";
+/// The bundle ID `dorocord-macos.sh` gives `DoroCord.app`.
+const AGENT_LABEL: &str = "io.github.project-colony.dorocord";
 
 fn launch_agent() -> Option<PathBuf> {
    std::env::var_os("HOME")
@@ -100,6 +108,109 @@ fn xml_text(text: &str) -> String {
       .replace('&', "&amp;")
       .replace('<', "&lt;")
       .replace('>', "&gt;")
+}
+
+const PICTURE: &[u8] = include_bytes!("dorocord.png");
+
+/// The window of a [`crate::Splash`], run by the system's JavaScript, since a
+/// window of Discord's own process would start `AppKit` before Discord does.
+/// Takes the picture's path, the title, the text and `AppKit`'s number for
+/// centered text, reads percentages and closes when its stdin does.
+const SPLASH_JS: &str = r"
+ObjC.import('Cocoa');
+ObjC.bindFunction('fcntl', ['int', ['int', 'int', 'int']]);
+ObjC.bindFunction('read', ['long', ['int', 'void *', 'unsigned long']]);
+function run(argv) {
+   const app = $.NSApplication.sharedApplication;
+   app.setActivationPolicy($.NSApplicationActivationPolicyAccessory);
+   const window = $.NSWindow.alloc.initWithContentRectStyleMaskBackingDefer(
+      $.NSMakeRect(0, 0, 320, 300), $.NSWindowStyleMaskTitled | $.NSWindowStyleMaskFullSizeContentView,
+      $.NSBackingStoreBuffered, false);
+   window.titleVisibility = $.NSWindowTitleHidden;
+   window.titlebarAppearsTransparent = true;
+   window.movableByWindowBackground = true;
+   const view = window.contentView;
+   const picture = $.NSImageView.alloc.initWithFrame($.NSMakeRect(96, 150, 128, 128));
+   picture.image = $.NSImage.alloc.initWithContentsOfFile(argv[0]);
+   view.addSubview(picture);
+   const label = (text, y, height, font) => {
+      const field = $.NSTextField.wrappingLabelWithString(text);
+      field.frame = $.NSMakeRect(24, y, 272, height);
+      field.alignment = Number(argv[3]);
+      field.font = font;
+      view.addSubview(field);
+   };
+   label(argv[1], 112, 28, $.NSFont.boldSystemFontOfSize(18));
+   label(argv[2], 58, 48, $.NSFont.systemFontOfSize(13));
+   const bar = $.NSProgressIndicator.alloc.initWithFrame($.NSMakeRect(28, 24, 264, 20));
+   bar.indeterminate = false;
+   bar.minValue = 0;
+   bar.maxValue = 100;
+   view.addSubview(bar);
+   window.center;
+   window.orderFrontRegardless;
+   $.fcntl(0, 4, 4);
+   const buffer = $.NSMutableData.dataWithLength(256);
+   for (;;) {
+      const event = app.nextEventMatchingMaskUntilDateInModeDequeue(
+         $.NSEventMaskAny, $.NSDate.dateWithTimeIntervalSinceNow(0.1), $.NSDefaultRunLoopMode, true);
+      if (!event.isNil()) app.sendEvent(event);
+      const got = Number($.read(0, buffer.mutableBytes, 256));
+      if (got === 0) return;
+      if (got > 0) {
+         const text = $.NSString.alloc.initWithDataEncoding(
+            buffer.subdataWithRange($.NSMakeRange(0, got)), $.NSUTF8StringEncoding).js;
+         bar.doubleValue = Number(text.trim().split('\n').pop());
+      }
+   }
+}
+";
+
+fn splash() -> Option<crate::SplashWindow> {
+   const SOL_SOCKET: i32 = 0xFFFF;
+   const SO_NOSIGPIPE: i32 = 0x1022;
+   /// `NSTextAlignmentCenter`, which differs between the two and which the
+   /// JavaScript bridge has wrong on Apple silicon.
+   const CENTER: &str = if cfg!(target_arch = "aarch64") { "1" } else { "2" };
+
+   let picture = std::env::temp_dir().join("dorocord-splash.png");
+   std::fs::write(&picture, PICTURE).ok()?;
+   let (ours, theirs) = UnixStream::pair().ok()?;
+   let yes = 1i32;
+   // SAFETY: an open socket and an `int` option. Without it, writing to a
+   // window that is gone raises SIGPIPE, which before Discord's `main` still
+   // ends the process.
+   let kept = unsafe {
+      setsockopt(
+         ours.as_raw_fd(),
+         SOL_SOCKET,
+         SO_NOSIGPIPE,
+         (&raw const yes).cast(),
+         size_of::<i32>().try_into().ok()?,
+      )
+   };
+   if kept != 0 || ours.set_nonblocking(true).is_err() {
+      return None;
+   }
+   let mut child = Command::new("/usr/bin/osascript")
+      .env_remove("DYLD_INSERT_LIBRARIES")
+      .args(["-l", "JavaScript", "-e", SPLASH_JS])
+      .arg(&picture)
+      .args([crate::SPLASH_TITLE, crate::SPLASH_BODY, CENTER])
+      .stdin(Stdio::from(OwnedFd::from(theirs)))
+      .stdout(Stdio::null())
+      .stderr(Stdio::null())
+      .spawn()
+      .ok()?;
+   thread::spawn(move || {
+      if !child.wait().is_ok_and(|status| status.success()) {
+         crate::splash_failed();
+      }
+   });
+   // A full or closed socket only leaves the bar where it is.
+   Some(Box::new(move |percent| {
+      let _ = (&ours).write(format!("{percent}\n").as_bytes());
+   }))
 }
 
 const fn platform(message: String) -> Error {
@@ -135,16 +246,16 @@ impl DesktopHost for Host {
       .is_some_and(|button| button == "Yes")
    }
 
-   /// `$SUNBIRD`, which `sunbird-macos.sh` sets in the copy's
-   /// `LSEnvironment`, else where it installs `Sunbird.app`.
+   /// `$SUNBIRD`, which `dorocord-macos.sh` sets in the copy's
+   /// `LSEnvironment`, else where it installs `DoroCord.app`.
    fn launcher() -> Option<PathBuf> {
       let home = std::env::var_os("HOME").map(PathBuf::from);
       std::env::var_os("SUNBIRD")
          .map(PathBuf::from)
          .into_iter()
-         .chain([PathBuf::from("/Applications/Sunbird.app")])
-         .chain(home.map(|home| home.join("Applications/Sunbird.app")))
-         .find(|app| app.join("Contents/MacOS/sunbird").is_file())
+         .chain([PathBuf::from("/Applications/DoroCord.app")])
+         .chain(home.map(|home| home.join("Applications/DoroCord.app")))
+         .find(|app| app.join("Contents/MacOS/dorocord").is_file())
    }
 
    fn set_autostart(mode: Autostart) -> Result<(), Error> {
@@ -158,7 +269,7 @@ impl DesktopHost for Host {
          };
       }
       let app =
-         Self::launcher().ok_or_else(|| platform("Sunbird.app is not installed".to_owned()))?;
+         Self::launcher().ok_or_else(|| platform("DoroCord.app is not installed".to_owned()))?;
       let plist = format!(
          "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST \
           1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist \
@@ -265,6 +376,10 @@ impl DesktopHost for Host {
       if let Err(err) = spawn_reaped(&mut script) {
          log::debug!("notify: {err}");
       }
+   }
+
+   fn splash() -> Option<crate::SplashWindow> {
+      splash()
    }
 
    fn start_tray() {
@@ -435,6 +550,13 @@ unsafe extern "C" {
 
 unsafe extern "C" {
    fn pthread_main_np() -> i32;
+   fn setsockopt(
+      socket: i32,
+      level: i32,
+      name: i32,
+      value: *const c_void,
+      len: u32,
+   ) -> i32;
    static _dispatch_main_q: c_void;
    fn dispatch_async_f(
       queue: *const c_void,
@@ -489,10 +611,12 @@ msg_send!(send_f64(arg: f64) -> Id);
 msg_send!(send_str(arg: *const c_char) -> Id);
 msg_send!(send_cstr() -> *const c_char);
 msg_send!(send_monitor(mask: u64, handler: *const Block) -> Id);
-msg_send!(send_symbol(name: Id, description: Id) -> Id);
+msg_send!(send_data(bytes: *const u8, len: usize) -> Id);
+msg_send!(send_size(size: input::Point) -> ());
 msg_send!(send_item(title: Id, action: Sel, key: Id) -> Id);
 msg_send!(send_tag() -> isize);
 
+pub mod cursor;
 pub mod input;
 
 /// An autoreleased `NSString`, stripping interior NUL bytes so `AppKit` calls
@@ -657,18 +781,25 @@ unsafe fn start_status_item() -> Id {
          sel(c"retain"),
       );
       let button = send(item, sel(c"button"));
-      let image = send_symbol(
-         class(c"NSImage"),
-         sel(c"imageWithSystemSymbolName:accessibilityDescription:"),
-         ns_string("bird"),
-         ns_string("Sunbird"),
+      let image = send_id(
+         send(class(c"NSImage"), sel(c"alloc")),
+         sel(c"initWithData:"),
+         send_data(
+            class(c"NSData"),
+            sel(c"dataWithBytes:length:"),
+            PICTURE.as_ptr(),
+            PICTURE.len(),
+         ),
       );
       if image.is_null() {
-         send_id(button, sel(c"setTitle:"), ns_string("Sunbird"));
+         send_id(button, sel(c"setTitle:"), ns_string("DoroCord"));
       } else {
+         // The menu bar's own icons are 18 points high.
+         send_size(image, sel(c"setSize:"), input::Point { x: 18.0, y: 18.0 });
          send_id(button, sel(c"setImage:"), image);
+         send_unit(image, sel(c"release"));
       }
-      send_id(button, sel(c"setToolTip:"), ns_string("Sunbird"));
+      send_id(button, sel(c"setToolTip:"), ns_string("DoroCord"));
       send_id(item, sel(c"setMenu:"), menu);
       item
    }
@@ -698,7 +829,7 @@ unsafe fn tray_menu() -> Id {
       let menu = send_id(
          send(class(c"NSMenu"), sel(c"alloc")),
          sel(c"initWithTitle:"),
-         ns_string("Sunbird"),
+         ns_string("DoroCord"),
       );
       for (at, entry) in TrayAction::MENU.iter().enumerate() {
          let menu_item = entry.map_or_else(
@@ -736,7 +867,7 @@ struct Shortcut {
    run:       fn(),
 }
 
-/// Sunbird's shortcuts while Discord is focused: Command-Shift-X opens its
+/// `DoroCord`'s shortcuts while Discord is focused: Command-Shift-X opens its
 /// `DevTools`, which Discord leaves free. Matched by physical key code so
 /// non-Latin layouts (Russian, Greek, etc.) trigger the same key.
 const KVK_ANSI_X: u16 = 0x07;

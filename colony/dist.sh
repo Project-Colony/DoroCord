@@ -20,11 +20,11 @@ jq -r '.[] | "\(.name).\(.format // "js")"' "$out/index.json" | while IFS= read 
 zip=$(cd "$out" && pwd)/plugins.zip
 (cd "$pack" && zip -q -0 -X -r "$zip" plugins)
 cp web/plugins/libphoenix-linux-*.so web/plugins/shader-background-linux-x86_64.so "$out/"
-for dll in web/plugins/phoenix-windows-*.dll; do [ ! -e "$dll" ] || cp "$dll" "$out/"; done
-cp scripts/dorocord-linux.sh scripts/install-discord.sh crates/ui-desktop/src/dorocord.png "$@" "$out/"
+for file in web/plugins/phoenix-windows-*.dll web/plugins/libphoenix-macos-*.dylib; do [ ! -e "$file" ] || cp "$file" "$out/"; done
+cp scripts/dorocord-linux.sh scripts/dorocord-macos.sh scripts/install-discord.sh crates/ui-desktop/src/dorocord.png "$@" "$out/"
 jq -e '.launcher_crcs == {} and .discord_loaders == {}' "$out/version.json" >/dev/null || fail 'version.json lists launchers or old loaders'
 loader=$(jq -r .loader "$out/version.json")
-for f in "$out"/libphoenix-*.so "$out"/phoenix-*.dll; do
+for f in "$out"/libphoenix-*.so "$out"/libphoenix-*.dylib "$out"/phoenix-*.dll; do
    [ ! -e "$f" ] || grep -qaF "phoenix-version:$loader;" "$f" || fail "$f is not loader $loader"
 done
 sum=$(sha256sum "$out/shader-background-linux-x86_64.so")

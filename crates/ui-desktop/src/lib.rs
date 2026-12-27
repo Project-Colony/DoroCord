@@ -32,6 +32,7 @@ use std::{
 #[cfg(target_os = "linux")] use linux::Host as Os;
 #[cfg(target_os = "macos")] use macos::Host as Os;
 #[cfg(target_os = "macos")] pub use macos::bundle_info;
+#[cfg(target_os = "macos")] pub use macos::cursor;
 #[cfg(target_os = "macos")] pub use macos::input;
 #[cfg(target_os = "macos")] pub use macos::redraw_windows;
 #[cfg(windows)] use windows::Host as Os;
@@ -286,7 +287,7 @@ trait DesktopHost {
    }
 
    /// The installed `DoroCord` launcher that starts Discord with the loader:
-   /// `dorocord.exe`, the Linux `dorocord` script, or `Sunbird.app`.
+   /// `dorocord.exe`, the Linux `dorocord` script, or `DoroCord.app`.
    fn launcher() -> Option<PathBuf> {
       None
    }
@@ -695,6 +696,19 @@ pub fn toast(message: &str) {
    if !in_app(message, None) {
       Os::notify("DoroCord", message);
    }
+}
+
+/// How many mouse pointers Windows lists, which cursor packs follow.
+pub const POINTERS: usize = 15;
+
+/// A mouse pointer of the user's, its frames as premultiplied BGRA, each with
+/// how long it shows.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PointerImage {
+   pub width:  usize,
+   pub height: usize,
+   pub hot:    [u16; 2],
+   pub frames: Vec<(Vec<u8>, std::time::Duration)>,
 }
 
 type SplashWindow = Box<dyn Fn(u8) + Send + Sync>;

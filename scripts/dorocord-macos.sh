@@ -1,25 +1,23 @@
 #!/bin/sh
-# Installs Sunbird for Desktop Phoenix on macOS: a Sunbird app in
+# Installs DoroCord for Desktop Phoenix on macOS: a DoroCord app in
 # /Applications (~/Applications for accounts that can't write there) that starts a re-signed copy of Discord Phoenix with the
 # loader inserted. Discord's own app stays untouched, so its updates never undo
-# Sunbird, and the copy is rebuilt whenever Discord changes.
+# DoroCord, and the copy is rebuilt whenever Discord changes.
 #
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- "/path/to/Discord Development.app"
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- --uninstall
-#   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- --channel prerelease
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-macos.sh | sh
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-macos.sh | sh -s -- "/path/to/Discord Development.app"
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-macos.sh | sh -s -- --uninstall
+#   curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-macos.sh | sh -s -- --channel prerelease
 #
-# The launcher runs a newer copy of this with --launcher-only, which rewrites
-# Sunbird.app where it is and keeps the loader it has.
+# --launcher-only rewrites DoroCord.app where it is and keeps the loader it
+# has. Nothing runs it automatically: rerun the installer to update.
 #
-# --channel stable|prerelease (or SUNBIRD_CHANNEL) picks where Sunbird updates
-# from and saves it in launcher.conf, where Sunbird's settings switch it too.
+# --channel stable|prerelease (or SUNBIRD_CHANNEL) picks where DoroCord updates
+# from and saves it in launcher.conf, where DoroCord's settings switch it too.
 # Running this again with --channel stable is how a prerelease that won't
 # start goes back.
 #
-# SUNBIRD_SITE points it at a local server for testing. SUNBIRD_APP names
-# the existing Sunbird.app a --launcher-only refresh rewrites, for when
-# both install locations exist.
+# SUNBIRD_SITE points it at a local server for testing.
 #
 # Phoenix is signed with the hardened runtime, which ignores
 # DYLD_INSERT_LIBRARIES and refuses libraries Discord did not sign. The copy is
@@ -27,8 +25,8 @@
 # groups) can't come along, so the copy may ask you to log in once.
 set -eu
 
-site=${SUNBIRD_SITE:-https://assets.sunbird.tools}
-home="$HOME/Library/Application Support/Sunbird"
+site=${SUNBIRD_SITE:-https://github.com/Project-Colony/DoroCord/releases/latest/download}
+home="$HOME/Library/Application Support/DoroCord"
 launcher_only=
 channel=${SUNBIRD_CHANNEL:-}
 while :; do
@@ -46,48 +44,27 @@ done
 case $channel in
    '' | stable | prerelease) ;;
    *)
-      echo "There is no Sunbird channel named '$channel'. Use stable or prerelease." >&2
+      echo "There is no DoroCord channel named '$channel'. Use stable or prerelease." >&2
       exit 1
       ;;
 esac
-# /Applications is writable by admin accounts only. A refresh keeps Sunbird.app
-# where it is, or where SUNBIRD_APP names when both locations exist.
-app=
-if [ -n "$launcher_only" ] && [ -n "${SUNBIRD_APP:-}" ]; then
-   # An explicit destination fails closed: never rewrite a different
-   # bundle than the one the caller selected and checked.
-   case $SUNBIRD_APP in
-      /Applications/Sunbird.app | "$HOME"/Applications/Sunbird.app)
-         if [ -d "$SUNBIRD_APP" ]; then
-            app=$SUNBIRD_APP
-         else
-            echo "Sunbird.app is gone from $SUNBIRD_APP; not refreshing another bundle." >&2
-            exit 1
-         fi
-         ;;
-      *)
-         echo "SUNBIRD_APP must name /Applications/Sunbird.app or ~/Applications/Sunbird.app, not $SUNBIRD_APP" >&2
-         exit 1
-         ;;
-   esac
-fi
-if [ -z "$app" ]; then
-   if [ -n "$launcher_only" ] && [ -d /Applications/Sunbird.app ]; then
-      app=/Applications/Sunbird.app
-   elif [ -n "$launcher_only" ] && [ -d "$HOME/Applications/Sunbird.app" ]; then
-      app="$HOME/Applications/Sunbird.app"
-   elif [ -w /Applications ]; then
-      app=/Applications/Sunbird.app
-   else
-      app="$HOME/Applications/Sunbird.app"
-   fi
+# /Applications is writable by admin accounts only. A refresh keeps DoroCord.app
+# where it is.
+if [ -n "$launcher_only" ] && [ -d /Applications/DoroCord.app ]; then
+   app=/Applications/DoroCord.app
+elif [ -n "$launcher_only" ] && [ -d "$HOME/Applications/DoroCord.app" ]; then
+   app="$HOME/Applications/DoroCord.app"
+elif [ -w /Applications ]; then
+   app=/Applications/DoroCord.app
+else
+   app="$HOME/Applications/DoroCord.app"
 fi
 
 if [ "${1:-}" = --uninstall ]; then
-   # The login item Sunbird's settings add (`crates/ui-desktop/src/macos.rs`).
-   rm -rf "$home" /Applications/Sunbird.app "$HOME/Applications/Sunbird.app" \
-      "$HOME/Library/LaunchAgents/tools.sunbird.launcher.plist"
-   echo "Sunbird is uninstalled. Discord itself was not changed."
+   # The login item DoroCord's settings add (`crates/ui-desktop/src/macos.rs`).
+   rm -rf "$home" /Applications/DoroCord.app "$HOME/Applications/DoroCord.app" \
+      "$HOME/Library/LaunchAgents/io.github.project-colony.dorocord.plist"
+   echo "DoroCord is uninstalled. Discord itself was not changed."
    exit 0
 fi
 
@@ -110,7 +87,7 @@ esac
 # DYLD_INSERT_LIBRARIES splits on colons, and the launcher quotes the rest.
 case $home in
    *[:\"\$\`\\\']*)
-      echo "Sunbird can't be installed under $home: it has a colon or quote." >&2
+      echo "DoroCord can't be installed under $home: it has a colon or quote." >&2
       exit 1
       ;;
 esac
@@ -128,7 +105,7 @@ is_phoenix() {
    return 1
 }
 
-script="curl -fsSL $site/plugins/sunbird-macos.sh | sh -s --"
+script="curl -fsSL $site/dorocord-macos.sh | sh -s --"
 discord=${1:-}
 if [ -n "$discord" ] && ! is_phoenix "$discord"; then
    echo "$discord is not Discord Phoenix. Pass the path of Discord Phoenix's app:" >&2
@@ -158,7 +135,7 @@ if [ -z "$discord" ]; then
          done
          /usr/bin/mdfind "kMDItemCFBundleIdentifier == 'com.discord.DesktopGpui' || kMDItemCFBundleIdentifier == 'com.hnc.Discord*'"
       } 2>/dev/null | while IFS= read -r path; do
-         # Not Sunbird's own copy.
+         # Not DoroCord's own copy.
          [ "${path#"$home"/}" = "$path" ] || continue
          if is_phoenix "$path"; then
             (cd "$path" && pwd -P)
@@ -228,23 +205,24 @@ echo "Using Discord Phoenix at $discord"
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 
 # An earlier install may have used the other folder.
-for other in /Applications/Sunbird.app "$HOME/Applications/Sunbird.app"; do
+for other in /Applications/DoroCord.app "$HOME/Applications/DoroCord.app"; do
    [ -n "$launcher_only" ] || [ "$other" = "$app" ] || rm -rf "$other"
 done
 mkdir -p "$home" "$app/Contents/MacOS" "$app/Contents/Resources"
 
-# The launcher brings the loader up to the site's version and the copy up to
-# Discord's before each start, and keeps what it has when offline. Each run
-# downloads and copies to its own name, so two starts at once never use a
-# half-written file. It is written beside and renamed into place, since a
-# running launcher may be what rewrites it.
-cat >"$app/Contents/MacOS/sunbird.new" <<EOF
+# The launcher never downloads: the installer fetches the loader once (--update
+# with SUNBIRD_INSTALLING=1) and DoroCord's Updater replaces it after checking
+# its signature. The launcher only brings the copy up to Discord's own app. Each
+# run copies to its own name, so two starts at once never use a half-written
+# file. It is written beside and renamed into place, since a running launcher
+# may be what rewrites it.
+cat >"$app/Contents/MacOS/dorocord.new" <<EOF
 #!/bin/sh
 home=$(q "$home")
 site=$(q "$site")
 discord=$(q "$discord")
 app=$(q "$app")
-copy="\$home/Sunbird.app"
+copy="\$home/DoroCord.app"
 data=
 # Discord's own installer adds a phoenix-<version> folder for each build and
 # deletes old ones, so a saved build there gives way to the newest one.
@@ -258,7 +236,7 @@ case \$discord in
       done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
       [ -n "\$newest" ] && discord=\$builds/phoenix-\$newest/\$rest
       # Phoenix keeps such an install's data in <root>/phoenix only while it
-      # runs from there, and the copy runs from Sunbird's home.
+      # runs from there, and the copy runs from DoroCord's home.
       if [ -e "\$builds/installer.db" ] || [ -e "\$builds/install-state" ]; then
          data=\$builds/phoenix
       fi
@@ -277,8 +255,9 @@ esac
 [ "\$(/usr/sbin/sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] || arch=x86_64
 loader_fits() { /usr/bin/file -b "\$home/libphoenix.dylib" 2>/dev/null | grep -q "\$arch"; }
 # Bumped when the copy's branding changes, so existing copies are rebuilt.
-brand=4
-fetch() { /usr/bin/curl -fsSL --proto $proto --proto-redir =https "\$@" 2>/dev/null; }
+brand=1
+# Only the installer's --update run downloads; a start makes no request, whatever calls fetch.
+fetch() { [ -n "\${SUNBIRD_INSTALLING:-}" ] && /usr/bin/curl -fsSL --proto $proto --proto-redir =https "\$@" 2>/dev/null; }
 # CRC-32 as version.json lists it: gzip's trailer holds it, little-endian.
 crc32() { gzip -c <"\$1" | tail -c8 | od -An -N4 -tu4 | tr -d ' \\n'; }
 # "<release> <version> <crc>" of the loader version.json's discord_loaders
@@ -299,7 +278,7 @@ mapped() {
       }
       END { if (release != "" && version != "" && crc != "") print release, version, crc }'
 }
-# A bundle's build as Sunbird's runtime reads it: the release and build
+# A bundle's build as DoroCord's runtime reads it: the release and build
 # number, or the build alone once it carries the release (2.0.100825).
 bundle_build() {
    short=\$(/usr/bin/plutil -extract CFBundleShortVersionString raw "\$1/Contents/Info.plist" 2>/dev/null) &&
@@ -321,17 +300,17 @@ version_gt() {
    }'
 }
 fail() {
-   /usr/bin/osascript -e 'on run argv' -e 'display alert "Sunbird" message (item 1 of argv)' \\
+   /usr/bin/osascript -e 'on run argv' -e 'display alert "DoroCord" message (item 1 of argv)' \\
       -e 'end run' -- "\$1" >/dev/null 2>&1
    echo "\$1" >&2
    exit 1
 }
 
-# Sunbird's settings write this into the runtime's home; a loader that is
+# DoroCord's settings write this into the runtime's home; a loader that is
 # already here is kept when they turn updates off. --update always checks.
 conf="\${data:-\${LIBDISCORD_DATA_DIR:-\$HOME/Library/Application Support/libdiscord}}/sunbird/launcher.conf"
 # The update channel is launcher.conf's, or SUNBIRD_CHANNEL's (the installer's
-# --channel), which is saved there for Sunbird's settings and later starts. It
+# --channel), which is saved there for DoroCord's settings and later starts. It
 # is unset after, so a restart follows a switch made in the settings since.
 channel=\$(sed -n 's/^ *channel *= *//p' "\$conf" 2>/dev/null | tail -n 1 | tr -d ' \\r')
 [ "\$channel" = prerelease ] || channel=stable
@@ -348,8 +327,8 @@ case \${SUNBIRD_CHANNEL:-} in
    *) echo "Ignoring SUNBIRD_CHANNEL=\$SUNBIRD_CHANNEL, which is neither stable nor prerelease." >&2 ;;
 esac
 unset SUNBIRD_CHANNEL
-# The icon Sunbird's settings chose: an image they drew beside the config as
-# icon-<crc>.icns, Discord's own, or Sunbird's mark.
+# The icon DoroCord's settings chose: an image they drew beside the config as
+# icon-<crc>.icns, Discord's own, or DoroCord's mark.
 icon=\$(sed -n 's/^ *icon *= *//p' "\$conf" 2>/dev/null | tail -n 1 | tr -d ' \\r')
 icns=
 case \$icon in
@@ -362,7 +341,7 @@ case \$icon in
    discord) ;;
    *) icon= ;;
 esac
-# Empty for Sunbird's mark, so copies from before the setting need no rebuild.
+# Empty for DoroCord's mark, so copies from before the setting need no rebuild.
 icon_stamp=\$icon\${icns:+ \${icns##*/}}
 base=\$site
 [ "\$channel" = prerelease ] && base=\$site/prerelease
@@ -378,23 +357,6 @@ if [ "\${1:-}" = --update ] || ! loader_fits || [ "\$have" != "\$channel" ] ||
    manifest=\$(fetch --max-time 5 "\$base/version.json")
    version=\$(printf '%s\\n' "\$manifest" | sed -n 's/.*"loader": *"\([^"]*\)".*/\1/p')
 fi
-# A changed installer on the site rewrites this launcher, and the new one
-# carries on with this start. Any failure keeps this one.
-crc=\$(printf '%s\\n' "\$manifest" | sed -n 's/.*"sunbird-macos.sh": *\([0-9]*\).*/\1/p')
-if [ -n "\$crc" ] && [ "\${1:-}" != --update ] && [ -z "\${SUNBIRD_SELF_UPDATED:-}" ] &&
-   ! grep -qx 'auto_update=false' "\$conf" 2>/dev/null &&
-   [ -w "\$app/Contents" ] && [ -w "\$app/Contents/MacOS" ] &&
-   [ "\$crc" != "\$(cat "\$home/installer.crc" 2>/dev/null)" ]; then
-   tmp=\$(mktemp "\$home/installer.XXXXXX")
-   if fetch --max-time 30 -o "\$tmp" "\$base/plugins/sunbird-macos.sh" &&
-      [ "\$(head -c 9 "\$tmp")" = '#!/bin/sh' ] && [ "\$(crc32 "\$tmp")" = "\$crc" ] &&
-      SUNBIRD_SITE=\$site SUNBIRD_APP=\$app sh "\$tmp" --launcher-only "\$discord" >/dev/null 2>&1; then
-      rm -f "\$tmp"
-      exec env SUNBIRD_SELF_UPDATED=1 "\$app/Contents/MacOS/sunbird" "\$@"
-   fi
-   rm -f "\$tmp"
-fi
-unset SUNBIRD_SELF_UPDATED
 # An explicit build choice in install-discord.sh takes precedence over
 # an update in the copy until the chosen app has been copied successfully.
 newer_copy() {
@@ -410,7 +372,7 @@ if newer_copy; then
    build=\$(bundle_build "\$copy")
 fi
 case \$build in *[!0-9.]* | .* | *.) build= ;; esac
-from=\$base/plugins/libphoenix-macos-\$arch.dylib
+from=\$base/libphoenix-macos-\$arch.dylib
 want=\$(printf '%s\\n' "\$manifest" | sed -n "s/.*\"libphoenix-macos-\$arch.dylib\": *\([0-9]*\).*/\1/p")
 old=
 [ -n "\$build" ] && [ -n "\$version" ] && old=\$(mapped "\$build" "macos-\$arch")
@@ -426,7 +388,7 @@ case \$old in
       esac
       ;;
 esac
-if [ -n "\$version" ] && { ! loader_fits || [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; }; then
+if [ -n "\$version" ] && { [ "\${1:-}" = --update ] || ! loader_fits || [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; }; then
    # dyld refuses to start Discord when the inserted library isn't one, so a
    # captive portal's page must never replace it.
    tmp=\$(mktemp "\$home/libphoenix.dylib.XXXXXX")
@@ -436,10 +398,14 @@ if [ -n "\$version" ] && { ! loader_fits || [ "\$version" != "\$(cat "\$home/ver
       echo "\$version" >"\$home/version"
    else
       rm -f "\$tmp"
+      [ "\${1:-}" != --update ] || exit 1
    fi
 fi
-[ "\${1:-}" = --update ] && exit 0
-[ -d "\$discord" ] || fail "Discord Phoenix is gone from \$discord. Run the Sunbird installer again."
+if [ "\${1:-}" = --update ]; then
+   [ -n "\$version" ] && [ -f "\$home/libphoenix.dylib" ]
+   exit \$?
+fi
+[ -d "\$discord" ] || fail "Discord Phoenix is gone from \$discord. Run the DoroCord installer again."
 
 # Rebuilt when Discord's executable changed, or when the copy lost its ad hoc
 # signature, which Discord's updater would put back. An update the updater
@@ -449,7 +415,7 @@ needs_rebuild() {
       ! /usr/bin/codesign -dv "\$copy" 2>&1 | grep -q 'Signature=adhoc'
 }
 # A new icon alone waits for Discord to quit: it runs from the copy, which a
-# rebuild replaces, and Sunbird shows the icon in the Dock meanwhile.
+# rebuild replaces, and DoroCord shows the icon in the Dock meanwhile.
 needs_icon() {
    [ "\$icon_stamp" != "\$(cat "\$home/icon.stamp" 2>/dev/null)" ] &&
       ! /bin/ps -axo comm= | grep -qxF "\$copy/Contents/MacOS/\$exe"
@@ -476,20 +442,20 @@ if needs_rebuild || needs_icon; then
       if newer_copy; then
          source=\$copy
       fi
-      tmp=\$(mktemp -d "\$home/Sunbird.XXXXXX")
-      new="\$tmp/Sunbird.app"
+      tmp=\$(mktemp -d "\$home/DoroCord.XXXXXX")
+      new="\$tmp/DoroCord.app"
       # A clone on APFS, so the copy takes no space until Discord updates.
       if ! /bin/cp -cR "\$source" "\$new" 2>/dev/null; then
          rm -rf "\$new"
          /usr/bin/ditto "\$source" "\$new" || { rm -rf "\$tmp"; fail "Couldn't copy Discord Phoenix."; }
       fi
       /usr/bin/xattr -cr "\$new"
-      # Named and drawn as Sunbird in the Dock, the app switcher and the menu
+      # Named and drawn as DoroCord in the Dock, the app switcher and the menu
       # bar. The bundle id stays Discord's, which its data and login go by. The
       # asset catalog's icon outranks CFBundleIconFile, so its name goes.
       plist="\$new/Contents/Info.plist"
-      /usr/bin/plutil -replace CFBundleName -string Sunbird "\$plist" &&
-         /usr/bin/plutil -replace CFBundleDisplayName -string Sunbird "\$plist" &&
+      /usr/bin/plutil -replace CFBundleName -string DoroCord "\$plist" &&
+         /usr/bin/plutil -replace CFBundleDisplayName -string DoroCord "\$plist" &&
          { /usr/bin/plutil -extract LSEnvironment xml1 -o - "\$plist" >/dev/null 2>&1 ||
             /usr/bin/plutil -insert LSEnvironment -xml '<dict/>' "\$plist"; } &&
          /usr/bin/plutil -replace LSEnvironment.DYLD_INSERT_LIBRARIES -string "\$home/libphoenix.dylib" "\$plist" &&
@@ -499,8 +465,8 @@ if needs_rebuild || needs_icon; then
          else
             /usr/bin/plutil -remove LSEnvironment.LIBDISCORD_DATA_DIR "\$plist" 2>/dev/null || :
          fi ||
-         { rm -rf "\$tmp"; fail "Couldn't configure Sunbird's Info.plist."; }
-      # Sunbird's settings tell the three apart by these names. Discord's own
+         { rm -rf "\$tmp"; fail "Couldn't configure DoroCord's Info.plist."; }
+      # DoroCord's settings tell the three apart by these names. Discord's own
       # icon is put back by name, since a copy rebuilt from itself lost them.
       case \$icon in
          custom) drawn=Custom from=\$icns ;;
@@ -511,7 +477,7 @@ if needs_rebuild || needs_icon; then
                   /usr/bin/plutil -replace \$key -string "\$value" "\$plist"
             done
             ;;
-         *) drawn=Sunbird from=\$home/Sunbird.icns ;;
+         *) drawn=DoroCord from=\$home/DoroCord.icns ;;
       esac
       if [ -n "\$drawn" ] && [ -f "\$from" ]; then
          cp "\$from" "\$new/Contents/Resources/\$drawn.icns"
@@ -546,9 +512,9 @@ case \$icon in
       from=\$(/usr/bin/plutil -extract CFBundleIconFile raw "\$discord/Contents/Info.plist" 2>/dev/null)
       from=\$discord/Contents/Resources/\${from%.icns}.icns
       ;;
-   *) from=\$home/Sunbird.icns ;;
+   *) from=\$home/DoroCord.icns ;;
 esac
-worn=\$app/Contents/Resources/Sunbird.icns
+worn=\$app/Contents/Resources/DoroCord.icns
 if [ -f "\$from" ] && [ -w "\$app/Contents/Resources" ] && ! cmp -s "\$from" "\$worn"; then
    cp "\$from" "\$worn.\$\$" && mv -f "\$worn.\$\$" "\$worn" &&
       /usr/bin/codesign --force --sign - "\$app" >/dev/null 2>&1
@@ -556,11 +522,11 @@ if [ -f "\$from" ] && [ -w "\$app/Contents/Resources" ] && ! cmp -s "\$from" "\$
 fi
 
 [ -f "\$home/libphoenix.dylib" ] ||
-   fail "Sunbird hasn't been downloaded yet. Check your connection and open Sunbird again."
+   fail "DoroCord isn't installed. Run its installer again."
 
 # A second Discord hands off to the running one and exits, so one running
-# without Sunbird, Discord Phoenix itself or the copy, is quit first. One that
-# has Sunbird is brought forward by open.
+# without DoroCord, Discord Phoenix itself or the copy, is quit first. One that
+# has DoroCord is brought forward by open.
 pids= sunbird=
 for pid in \$(/bin/ps -axo pid=,comm= | /usr/bin/awk \
    -v phoenix="\$discord/Contents/MacOS/\$exe" -v copy="\$copy/Contents/MacOS/\$exe" \
@@ -579,65 +545,42 @@ if [ -n "\$pids" ] && [ -z "\$sunbird" ]; then
 fi
 exec /usr/bin/open -a "\$copy" --args "\$@"
 EOF
-chmod +x "$app/Contents/MacOS/sunbird.new"
-mv -f "$app/Contents/MacOS/sunbird.new" "$app/Contents/MacOS/sunbird"
-# The launcher compares this with the site's installer to know when to
-# replace itself. A piped install has no file to hash, so its first start
-# fetches the installer once.
-if [ "${0#*/}" != "$0" ] && [ -f "$0" ]; then
-   gzip -c <"$0" | tail -c8 | od -An -N4 -tu4 | tr -d ' \n' >"$home/installer.crc"
-else
-   rm -f "$home/installer.crc"
-fi
-
-# Sunbird's mark, the dashboard's sun, drawn with AppKit so no image ships.
+chmod +x "$app/Contents/MacOS/dorocord.new"
+mv -f "$app/Contents/MacOS/dorocord.new" "$app/Contents/MacOS/dorocord"
+# DoroCord's picture from the release, in every size an app icon has.
 make_icon() {
    work=$(mktemp -d)
-   /usr/bin/osascript -l JavaScript - "$work/icon.png" >/dev/null 2>&1 <<'JS' || { rm -rf "$work"; return 1; }
-function run(argv) {
-   ObjC.import('AppKit');
-   const size = 1024, center = size / 2, unit = (size / 32) * 0.86;
-   const rep = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
-      null, size, size, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
-   $.NSGraphicsContext.saveGraphicsState;
-   $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(rep));
-   [[14, 0x1e1f22], [12, 0xf59e0b], [5, 0xfff3b0]].forEach(([r, rgb]) => {
-      $.NSColor.colorWithSRGBRedGreenBlueAlpha((rgb >> 16 & 255) / 255, (rgb >> 8 & 255) / 255, (rgb & 255) / 255, 1).setFill;
-      $.NSBezierPath.bezierPathWithOvalInRect($.NSMakeRect(center - r * unit, center - r * unit, 2 * r * unit, 2 * r * unit)).fill;
-   });
-   $.NSGraphicsContext.restoreGraphicsState;
-   rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(argv[0], true);
-}
-JS
-   mkdir "$work/Sunbird.iconset"
+   /usr/bin/curl -fsSL --proto "$proto" --proto-redir =https --max-time 15 -o "$work/icon.png" "$site/dorocord.png" 2>/dev/null ||
+      { rm -rf "$work"; return 1; }
+   mkdir "$work/DoroCord.iconset"
    for size in 16 32 128 256 512; do
-      /usr/bin/sips -z $size $size "$work/icon.png" --out "$work/Sunbird.iconset/icon_${size}x${size}.png" >/dev/null &&
+      /usr/bin/sips -z $size $size "$work/icon.png" --out "$work/DoroCord.iconset/icon_${size}x${size}.png" >/dev/null &&
          /usr/bin/sips -z $((size * 2)) $((size * 2)) "$work/icon.png" \
-            --out "$work/Sunbird.iconset/icon_${size}x${size}@2x.png" >/dev/null || { rm -rf "$work"; return 1; }
+            --out "$work/DoroCord.iconset/icon_${size}x${size}@2x.png" >/dev/null || { rm -rf "$work"; return 1; }
    done
-   /usr/bin/iconutil -c icns "$work/Sunbird.iconset" -o "$1"
+   /usr/bin/iconutil -c icns "$work/DoroCord.iconset" -o "$1"
    status=$?
    rm -rf "$work"
    return $status
 }
 # A refresh reuses the icon drawn at install.
-if [ -n "$launcher_only" ] && [ -f "$home/Sunbird.icns" ]; then
-   cp "$home/Sunbird.icns" "$app/Contents/Resources/Sunbird.icns"
-elif make_icon "$home/Sunbird.icns"; then
-   cp "$home/Sunbird.icns" "$app/Contents/Resources/Sunbird.icns"
+if [ -n "$launcher_only" ] && [ -f "$home/DoroCord.icns" ]; then
+   cp "$home/DoroCord.icns" "$app/Contents/Resources/DoroCord.icns"
+elif make_icon "$home/DoroCord.icns"; then
+   cp "$home/DoroCord.icns" "$app/Contents/Resources/DoroCord.icns"
 else
-   echo "Couldn't draw Sunbird's icon; it keeps a plain one." >&2
+   echo "Couldn't draw DoroCord's icon; it keeps a plain one." >&2
 fi
 cat >"$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-   <key>CFBundleExecutable</key><string>sunbird</string>
-   <key>CFBundleIdentifier</key><string>tools.sunbird.launcher</string>
-   <key>CFBundleName</key><string>Sunbird</string>
-   <key>CFBundleDisplayName</key><string>Sunbird</string>
-   <key>CFBundleIconFile</key><string>Sunbird</string>
+   <key>CFBundleExecutable</key><string>dorocord</string>
+   <key>CFBundleIdentifier</key><string>io.github.project-colony.dorocord</string>
+   <key>CFBundleName</key><string>DoroCord</string>
+   <key>CFBundleDisplayName</key><string>DoroCord</string>
+   <key>CFBundleIconFile</key><string>DoroCord</string>
    <key>CFBundlePackageType</key><string>APPL</string>
    <key>CFBundleShortVersionString</key><string>1.0</string>
    <key>LSMinimumSystemVersion</key><string>13.0</string>
@@ -650,20 +593,20 @@ EOF
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" 2>/dev/null || true
 
 if [ -n "$launcher_only" ] && [ -f "$home/libphoenix.dylib" ]; then
-   echo "Sunbird's launcher is refreshed."
+   echo "DoroCord's launcher is refreshed."
    exit 0
 fi
 # First download now, so a missing network shows up here rather than as a
-# Discord without Sunbird.
-echo "Downloading Sunbird${channel:+ ($channel)}..."
+# Discord without DoroCord.
+echo "Downloading DoroCord${channel:+ ($channel)}..."
 rm -f "$home/version"
 if [ -n "${SUNBIRD_SELECTED_BUILD:-}" ]; then
    echo reinstall >"$home/stamp"
 fi
-SUNBIRD_CHANNEL=$channel "$app/Contents/MacOS/sunbird" --update
-if [ -f "$home/libphoenix.dylib" ]; then
-   echo "Sunbird is installed at $app. Quit Discord, then open Sunbird from there or Spotlight."
+if SUNBIRD_INSTALLING=1 SUNBIRD_CHANNEL=$channel "$app/Contents/MacOS/dorocord" --update; then
+   echo "DoroCord is installed at $app. Quit Discord, then open DoroCord from there or Spotlight."
 else
-   echo "Installed, but downloading Sunbird failed. It will retry each time you open it." >&2
+   echo "Downloading DoroCord failed. Check your connection and run this again." >&2
+   exit 1
 fi
 echo "It runs a copy of Discord Phoenix from $discord: if you move that app, run this again."

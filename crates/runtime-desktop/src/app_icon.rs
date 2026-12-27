@@ -192,15 +192,15 @@ fn live(icon: AppIcon, home: &Path) -> Option<PathBuf> {
 /// The file to put in the Dock for `icon`, or `None` when this copy of
 /// Discord already has it.
 ///
-/// `sunbird-macos.sh` draws the copy when it next starts it: `Custom.icns`
+/// `dorocord-macos.sh` draws the copy when it next starts it: `Custom.icns`
 /// for a chosen image, Discord's own by leaving `CFBundleIconName` (its asset
-/// catalog's icon, which outranks any file), else `Sunbird.icns`. Until then
+/// catalog's icon, which outranks any file), else `DoroCord.icns`. Until then
 /// the copy shows the last choice, so the Dock tile is set from the file.
 #[cfg(target_os = "macos")]
 fn live(icon: AppIcon, home: &Path) -> Option<PathBuf> {
    let catalog = phoenix_ui_desktop::bundle_info("CFBundleIconName").is_some();
    let named = phoenix_ui_desktop::bundle_info("CFBundleIconFile");
-   // <launcher's home>/Sunbird.app/Contents/MacOS/<executable>
+   // <launcher's home>/DoroCord.app/Contents/MacOS/<executable>
    let executable = std::env::current_exe().ok()?;
    let contents = executable.parent()?.parent()?;
    let file = match icon {
@@ -216,11 +216,11 @@ fn live(icon: AppIcon, home: &Path) -> Option<PathBuf> {
                path.extension().is_some_and(|ext| ext == "icns")
                   && !path
                      .file_stem()
-                     .is_some_and(|stem| stem == "Sunbird" || stem == "Custom")
+                     .is_some_and(|stem| stem == "DoroCord" || stem == "Custom")
             })?
       },
-      AppIcon::Default if !catalog && named.as_deref() == Some("Sunbird") => return None,
-      AppIcon::Default => contents.parent()?.parent()?.join("Sunbird.icns"),
+      AppIcon::Default if !catalog && named.as_deref() == Some("DoroCord") => return None,
+      AppIcon::Default => contents.parent()?.parent()?.join("DoroCord.icns"),
    };
    file.is_file().then_some(file)
 }
