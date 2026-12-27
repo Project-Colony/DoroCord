@@ -992,6 +992,9 @@ const PLUGINS: &str = "plugins.zip";
 /// Plugin `file` from the release's [`PLUGINS`]. The zip stays in `cache/`, so
 /// several plugins of one release cost one download.
 fn fetch_plugin(file: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
+   // One at a time, so the next install finds the zip instead of downloading it too.
+   static FETCHING: Mutex<()> = Mutex::new(());
+   let _fetching = FETCHING.lock().unwrap_or_else(PoisonError::into_inner);
    let url = format!("{}{PLUGINS}", assets());
    let path = crate::state().map(|state| state.home.join("cache").join(PLUGINS));
    let saved = path.as_ref().and_then(|path| fs::read(path).ok());

@@ -699,6 +699,8 @@ enum Action {
    ExportPlugins,
    ImportPlugins,
    InstallCatalog(String),
+   /// A plugin that is not installed, from its switch in the Plugins tab.
+   InstallPlugin(String),
    /// A plugin a repository lists: the repository's index URL and the name.
    InstallFromRepo(String, String),
    AddRepository,
@@ -815,6 +817,10 @@ unsafe fn switch_callback(
             crate::settings::refresh();
          },
          Action::TogglePlugin(name) => phoenix_runtime::set_enabled(&name, on),
+         Action::InstallPlugin(name) => {
+            plugins::install(name);
+            crate::settings::refresh();
+         },
          Action::ToggleTheme(file) => themes::toggle(file, on),
          Action::ToggleIconPack(folder) => themes::toggle_icon_pack(folder, on),
          Action::SetCatalogInstalled(_) => {
@@ -3276,11 +3282,11 @@ impl PluginFilter {
       }
    }
 
-   const fn keeps(self, plugin: &phoenix_runtime::PluginInfo) -> bool {
+   const fn keeps(self, on: bool) -> bool {
       match self {
          Self::All => true,
-         Self::Enabled => plugin.state.is_on(),
-         Self::Disabled => !plugin.state.is_on(),
+         Self::Enabled => on,
+         Self::Disabled => !on,
       }
    }
 }

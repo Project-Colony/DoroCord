@@ -88,7 +88,7 @@ fn hero(b: &Builder, all: &[PluginInfo]) -> RawDiv {
    let counts = if total == 0 {
       format!("v{RELEASE} · No plugins installed yet")
    } else {
-      format!("v{RELEASE} · {enabled} of {total} plugins on")
+      format!("v{RELEASE} · {enabled} of {total} installed plugins on")
    };
 
    let mut hero = b.card(10.0, 18.0, 12.0, 0.24);
