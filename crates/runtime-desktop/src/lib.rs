@@ -581,6 +581,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    );
    #[cfg(windows)]
    feature("restart", || restart::install(&image));
+   #[cfg(target_os = "linux")]
+   feature("clean_exit", safe_mode::watch_exit);
    feature("staff", || staff::prepare(&ix));
    #[cfg(windows)]
    modal::install_redraw(&ix);
