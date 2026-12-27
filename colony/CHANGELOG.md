@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.6.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.5.0...dorocord-v0.6.0) (2026-12-27)
+
+
+### Features
+
+* list every plugin in the Plugins tab ([48d1996](https://github.com/Project-Colony/DoroCord/commit/48d1996c9925a3b3569920f1e2787c303cdbdbc9))
+* publish DoroCord for macOS ([c2970db](https://github.com/Project-Colony/DoroCord/commit/c2970db7804009adfc0459abeb9fc912c45b3ce0))
+* run on macOS, list every plugin, show updates and use your own pointer ([273ead7](https://github.com/Project-Colony/DoroCord/commit/273ead79b0ec0055c82b137d1499a622dd29433b))
+* show how an update is going ([c5b4177](https://github.com/Project-Colony/DoroCord/commit/c5b4177015edea58a1bc0e14e020d8176be485e4))
+* sync Sunbird upstream through 77f989eb ([c18fa61](https://github.com/Project-Colony/DoroCord/commit/c18fa61abbe3756d2f8fe80a2e2176dfbfd9b272))
+* use the user's own mouse pointer over Discord ([2b0e056](https://github.com/Project-Colony/DoroCord/commit/2b0e05634874568e71c94fa43903b72f0d1fb194))
+
+
+### Bug Fixes
+
+* give the Windows shortcuts their own icons back ([d2b6589](https://github.com/Project-Colony/DoroCord/commit/d2b65897b4e89cfb4bc78426958926515fa4c388))
+* keep a plugin on after a reinstall and fail stalled installs together ([aebf213](https://github.com/Project-Colony/DoroCord/commit/aebf2133749a7e8be9b013d68aba847a2b0afdd2))
+* keep Discord from crashing when DoroCord restarts it on Linux ([8718cda](https://github.com/Project-Colony/DoroCord/commit/8718cda8c80a84322f5777fc40f15a9d34a74bc7))
+
 ## [0.5.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.4.0...dorocord-v0.5.0) (2026-12-25)
 
 
