@@ -89,7 +89,7 @@ pub fn description() -> String {
    let on = match config::load().icon {
       AppIcon::Custom => "Your image is on.",
       AppIcon::Discord if cfg!(target_os = "macos") => "Discord's icon is on.",
-      _ if cfg!(windows) => "Discord's icon is on.",
+      _ if cfg!(windows) => "The usual icons are on.",
       _ => "DoroCord's icon is on.",
    };
    let place = if cfg!(target_os = "macos") {

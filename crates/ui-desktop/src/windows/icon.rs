@@ -247,24 +247,18 @@ fn point(shortcut: &Path, launcher: &Path, icon: &[u16]) -> Result<(), Error> {
 }
 
 /// Points every Start Menu, Desktop and taskbar shortcut that starts the
-/// launcher at `icon`, or back at Discord's executable, where the launcher
-/// takes their icon from (`crates/inject/src/shortcuts.rs`).
+/// launcher at `icon`, or back at their own: the launcher's for `DoroCord`'s
+/// shortcuts, and Discord's for the ones Discord made, which the launcher
+/// took over (`crates/inject/src/shortcuts.rs`).
 fn shortcuts(icon: Option<&Path>) -> Result<(), Error> {
    let Some(launcher) = super::launcher() else {
       return Ok(());
    };
-   let own;
-   let icon = if let Some(icon) = icon {
-      icon
-   } else {
-      own = std::env::current_exe().map_err(|err| {
-         Error::Platform {
-            message: format!("Discord's executable: {err}"),
-         }
-      })?;
-      &own
-   };
-   let icon = wide(icon);
+   let discord = std::env::current_exe().map_err(|err| {
+      Error::Platform {
+         message: format!("Discord's executable: {err}"),
+      }
+   })?;
    // SAFETY: balanced by the `CoUninitialize` below when it succeeds. A
    // thread that already chose the other model (RPC_E_CHANGED_MODE) still
    // has COM up, and is not ours to shut down.
@@ -289,7 +283,12 @@ fn shortcuts(icon: Option<&Path>) -> Result<(), Error> {
                .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"))
          })
       {
-         if let Err(err) = point(&shortcut, &launcher, &icon) {
+         let ours = shortcut
+            .file_name()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|name| name.starts_with("DoroCord"));
+         let icon = icon.unwrap_or(if ours { &launcher } else { &discord });
+         if let Err(err) = point(&shortcut, &launcher, &wide(icon)) {
             log::debug!("app icon: {}: {err}", shortcut.display());
             failure.get_or_insert(err);
          }
