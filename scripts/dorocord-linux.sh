@@ -33,7 +33,7 @@ gate_entry=$data/applications/dorocord-gate-only.desktop
 icon=$data/icons/hicolor/scalable/apps/dorocord.svg
 # A PNG of the user's own at stickers/icon.png in Discord's DoroCord folder
 # takes the place of DoroCord's.
-custom_icon=$data/discord-phoenix/sunbird/stickers/icon.png
+own_icon=$data/discord-phoenix/sunbird/stickers/icon.png
 custom_png=$data/icons/hicolor/256x256/apps/dorocord.png
 
 if [ "${1:-}" = --uninstall ]; then
@@ -485,8 +485,8 @@ exec_args=
 is_png() { [ "$(head -c 8 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; }
 app_icon=
 if mkdir -p "${custom_png%/*}" 2>/dev/null; then
-   if is_png "$custom_icon"; then
-      cp "$custom_icon" "$custom_png.new" 2>/dev/null || true
+   if is_png "$own_icon"; then
+      cp "$own_icon" "$custom_png.new" 2>/dev/null || true
    else
       curl -fsSL --proto "$proto" --proto-redir =https --max-time 15 -o "$custom_png.new" "$site/dorocord.png" 2>/dev/null || true
    fi
@@ -518,13 +518,31 @@ if [ -z "$app_icon" ]; then
    app_icon=discord
    has_icon com.discord.libdiscord && app_icon=com.discord.libdiscord
 fi
+# An image chosen in DoroCord's settings (icon=custom in launcher.conf, drawn
+# beside it as icon-<crc>.png) stays on the entries a refresh rewrites. Each
+# keeps its own icon's name beside it, which is what the settings go back to.
+custom_icon=
+runtime_home=${LIBDISCORD_DATA_DIR:-$data/discord-phoenix}/sunbird
+if [ "$(sed -n 's/^ *icon *= *//p' "$runtime_home/launcher.conf" 2>/dev/null | tail -n 1 | tr -d ' \r')" = custom ]; then
+   for found in "$runtime_home"/icon-*.png; do
+      [ -f "$found" ] && custom_icon=$found
+   done
+fi
+# The icon lines of an entry whose own icon is $1.
+icon_lines() {
+   if [ -n "$custom_icon" ]; then
+      printf 'Icon=%s\nX-Sunbird-Icon=%s\n' "$custom_icon" "$1"
+   else
+      printf 'Icon=%s\n' "$1"
+   fi
+}
 cat >"$menu_entry" <<EOF
 [Desktop Entry]
 Type=Application
 Name=DoroCord
 Comment=Discord with DoroCord
 Exec="$home/dorocord"$exec_args %U
-Icon=$app_icon
+$(icon_lines "$app_icon")
 Terminal=false
 Categories=Network;InstantMessaging;
 MimeType=x-scheme-handler/discord;
@@ -535,7 +553,7 @@ Type=Application
 Name=DoroCord
 Comment=Discord with DoroCord
 Exec="$home/dorocord"$exec_args %U
-Icon=$app_icon
+$(icon_lines "$app_icon")
 StartupWMClass=com.discord.libdiscord
 NoDisplay=true
 Terminal=false
@@ -550,7 +568,7 @@ Type=Application
 Name=DoroCord (access gate only)
 Comment=Discord past the access gate, without plugins
 Exec="$home/dorocord" --no-runtime %U
-Icon=$app_icon
+$(icon_lines "$app_icon")
 Terminal=false
 Categories=Network;InstantMessaging;
 EOF

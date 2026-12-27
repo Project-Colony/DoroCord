@@ -1919,6 +1919,16 @@ declare namespace Phoenix {
     /// source, drawn in the bar's icon color, or in `tint` while it is set; a `res://` icon shows
     /// `label` instead.
     addComposerButton(options: ButtonOptions): ButtonRemover;
+    /// Windows x64 with the composer and shortcut hooks. Only a physical left
+    /// press asks Discord to open the picker, using its default shortcut.
+    /// A right press only calls onPress. Plugins never receive the chosen file.
+    addComposerPickerButton?(options: {
+      label: string;
+      icon: Icon;
+      tint?: number;
+      picker: "upload" | "emoji" | "gif";
+      onPress(ctx: UiContext, button: "left" | "right"): void;
+    }): ButtonRemover;
     /// In the account row at the foot of the channel list, left of Mute, drawn like its buttons:
     /// `icon` as SVG source in the row's icon color, or in `tint` while it is set, with `label` as
     /// its tooltip. A `res://` icon shows `label` instead. Only Desktop Phoenix draws it;
@@ -1973,6 +1983,18 @@ declare namespace Phoenix {
     /// from before it, and a no-op where the server list could not be hooked. `update` changes the
     /// label (only `label` is read).
     addServerListButton?(options: { label: string; onPress(): void }): ButtonRemover;
+    /// Draws the `http` or `https` picture at `url` in place of a server folder's grid of server
+    /// icons while the folder is collapsed, until the returned function is called. `folderId` is
+    /// the folder's id from the user's `guild_folders` settings. The latest picture set for a
+    /// folder shows, and until it loads the folder keeps what it drew last. Throws when the plugin
+    /// may not load pictures from the URL's host. Desktop only, absent on runtimes from before it,
+    /// and a no-op where the folder grid could not be hooked.
+    setFolderIcon?(folderId: string, url: string): Remover;
+    /// Shows a collapsed server folder with no picture as the folder glyph an open one shows, in
+    /// the folder's colour, in place of its servers' icons, until the returned function runs. A
+    /// folder with a picture from `setFolderIcon` keeps it. Desktop only, absent on runtimes from
+    /// before it, and a no-op where the folder tile could not be hooked.
+    plainFolderIcons?(): Remover;
     /// A row in the message long-press menu, above Delete. The menu closes on press.
     addMessageAction(options: {
       label: string;
