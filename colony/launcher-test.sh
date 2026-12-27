@@ -19,3 +19,10 @@ grep -q '^curl .*version\.json' "$t/calls.log" || { echo 'the installer made no 
 : >"$t/calls.log"; : >"$t/data/dorocord/libphoenix.so"; echo 0 >"$t/data/dorocord/version"
 run sh "$t/data/dorocord/dorocord"
 ! grep -qE '^(curl|wget) ' "$t/calls.log" || { echo 'the launcher made requests at start:' >&2; cat "$t/calls.log" >&2; exit 1; }
+# A Discord that runs without the loader is quit at the start. What it opened, an editor say, has its APPIMAGE too and stays.
+mkdir "$t/mount"; cp "$(command -v sleep)" "$t/mount/discord"
+opened() { (APPIMAGE="$t/Discord.AppImage" APPDIR="$t/mount" "$@" >/dev/null 2>&1 & echo $!); }
+discord=$(opened "$t/mount/discord" 30); editor=$(opened sleep 30)
+run sh "$t/data/dorocord/dorocord"
+! kill -0 "$discord" 2>/dev/null || { kill "$discord" "$editor"; echo 'a Discord without the loader kept running' >&2; exit 1; }
+kill "$editor" 2>/dev/null || { echo 'the launcher quit a program Discord had opened' >&2; exit 1; }

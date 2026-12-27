@@ -396,7 +396,13 @@ exes=\$(QUOTING_STYLE=literal ls -l /proc/[0-9]*/exe 2>/dev/null | D=" -> \$disc
    substr(\$0, index(\$0, " -> ")) == ENVIRON["D"] {
       match(\$0, /\\/proc\\/[0-9]+\\/exe/); print substr(\$0, RSTART, RLENGTH - 4) }')
 envs=\$(grep -lxzF "APPIMAGE=\$discord" /proc/[0-9]*/environ 2>/dev/null | sed 's|/environ\$||')
-for p in \$(printf '%s\\n' \$exes \$envs | sort -u); do
+# An editor or browser Discord opened has its APPIMAGE too, but does not run
+# from the AppImage's mount.
+for p in \$envs; do
+   mount=\$(2>/dev/null <"\$p/environ" tr '\\0' '\\n' | sed -n 's/^APPDIR=//p')
+   case \$(readlink "\$p/exe") in "\${mount:-/dev/null}"/*) exes="\$exes \$p" ;; esac
+done
+for p in \$(printf '%s\\n' \$exes | sort -u); do
    pids="\$pids \${p#/proc/}"
    grep -q libphoenix "\$p/maps" 2>/dev/null && sunbird=1
 done
