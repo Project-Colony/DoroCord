@@ -25,6 +25,8 @@ mod composer;
 mod config;
 mod context_menu;
 mod counts;
+#[cfg(any(windows, target_os = "linux"))]
+mod cursor;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod ctrl_enter;
 mod custom_sounds;
@@ -719,6 +721,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("os_redraw", || Os::install(&image, &ix));
    #[cfg(target_os = "macos")]
    feature("krisp", || krisp::install(&image));
+   #[cfg(any(windows, target_os = "linux"))]
+   feature("cursor", || cursor::install(home));
    #[cfg(target_os = "linux")]
    feature("shortcuts", || {
       // The same Wayland and XCB hooks answer the pointer, which GPUI keeps

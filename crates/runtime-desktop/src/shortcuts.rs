@@ -710,6 +710,9 @@ pub mod linux {
             (!class.is_null()).then(|| CStr::from_ptr(class))
          }
       });
+      if let Some(class) = class {
+         crate::cursor::wayland::seen(class, proxy);
+      }
       let dispatcher = match class {
          Some(class)
             if class == c"wl_keyboard"
@@ -985,6 +988,7 @@ pub mod linux {
                LEAVE => {
                   state.over = None;
                   state.down = false;
+                  crate::cursor::wayland::left();
                },
                MOTION => {
                   if let Some(window) = state.over {
