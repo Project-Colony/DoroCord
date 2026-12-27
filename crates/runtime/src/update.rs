@@ -958,18 +958,29 @@ fn fetch_asset(asset: &str) -> Result<Vec<u8>, String> {
 
 /// GETs `url` and checks it against its release's signed `SHA256SUMS`.
 fn verified(url: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
-   verified_or(url, None)
+   verified_or(url, &signed_list(url)?, None)
 }
 
-/// [`verified`], or `saved` without a download when the release's signed list
-/// still names those bytes.
-// shortcut: fetches SHA256SUMS and its .sig again for every file (2 small GETs
-// each); cache them per check if update traffic grows.
-fn verified_or(url: &str, saved: Option<Vec<u8>>) -> Result<Vec<u8>, crate::fetch::FetchError> {
-   let (base, name) = url.rsplit_once('/').unwrap_or(("", url));
-   let sums = crate::fetch::get(&format!("{base}/{}", colony::SUMS))?;
-   let sig = crate::fetch::get(&format!("{base}/{}.sig", colony::SUMS))?;
-   let check = |bytes: &[u8]| colony::check(&sums, &sig, name, bytes);
+/// `SHA256SUMS` and its signature, from the release that holds `url`.
+// shortcut: fetched again for every file (2 small GETs each); cache them per
+// check if update traffic grows.
+fn signed_list(url: &str) -> Result<[Vec<u8>; 2], crate::fetch::FetchError> {
+   let (base, _) = url.rsplit_once('/').unwrap_or(("", url));
+   Ok([
+      crate::fetch::get(&format!("{base}/{}", colony::SUMS))?,
+      crate::fetch::get(&format!("{base}/{}.sig", colony::SUMS))?,
+   ])
+}
+
+/// [`verified`] against the `list` of its release, or `saved` without a
+/// download when that list still names those bytes.
+fn verified_or(
+   url: &str,
+   [sums, sig]: &[Vec<u8>; 2],
+   saved: Option<Vec<u8>>,
+) -> Result<Vec<u8>, crate::fetch::FetchError> {
+   let (_, name) = url.rsplit_once('/').unwrap_or(("", url));
+   let check = |bytes: &[u8]| colony::check(sums, sig, name, bytes);
    if let Some(saved) = saved.filter(|saved| check(saved).is_ok()) {
       return Ok(saved);
    }
@@ -994,11 +1005,13 @@ const PLUGINS: &str = "plugins.zip";
 fn fetch_plugin(file: &str) -> Result<Vec<u8>, crate::fetch::FetchError> {
    // One at a time, so the next install finds the zip instead of downloading it too.
    static FETCHING: Mutex<()> = Mutex::new(());
-   let _fetching = FETCHING.lock().unwrap_or_else(PoisonError::into_inner);
    let url = format!("{}{PLUGINS}", assets());
+   // Before the lock, so installs that can't reach the release fail together.
+   let list = signed_list(&url)?;
+   let _fetching = FETCHING.lock().unwrap_or_else(PoisonError::into_inner);
    let path = crate::state().map(|state| state.home.join("cache").join(PLUGINS));
    let saved = path.as_ref().and_then(|path| fs::read(path).ok());
-   let archive = verified_or(&url, saved)?;
+   let archive = verified_or(&url, &list, saved)?;
    if let Some(path) = path
       && let Err(err) = crate::atomic_file::write_if_changed(&path, &archive)
    {

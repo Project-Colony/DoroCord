@@ -1200,7 +1200,10 @@ fn save_wasm_locked(name: &str, bytes: &[u8]) -> Result<(), Error> {
 /// is not saved, and the version that ran before runs on.
 pub fn save_source(name: &str, source: String) -> Result<(), Error> {
    let _guard = initial_plugins::file_lock();
-   save_source_locked(name, source, true)
+   save_source_locked(name, source, true)?;
+   // A new plugin starts on, so a saved "off" of an earlier copy no longer holds.
+   save_choices();
+   Ok(())
 }
 
 fn save_source_locked(name: &str, source: String, enable_new: bool) -> Result<(), Error> {
