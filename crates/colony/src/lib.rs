@@ -21,6 +21,10 @@ macro_rules! releases {
 pub const REPO: &str = repo!();
 pub const STABLE: &str = releases!();
 
+/// DoroCord's release, which release-please writes. `CARGO_PKG_VERSION` is the
+/// version of Sunbird this one is level with.
+pub const VERSION: &str = include_str!("../../../colony/version.txt").trim_ascii();
+
 /// The signed list of every other file in a release, in `sha256sum` format.
 pub const SUMS: &str = "SHA256SUMS";
 /// Ed25519 keys that may sign [`SUMS`], active first.

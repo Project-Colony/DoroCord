@@ -613,7 +613,7 @@ struct UiState {
 
 /// The release this build belongs to. `update::VERSION` is the build stamp
 /// the site compares, which reads as noise in the header.
-const RELEASE: &str = env!("CARGO_PKG_VERSION");
+const RELEASE: &str = colony::VERSION;
 
 /// Whether the catalog lists the plugins that are already installed.
 #[derive(Clone, Copy, PartialEq, Eq)]
