@@ -36,6 +36,7 @@ mod edit_users;
 mod emoji_spam;
 mod example;
 mod fake_profile_themes;
+mod fakenitro;
 mod favorite_anything;
 mod fix_embeds;
 mod font_changer;

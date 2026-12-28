@@ -1,6 +1,10 @@
 //! Vendored from <https://github.com/sunbird-tools/plugins>, commit
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `fakenitro`, released under the
 //! same European Union Public Licence 1.2 as this repository.
+//!
+//! Changed from the upstream copy: the server of a thread is known, so its own
+//! emojis are not sent as links there, and code and paths like `std::mem::swap`
+//! are left as typed.
 
 use std::{
    borrow::Cow,
@@ -87,7 +91,10 @@ use sunbird::plugin::{
       Place,
       Platform,
    },
-   ui::toast,
+   ui::{
+      current_place,
+      toast,
+   },
 };
 use sunbird_sdk::{
    Api,
@@ -278,6 +285,8 @@ struct Guild {
    stickers: Vec<RawSticker>,
    #[json(default)]
    channels: Vec<Ided>,
+   #[json(default)]
+   threads:  Vec<Ided>,
 }
 
 #[derive(sunbird_sdk::FromJson)]
@@ -402,11 +411,14 @@ impl State {
       self.add_stickers(guild, &blob.stickers);
    }
 
-   fn guild_of(&self, place: &Place) -> Option<u64> {
-      place
-         .channel
-         .and_then(|channel| self.channel_guild.get(&channel).copied())
-         .or(place.guild)
+   /// The server `channel` is in. The channel on screen can be a thread that
+   /// nothing named before it was opened, which the host then looks up.
+   fn guild_of(&self, channel: Option<u64>) -> Option<u64> {
+      let known = self.channel_guild.get(&channel?).copied();
+      known.or_else(|| {
+         let here = current_place();
+         here.guild.filter(|_| here.channel == channel)
+      })
    }
 
    /// What Discord lets a non-Nitro user send: the server's own static emojis.
@@ -717,14 +729,25 @@ fn sticker_link(id: u64, sticker: &Sticker, options: &Options) -> String {
 /// picks the first one seen when none of them is usable here. Until Phoenix has
 /// resolved the message box's picks (`resolved`), a shortcode only means a
 /// custom emoji when our picker put it there: a picked default emoji is also
-/// `:name:` then, and a custom one sharing its name would replace it.
+/// `:name:` then, and a custom one sharing its name would replace it. Code
+/// stays as typed.
 fn link_emojis(text: &str, guild: Option<u64>, resolved: bool) -> Option<String> {
    let options = Options::load();
    let rewritten = LIVE.with_borrow(|live| {
       let patterns = &live.as_ref()?.patterns;
+      let code = patterns.code.find(text);
       STATE.with_borrow(|state| {
          let mut linked = None;
+         // Where the last shortcode ended.
+         let mut ended = 0;
          let out = replace_found(&patterns.mention, text, |whole, hit| {
+            let (start, end) = (hit.whole.start as usize, hit.whole.end as usize);
+            if code
+               .iter()
+               .any(|code| (code.whole.start..code.whole.end).contains(&hit.whole.start))
+            {
+               return None;
+            }
             let emoji = if let Some(id) = group(whole, hit, 2) {
                let emoji = state.emojis.get(&id.parse().ok()?)?;
                if state.usable(emoji, guild, &options) {
@@ -733,9 +756,14 @@ fn link_emojis(text: &str, guild: Option<u64>, resolved: bool) -> Option<String>
                emoji
             } else {
                let name = group(whole, hit, 3)?;
+               // `:a::b:` is two shortcodes and `std::mem::swap` none.
+               let path = whole.get(..start)?.ends_with(':') && ended != start;
+               if !path {
+                  ended = end;
+               }
                let candidates = match state.picked.get(name) {
                   Some(id) => vec![*id],
-                  None if resolved => state.by_name.get(name).cloned().unwrap_or_default(),
+                  None if resolved && !path => state.by_name.get(name).cloned().unwrap_or_default(),
                   None => return None,
                };
                let emojis = candidates
@@ -750,7 +778,6 @@ fn link_emojis(text: &str, guild: Option<u64>, resolved: bool) -> Option<String>
                }
                emojis.into_iter().find(|emoji| emoji.available)?
             };
-            let (start, end) = (hit.whole.start as usize, hit.whole.end as usize);
             let mut out = String::new();
             if start > 0
                && linked != Some(start)
@@ -1774,7 +1801,7 @@ struct Fakenitro;
    grants: [rewrite, discord_write, messages],
    description: "Unlocks Nitro stream quality, themes and app icons, sends custom emojis and \
                  stickers as links, and renders fake emojis, stickers, and GIFs as real ones",
-   version: "0.7.9",
+   version: "0.7.10",
    author: "mantikafasi",
 )]
 impl Plugin for Fakenitro {
@@ -1815,6 +1842,7 @@ impl Plugin for Fakenitro {
       );
       let raw = [
          (Hook::ChannelCreate, Event::ChannelCreate.name()),
+         (Hook::ChannelCreate, "THREAD_CREATE"),
          (Hook::StickersUpdate, Event::GuildStickersUpdate.name()),
          (Hook::ReadySupplemental, Event::ReadySupplemental.name()),
       ];
@@ -1907,7 +1935,8 @@ impl Plugin for Fakenitro {
             };
             STATE.with_borrow_mut(|state| {
                state.add_guild(id, &guild);
-               for channel in guild.channels.iter().filter_map(|channel| channel.id) {
+               let channels = guild.channels.iter().chain(&guild.threads);
+               for channel in channels.filter_map(|channel| channel.id) {
                   state.channel_guild.insert(channel, id);
                }
             });
@@ -1960,6 +1989,9 @@ impl Plugin for Fakenitro {
          Hook::SettingsPush => restore_pushed_theme(&payload.json()),
          _ => {
             refresh();
+            if let (Some(channel), Some(guild)) = (payload.channel(), payload.guild()) {
+               STATE.with_borrow_mut(|state| state.channel_guild.insert(channel, guild));
+            }
             if let Some(message) = payload.message() {
                render(&message);
             }
@@ -1982,9 +2014,7 @@ impl Plugin for Fakenitro {
       let Some(content) = message.content().filter(|content| content.contains(':')) else {
          return RequestVerdict::Keep;
       };
-      let guild = request
-         .channel
-         .and_then(|channel| STATE.with_borrow(|state| state.channel_guild.get(&channel).copied()));
+      let guild = STATE.with_borrow(|state| state.guild_of(request.channel));
       if let Some(linked) = link_emojis(&content, guild, true) {
          let _ = message.set_content(&linked);
       }
@@ -2028,7 +2058,7 @@ impl Plugin for Fakenitro {
       if !text.contains(':') {
          return messages_handler::Verdict::Keep;
       }
-      let guild = STATE.with_borrow(|state| state.guild_of(&place));
+      let guild = STATE.with_borrow(|state| state.guild_of(place.channel));
       let linked = link_emojis(&text, guild, false);
       // A pick means `:name:` for one message only.
       STATE.with_borrow_mut(|state| state.picked.clear());
@@ -2045,7 +2075,7 @@ impl Plugin for Fakenitro {
       let options = Options::load();
       STATE.with_borrow_mut(|state| {
          let found = state.emojis.get(&emoji)?;
-         if state.usable(found, state.guild_of(&place), &options) {
+         if state.usable(found, state.guild_of(place.channel), &options) {
             return None;
          }
          let name = found.name.clone();
@@ -2068,7 +2098,7 @@ impl Plugin for Fakenitro {
             return false;
          };
          if matches!(found.format, StickerFormat::Lottie)
-            || state.usable_sticker(found, state.guild_of(&place))
+            || state.usable_sticker(found, state.guild_of(place.channel))
          {
             return false;
          }
