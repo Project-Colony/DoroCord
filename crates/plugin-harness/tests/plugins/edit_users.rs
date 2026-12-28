@@ -60,6 +60,37 @@ scenario!(keeps_names_across_a_restart, |app| {
    assert_eq!(shown(app, user).as_deref(), Some("Boss"));
 });
 
+scenario!(renames_someone_who_wrote_nothing, |app| {
+   let (server, user) = (app.server(), app.user());
+   user.display_name("Real");
+   server.member(user).nickname("Nick");
+
+   reply(app, "editname", &format!("<@{}> Boss", user.id()));
+   let member = app.edited_member().expect("Discord takes the member");
+   assert_eq!(member["user"]["id"], user.id().to_string());
+   assert_eq!(member["user"]["global_name"], "Boss");
+   assert_eq!(member["guild_id"], server.id().to_string());
+   assert_eq!(member["nick"], "Nick");
+
+   reply(app, "resetname", &format!("<@{}>", user.id()));
+   let member = app.edited_member().expect("Discord takes the member");
+   assert_eq!(member["user"]["global_name"], "Real");
+});
+
+scenario!(has_the_member_list_follow_a_name, |app| {
+   let (wrote, silent) = (app.user(), app.user());
+   app.cache_message(&Message::new(900).by(wrote.id()).saying("hi"));
+   let _ = app.server().member(silent);
+
+   for user in [wrote, silent] {
+      for (command, typed) in [("editname", " Boss"), ("resetname", "")] {
+         let before = app.member_redraws();
+         reply(app, command, &format!("<@{}>{typed}", user.id()));
+         app.wait_until("the redraw", |app| app.member_redraws() > before);
+      }
+   }
+});
+
 scenario!(renames_from_the_menu_on_someone, |app| {
    let user = app.user();
    // Not every client has a menu on people that plugins can add to.

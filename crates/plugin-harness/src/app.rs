@@ -730,7 +730,10 @@ pub enum Event {
    Ready,
    ReadySupplemental,
    ChannelCreate,
+   ChannelDelete,
+   ChannelRecipientRemove,
    GuildCreate,
+   GuildDelete,
    VoiceStateUpdateBatch,
    StreamCreate,
    StreamDelete,
@@ -749,7 +752,10 @@ impl Event {
          Self::Ready => "READY",
          Self::ReadySupplemental => "READY_SUPPLEMENTAL",
          Self::ChannelCreate => "CHANNEL_CREATE",
+         Self::ChannelDelete => "CHANNEL_DELETE",
+         Self::ChannelRecipientRemove => "CHANNEL_RECIPIENT_REMOVE",
          Self::GuildCreate => "GUILD_CREATE",
+         Self::GuildDelete => "GUILD_DELETE",
          Self::VoiceStateUpdateBatch => "VOICE_STATE_UPDATE_BATCH",
          Self::StreamCreate => "STREAM_CREATE",
          Self::StreamDelete => "STREAM_DELETE",
@@ -2625,6 +2631,30 @@ impl App {
       Some(serde_json::from_str(&first).expect("the plugin leaves a message"))
    }
 
+   /// The member the plugin changed on this device only, `None` when it
+   /// changed none. Discord takes it like a change [`Self::edited`] reads.
+   #[must_use]
+   pub fn edited_member(&self) -> Option<serde_json::Value> {
+      while self.session.taken().is_some() {}
+      self.change(Change::Typing {
+         user:    ACCOUNT + 1,
+         channel: 1,
+      });
+      let first = serde_json::from_str::<serde_json::Value>(&self.session.taken()?).ok()?;
+      first.get("roles").is_some().then_some(first)
+   }
+
+   /// How often the plugin had the member list built again.
+   #[must_use]
+   pub fn member_redraws(&self) -> usize {
+      self
+         .session
+         .trace()
+         .iter()
+         .filter(|line| line.starts_with("decorator_added") && line.contains(" MemberName "))
+         .count()
+   }
+
    /// The message the plugin added on this device only, `None` when it added
    /// none. Discord takes it like a change [`Self::edited`] reads.
    #[must_use]
@@ -3037,6 +3067,21 @@ impl Page<'_> {
       self.app.settle();
    }
 
+   /// Where its sliders stand, top to bottom.
+   #[must_use]
+   pub fn sliders(&self) -> Vec<f32> {
+      self
+         .nodes()
+         .into_iter()
+         .filter_map(|node| {
+            match node.kind {
+               PageKind::Slider { value, .. } => Some(value),
+               _ => None,
+            }
+         })
+         .collect()
+   }
+
    /// Drags its slider `slider`, counted from 0 from the top, to `value`.
    ///
    /// # Panics
@@ -3044,14 +3089,33 @@ impl Page<'_> {
    /// When it has no such slider, or the plugin is still running ten seconds
    /// later.
    pub fn slide(&self, slider: usize, value: f32) {
+      phoenix_runtime::wasm_page_event(self.id, self.slid(slider, value));
+      self.app.settle();
+   }
+
+   /// Runs [`Self::slide`] during the next web request, before its answer
+   /// reaches the plugin.
+   ///
+   /// # Panics
+   ///
+   /// When it has no such slider.
+   pub fn slide_on_fetch(&self, slider: usize, value: f32) {
+      let (id, event) = (self.id, self.slid(slider, value));
+      RECORDER.on_fetch(Box::new(move || {
+         phoenix_runtime::wasm_page_event(id, event);
+         // The plugin hears of it from its own queue.
+         thread::sleep(Duration::from_millis(200));
+      }));
+   }
+
+   fn slid(&self, slider: usize, value: f32) -> PageEvent {
       let keys = self
          .nodes()
          .into_iter()
          .filter(|node| matches!(node.kind, PageKind::Slider { .. }))
          .map(|node| node.key)
          .collect::<Vec<u32>>();
-      phoenix_runtime::wasm_page_event(self.id, PageEvent::Typed(keys[slider], value.to_string()));
-      self.app.settle();
+      PageEvent::Typed(keys[slider], value.to_string())
    }
 
    /// Presses its button `button`, counted from 0 as [`Page::buttons`]
