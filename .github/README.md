@@ -1,61 +1,243 @@
-# DoroCord
+<div align="center">
 
-DoroCord is a fork of [Sunbird](https://github.com/sunbird-tools/sunbird), a client mod for Discord Phoenix, Discord's native Rust client. This repository builds and publishes its own releases, for Linux, Windows and macOS on x86-64 and arm64.
+<img src="assets/banner.webp" width="880" alt="DoroCord, written in rounded letters with an orange as the second o, next to Doro on dotted cream paper">
 
-The mod itself is Sunbird's. The fork changes where it downloads from and what it checks:
+**A mod for Discord's native desktop app, with plugins, themes and Doro.**
 
-- Release files come from this repository's GitHub releases. Shipped code names no Sunbird server, and CI fails when a built release file, or a source file that releases depend on, names one (`colony/guard.sh`).
-- Each release has a `SHA256SUMS` file signed with Ed25519. The client checks every file it takes from a release (`version.json`, `discord.json`, the plugin index, loaders and `plugins.zip`, which holds every plugin). It refuses a file that is missing from the list or does not match it, and a list that no key in `crates/colony/src/lib.rs` signed.
-- The Linux and macOS launchers make no network request when they start Discord.
-- DoroCord itself checks this repository's latest release when Discord starts ("Check for updates on launch", on by default) and tells you when one is out. A new loader installs only when you click Apply Updates, after its signature is checked. When that loader needs the Discord build the release pins and DoroCord can update the installed Discord, Apply Updates first downloads that build, a few hundred MB, from Discord's servers and checks its SHA-256 against the signed `discord.json`. It cannot replace a Discord that came as an AppImage or from a package manager: update that one yourself first, to a build the Updater tab lists as tested. Newer plugins wait for a click too. With the setting off, a start still reads the release's signed `discord.json` to tell you when your Discord is not a tested build.
-- "Auto-update themes" in the Themes tab is off by default. With it on, each start downloads the themes you imported from an https link again and replaces those that have a newer version. They come from the theme's own site, without DoroCord's signature.
-- The Windows launcher downloads `phoenix.dll` when it is missing, when the update channel changed, or after it installed or picked another Discord for you, and checks it against the signed `SHA256SUMS` before using it. It never replaces itself.
-- The Plugins tab lists every plugin of the release that runs on your system, with the ones you don't have turned off. Turning one on installs it. The tab reads that list from the release when you open it. Sunbird shows only installed plugins there.
-- The plugin catalog leaves out `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for mobile only.
-- Releases hold no Android or iOS builds, and `install-discord.sh` runs on Linux only.
+[![Latest release](https://img.shields.io/github/v/release/Project-Colony/DoroCord?label=release&labelColor=82406b&color=f5a9cc)](https://github.com/Project-Colony/DoroCord/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/Project-Colony/DoroCord/ci.yml?branch=main&label=ci&labelColor=82406b&color=f5a9cc)](https://github.com/Project-Colony/DoroCord/actions/workflows/ci.yml)
+[![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-f5a9cc?labelColor=82406b)](#installation)
+[![License: EUPL-1.2](https://img.shields.io/badge/license-EUPL--1.2-f5a9cc?labelColor=82406b)](../LICENSE)
+[![Project Colony](https://img.shields.io/badge/Project-Colony-f28c28?labelColor=82406b)](https://github.com/Project-Colony)
 
-## Install
+[Doro](#doro) | [Themes](#themes) | [Plugins](#plugins) | [Installation](#installation) | [Your own pictures](#your-own-pictures) | [Privacy](#privacy) | [Releases](https://github.com/Project-Colony/DoroCord/releases)
+
+</div>
+
+Discord Phoenix is Discord's new desktop client, still in early access. It is written in Rust instead of running in a browser engine, so mods made for the old client do not work in it. DoroCord adds plugins, themes and Doro, a small pink mascot, all managed from Discord's own settings. If you don't have Phoenix yet, the installer can download it for you on Linux and Windows.
+
+DoroCord is a fork of [Sunbird](https://github.com/sunbird-tools/sunbird) that gets its updates from this repository and checks their signature first.
+
+<div align="center">
+
+<img src="assets/theme-sticker-book.webp" width="880" alt="Discord with the Doro Sticker book theme: cream paper, white panels, pink frames and rounded corners, Doro's face next to every name, and Doro walking over the message box">
+
+</div>
+
+The screenshots on this page show the real app with an invented server, people and messages.
+
+> **Status:** the maintainer uses DoroCord on Linux x86-64. Nobody on the project has used the Windows, macOS or arm64 versions with a real account yet. GitHub's computers build all of them, but run tests only on Windows x86-64 and on an Apple silicon Mac. If you use one, tell us how it went in the [issues](https://github.com/Project-Colony/DoroCord/issues), which is also the place to report problems.
+
+## Doro
+
+<div align="center">
+
+<img src="assets/doro-plugin.webp" width="880" alt="Four close-ups of the doro plugin: Doro's face after names in a chat with the line Doro approves of this message, Doro's face in the member list, her button next to the microphone, and a notice that says I brought an orange. Want half?">
+
+</div>
+
+Doro is a character from the game GODDESS OF VICTORY: NIKKE. Turn on the `doro` plugin on the Plugins page of Discord's settings, and it adds:
+
+- her face next to names, in messages and in the member list. You choose whose: yours (the default), yours and your friends', everyone's or nobody's.
+- the line "Doro approves of this message" under messages that contain "doro".
+- a button in the row with your microphone. Press it and she says something nice.
+- her face in the tooltip of each server.
+
+Every place has its own switch in the plugin's settings, and an SVG of yours can replace her face. Only you see any of it.
+
+### Walking Doro
+
+<div align="center">
+
+<img src="assets/doro-walk.webp" width="880" alt="Doro walking from left to right along the bottom of the Discord window">
+
+</div>
+
+On Linux x86-64, the `shader-background` plugin puts a Doro button in the message box. Press it and she walks along the bottom of the window, over Discord, from the left edge to past the right one, at about 120 px a second. Clicks on her still reach Discord underneath. Clicking her, or pressing the button again, also makes her stop and play a second animation three times before she walks on.
+
+When you turn the plugin on, DoroCord asks whether it may run native code. Allow it and restart Discord: neither the walks nor the wallpaper below show before that. An update that changes that code asks again.
+
+You bring the two animations, since the repository includes neither. They go in [the stickers folder](#the-stickers-folder):
+
+| File | What it is |
+|---|---|
+| `walker.gif` | the walk, drawn at its own size |
+| `walker-react.gif` | what she does when she stops |
+
+Each is a GIF of at most 32 MB, 512 px a side and 64 frames, read again for every walk. Until you add `walker.gif`, the button shows why Doro can't walk.
+
+## Themes
+
+<div align="center">
+
+<img src="assets/theme-wallpaper.webp" width="880" alt="Discord with the Doro Wallpaper theme: the same colours over a wallpaper full of Doros, which shows through white cards">
+
+</div>
+
+Two themes are made for DoroCord. Discord's settings list the Themes page only while a theme plugin is on, so first turn on `desktop-themes` on the Plugins page, or `shader-background` if you want the wallpaper. Then open Themes, press the link button (Install from URL), paste one of these addresses, press Send and turn on the theme's switch.
+
+| Theme | Link to paste |
+|---|---|
+| **Doro · Sticker book**, the first picture on this page. Cream paper, white cards in pink frames, rounder corners. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-sticker-book.theme.css` |
+| **Doro · Wallpaper**, the picture above. The same colours, with your own picture behind them. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-wallpaper.theme.css` |
+
+The wallpaper is a picture of yours, named `background.webp` in [the stickers folder](#the-stickers-folder). Despite the name it can be a PNG, JPEG, WebP or GIF (first frame only), up to 32 MB, 8192 px a side and 40 million pixels. The `shader-background` plugin draws it, so it shows on Linux x86-64 only. Without a picture you get cream paper with pink dots. Without the plugin it is plain cream.
+
+Other `.theme.css` files and ZIP themes can be imported from a link or a file. [docs/element-rules.md](../docs/element-rules.md) explains how to write your own.
+
+"Auto-update themes" is off by default. With it on, each start downloads the `.theme.css` themes you imported from an https link again and replaces those that have a newer version. They come from the theme's own site, without DoroCord's signature. ZIP themes and themes you edited are left alone.
+
+## Plugins
+
+<div align="center">
+
+<img src="assets/plugins.webp" width="700" alt="The Plugins page with its search field, 89 plugins and a switch on each">
+
+</div>
+
+The Plugins page lists every plugin of the latest release that runs on your system: 89 on Linux x86-64, 93 on Windows x86-64 and about 80 elsewhere, as of 0.6.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
+
+DoroCord's releases leave out two of Sunbird's plugins: `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for phones only.
+
+## Installation
+
+Releases cover x86-64 and arm64 on Linux, Windows and macOS.
+
+### Linux
 
 ```sh
 curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/install-discord.sh | sh
 ```
 
-The script lists Discord Phoenix builds, with the build the release pins first, and checks the SHA-256 of the one you pick. When the release does not support that build, it asks whether to install the pinned one instead. It installs Discord into `~/.local/opt/discord-phoenix` and the launcher into `~/.local/share/dorocord`, then adds DoroCord and DoroCord (access gate only) to the app menu and links `~/.local/bin/dorocord` to the launcher when nothing else has that name. Unpacking Discord's package needs `brotli` or `node`. Run the command again to switch builds.
+The script lists Discord Phoenix builds, starting with the one DoroCord is tested with, and checks the SHA-256 of the one you pick. When DoroCord does not support that build, it asks whether to install the tested one instead. Unpacking Discord needs `brotli` or `node`.
+
+Discord goes into `~/.local/opt/discord-phoenix` and the launcher into `~/.local/share/dorocord`. The app menu gets DoroCord, the one to open, and DoroCord (access gate only), which starts Discord without plugins or themes in case DoroCord crashes on a new Discord build. `~/.local/bin/dorocord` links to the launcher when nothing else has that name. Run the command again to switch builds.
 
 To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. It removes the Discord folder, removes the launcher if it starts that Discord, and keeps your Discord login.
 
-On Windows, run `dorocord-windows-x86_64.exe` or `dorocord-windows-aarch64.exe` from the [latest release](https://github.com/Project-Colony/DoroCord/releases/latest). It copies itself to `%LOCALAPPDATA%\DoroCord\dorocord.exe` with Start Menu and Desktop shortcuts. It then starts the Discord Phoenix install it finds under `%LOCALAPPDATA%`, and asks which one when it finds several. When it finds none, it offers to install Discord Phoenix into `%LOCALAPPDATA%\DiscordPhoenix\app`: the build the release's signed `discord.json` pins, or the newest one on a Discord channel, downloaded from Discord's servers and checked by SHA-256. When it finds a build the release does not support, it offers to install the pinned one there, or to go on with the build you have. `dorocord.exe --install-discord` lists the same builds, closes the Discord in that folder and replaces it, keeping its data. `dorocord.exe --uninstall` removes it.
+### Windows
 
-On a Mac with macOS 13 or later, install Discord Phoenix first, then run:
+Download and run [`dorocord-windows-x86_64.exe`](https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-windows-x86_64.exe), or [`dorocord-windows-aarch64.exe`](https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-windows-aarch64.exe) on an Arm PC. It has no Windows code signature, so SmartScreen may stop it: press "More info", then "Run anyway".
+
+It copies itself to `%LOCALAPPDATA%\DoroCord\dorocord.exe`, adds Start Menu and Desktop shortcuts and starts the Discord Phoenix it finds under `%LOCALAPPDATA%`. It asks which one when it finds several. Shortcuts and taskbar pins that already start this Discord open DoroCord from then on, until you uninstall it. DoroCord (access gate only) in the Start Menu starts Discord without plugins or themes, in case DoroCord crashes on a new Discord build.
+
+<details>
+<summary>When it finds no Discord Phoenix, or one it does not support</summary>
+
+<br>
+
+With no Discord Phoenix, it offers to install one into `%LOCALAPPDATA%\DiscordPhoenix\app`: the build the release's signed `discord.json` pins, or the newest one on a Discord channel, downloaded from Discord's servers and checked by SHA-256. When it finds a build the release does not support, it offers to install the pinned one there, or to go on with the build you have.
+
+`dorocord.exe --install-discord` lists the same builds, closes the Discord in that folder and replaces it, keeping its data.
+
+</details>
+
+To uninstall, quit Discord, press Win+R and run `"%LOCALAPPDATA%\DoroCord\dorocord.exe" --uninstall`. It removes DoroCord and its shortcuts and keeps Discord Phoenix. Then delete the `%LOCALAPPDATA%\DoroCord` folder, which still holds the launcher.
+
+### macOS
+
+DoroCord does not download Discord Phoenix on macOS, so it has to be on your Mac already. With macOS 13 or later, run:
 
 ```sh
 curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-macos.sh | sh
 ```
 
-It puts a DoroCord app in `/Applications`, or in `~/Applications` when you can't write there. The app starts a copy of Discord with DoroCord in it, since macOS lets nothing be added to an app Discord signed. Discord's own app stays as it is. The copy is not signed by Discord, so it may ask for your keychain password and for you to sign in once. To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. Nobody on the project has a Mac: GitHub's Macs build this version and test the installer, but no one has used it with a real account yet.
+It puts a DoroCord app in `/Applications`, or in `~/Applications` when you can't write there. The app starts a copy of Discord with DoroCord in it, since macOS lets nothing be added to an app Discord signed. Discord's own app stays as it is. The copy is not signed by Discord, so it may ask for your keychain password and for you to sign in once.
 
-Settings, plugins and themes still live in a `sunbird` folder inside Discord Phoenix's data directory, the same one an upstream Sunbird install uses. Both also rewrite Discord's own app menu entry on Linux, so keep only one of the two on a machine.
+To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`.
 
-Nothing checks a signature on the install scripts, on the Windows launcher you download, or on the loader the Linux and macOS installers fetch during the first install. They come from GitHub over the same TLS connection as anything they could check, so as with any `curl | sh`, their trust rests on GitHub's HTTPS. The client checks signatures on everything it downloads after the install, later loaders included.
+### If you have Sunbird
 
-Report problems in this repository's [issues](https://github.com/Project-Colony/DoroCord/issues).
+Keep only one of DoroCord and Sunbird on a machine. Settings, plugins and themes live in a `sunbird` folder inside Discord Phoenix's data directory, the same one for both, and both rewrite Discord's own app menu entry on Linux.
 
-## Release key
+## Your own pictures
 
-Releases are signed with the active key; the standby key is kept offline and only signs after a rotation. Both public keys are in `crates/colony/src/lib.rs`, active first.
+### The stickers folder
 
-Active key fingerprint (SHA-256 of the public key in DER form):
+Your own pictures, animations and pointers go in a folder named `stickers`, which you create next to DoroCord's `plugins` folder. The folder button on the Plugins page (Open Plugins Folder) opens `plugins`, so go up one level from there. On Linux the result is usually `~/.local/share/discord-phoenix/sunbird/stickers`.
+
+### Mouse pointer
+
+DoroCord can use your own animated pointer over its window, on Windows, Linux and macOS. Put a Windows cursor pack's `.ani` or `.cur` files in `stickers/cursor/` and restart. A pointer without a file stays your system's, and the repository includes none. A Wayland desktop has to support the cursor-shape protocol, as Hyprland and KDE Plasma 6 do.
+
+<details>
+<summary>How to name the files</summary>
+
+<br>
+
+Each file name has to end in its number in Windows' list:
+
+| Number | Pointer | Number | Pointer |
+|---|---|---|---|
+| 1 | normal | 9 | vertical resize |
+| 2 | help | 10 | horizontal resize |
+| 3 | working in the background | 11 and 12 | diagonal resize |
+| 4 | busy | 13 | move |
+| 5 | precision | 14 | alternate |
+| 6 | text | 15 | link |
+| 7 | handwriting | | |
+| 8 | unavailable | | |
+
+</details>
+
+### App icon
+
+Pick a PNG under App Icon in the settings, on the DoroCord page, to change the icon in the app menu and the taskbar, or in the Dock, Finder and Launchpad on macOS.
+
+On Linux, the menu, the taskbar, notifications and the tray show DoroCord's icon, and a PNG at `stickers/icon.png` replaces it in all four. The tray reads it when Discord starts. The others follow once the launcher is written again, for example with:
+
+```sh
+curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- --launcher-only
+```
+
+If you have both, the App Icon image wins everywhere except in the tray.
+
+On Windows the launcher and its shortcuts have DoroCord's icon, and the tray still shows Sunbird's sun.
+
+## Updates
+
+DoroCord looks at this repository's latest release when Discord starts and tells you when there is a new one ("Check for updates on launch", on by default). Nothing installs until you press Apply Updates, for DoroCord and its plugins alike.
+
+When your Discord is older than the build the new version recommends and DoroCord can update it, Apply Updates first downloads that build, a few hundred MB, from Discord's servers and checks its SHA-256 against the signed `discord.json`. It cannot replace a Discord that came as an AppImage or from a package manager. Update that one yourself first, to a build the Updater page lists as tested.
+
+The Windows launcher downloads `phoenix.dll` when it is missing, when the update channel changed, or after it installed or picked another Discord for you, and checks it against the signed `SHA256SUMS` before using it. It never replaces itself.
+
+## Privacy
+
+DoroCord has no account and no server of its own. It keeps its settings, plugins and themes in the `sunbird` folder inside Discord Phoenix's data directory. Discord stores your login itself. On Linux, the launcher copies that login once inside your keyring, for the Discord builds that look for it under a new name.
+
+DoroCord contacts:
+
+- GitHub, for this repository's latest release: when Discord starts, when you open the Plugins or Plugin Catalog page, when you check for updates, and when you install or update something. With "Check for updates on launch" off, a start still reads the signed `discord.json` to tell you when your Discord is not a tested build.
+- Discord's servers, to list Discord builds and to download the one you agreed to install.
+- the sites of the themes, icon packs and plugins you import from a link, when you import them. Themes are fetched again at each start if "Auto-update themes" is on.
+- the plugin repositories you add, when you open Plugin Catalog, install from them or check for updates. DoroCord's signature does not cover their plugins.
+
+Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address.
+
+The Linux and macOS launchers make no network request when they start Discord. No file in a release names a Sunbird server: the release build fails when one does (`colony/guard.sh`).
+
+## Code signing policy
+
+Each release has a `SHA256SUMS` file signed with Ed25519. DoroCord checks `version.json`, `discord.json`, the plugin index, `plugins.zip` and the loader against it. The library of the `shader-background` plugin is checked against a SHA-256 written in `plugins.zip`. DoroCord refuses a file that is missing from the list or does not match it, and a list that none of the keys in `crates/colony/src/lib.rs` signed.
+
+Nothing checks a signature on the install scripts, on the Windows launcher you download, or on the loader the Linux and macOS installers fetch during the first install. They come from GitHub over the same TLS connection as anything they could check, so as with any `curl | sh`, their trust rests on GitHub's HTTPS.
+
+Releases are signed with the active key. The standby key is kept offline and only signs after a rotation. Both public keys are in `crates/colony/src/lib.rs`, active first. This is the active key's fingerprint, the SHA-256 of the public key in DER form:
 
 ```
 fcf3115e1b36e77d5e7dc895e3ca0f82cc500b21dd26b4520722fce47d8eb4c2
 ```
 
-## Check a release
+<details>
+<summary>Check a release yourself</summary>
+
+<br>
 
 Take the key from the source at the release's tag, not from the release, so a modified release cannot bring its own key. In bash, with OpenSSL 3.0 or newer, GNU coreutils and the GitHub CLI:
 
 ```sh
-tag=dorocord-v0.1.0
+tag=dorocord-v0.6.0
 git clone --depth 1 --branch "$tag" https://github.com/Project-Colony/DoroCord
 gh release download "$tag" -R Project-Colony/DoroCord -D rel
 cd rel
@@ -71,20 +253,16 @@ sh ../DoroCord/colony/guard.sh *
 
 `sha256sum ../key.der` prints the fingerprint to compare with the one above, and `openssl pkeyutl` prints `Signature Verified Successfully`. The last three commands print nothing when the release passes: every file matches `SHA256SUMS`, the release holds no file the list leaves out, and no file, binaries included, contains a Sunbird host name.
 
-## Walking Doro
+</details>
 
-With the shader-background plugin on (Linux x86-64 only), the Doro button in the message box sends `walker.gif` walking along the bottom of the window, over Discord's UI. It comes in from the left edge and leaves past the right one at about 120 px a second, drawn at the GIF's own size in logical pixels. It is only pixels, so clicks go through to Discord.
+## Contributing
 
-The file is `stickers/walker.gif` in the `sunbird` folder, by default `~/.local/share/discord-phoenix/sunbird/stickers/walker.gif`, and each press reads it again. It has to be a GIF of at most 32 MB, 512 px a side and 64 frames. Clicking Doro while she walks, or pressing the button again, stops her to play `stickers/walker-react.gif` three times, under the same limits, before she walks on. The repository includes neither file. Until you add `walker.gif`, the button shows why Doro can't walk. After the plugin loads a new build of its library, Discord needs a restart before walks show.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is built and how Sunbird's changes come in. The `README.md`, `CONTRIBUTING.md` and `AGENTS.md` at the repository root are Sunbird's, kept unchanged so upstream merges stay small. What they say about plugins, settings and the code applies to DoroCord. Their install, update, review and support instructions do not. `nix/` and `flake.nix` are Sunbird's build tooling as well: DoroCord's releases are built by `.github/workflows/release.yml` without Nix, and hold no Android or iOS builds.
 
-DoroCord can use your own animated mouse pointer over its window, on Windows, Linux and macOS. Put a Windows cursor pack's `.ani` or `.cur` files in `stickers/cursor/` in the same folder and restart. Each file name has to end in its number in Windows' list: 1 normal, 2 help, 3 working in the background, 4 busy, 5 precision, 6 text, 7 handwriting, 8 unavailable, 9 vertical resize, 10 horizontal resize, 11 and 12 diagonal resize, 13 move, 14 alternate, 15 link. A pointer without a file stays your system's. A Wayland desktop has to support the cursor-shape protocol, as Hyprland and KDE Plasma 6 do. The repository includes no pointer.
+## License and credits
 
-On Linux, the menu entries, the taskbar, notifications and the tray use DoroCord's icon. A PNG of your own at `stickers/icon.png` in the same folder replaces it: the tray reads it when Discord starts, and the menu, taskbar and notifications once the launcher is rewritten, for example with `curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/dorocord-linux.sh | sh -s -- --launcher-only`. An image picked under App Icon in the settings comes before both in the menu and the taskbar. On Windows the launcher and its shortcuts have DoroCord's icon, and the tray still shows Sunbird's sun.
-
-## License and credit
-
-DoroCord is based on Sunbird v0.8.1, and later upstream tags are merged as [CONTRIBUTING.md](CONTRIBUTING.md) describes. The client, its runtime and its plugins are the work of Sunbird's contributors. Both projects are under the European Union Public Licence 1.2, in [LICENSE](../LICENSE).
+DoroCord and Sunbird are both under the European Union Public Licence 1.2, in [LICENSE](../LICENSE). The mod, its runtime and most of its plugins are the work of [Sunbird](https://github.com/sunbird-tools/sunbird)'s contributors. DoroCord started from Sunbird v0.8.1 and merges its later versions.
 
 The background drawer in `crates/shader-background` comes from the `shader-background` plugin in [sunbird-tools/plugins](https://github.com/sunbird-tools/plugins) v0.3.0, written by acasamit and mantikafasi under the same licence.
 
-The `README.md`, `CONTRIBUTING.md` and `AGENTS.md` at the repository root are Sunbird's, kept unchanged so upstream merges stay small. What they say about plugins, settings and the code applies to DoroCord. Their install, update, review and support instructions do not. `nix/` and `flake.nix` are Sunbird's build tooling as well: DoroCord's releases are built by `.github/workflows/release.yml` without Nix.
+Doro and GODDESS OF VICTORY: NIKKE belong to SHIFT UP. DoroCord is a fan project, unaffiliated with SHIFT UP, Discord or Sunbird.

@@ -29,6 +29,7 @@
 !.github/dependabot.yml
 !.github/assets/
 !.github/assets/*.svg
+!.github/assets/*.webp
 
 !crates/
 !crates/*/
