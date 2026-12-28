@@ -80,6 +80,7 @@ members  = [
   "read-all",
   "relationship-notifier",
   "reverse-image-search",
+  "reviewdb",
   "role-color-everywhere",
   "scroll-speed-fix",
   "send-and-forget",

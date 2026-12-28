@@ -704,6 +704,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "reviewdb"
+version = "0.3.1"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "role-color-everywhere"
 version = "0.3.0"
 dependencies = [
