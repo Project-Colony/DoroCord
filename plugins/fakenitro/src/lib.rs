@@ -1223,7 +1223,7 @@ fn apply_user(account: &Account) {
 async fn fetch_me(force: bool) {
    let skip = STATE.with_borrow_mut(|state| {
       let skip = state.fetching_me || (!force && state.premium.is_some());
-      state.fetching_me = true;
+      state.fetching_me |= !skip;
       skip
    });
    if skip {
@@ -1801,7 +1801,7 @@ struct Fakenitro;
    grants: [rewrite, discord_write, messages],
    description: "Unlocks Nitro stream quality, themes and app icons, sends custom emojis and \
                  stickers as links, and renders fake emojis, stickers, and GIFs as real ones",
-   version: "0.7.10",
+   version: "0.7.11",
    author: "mantikafasi",
 )]
 impl Plugin for Fakenitro {
