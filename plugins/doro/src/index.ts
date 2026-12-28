@@ -1,7 +1,10 @@
 import { FACE } from "./face";
 
-// Doro's cheek pink, readable on dark and light themes.
+// Doro's cheek pink, for her face.
 const PINK = 0xfff5a9cc;
+// A deeper pink for text. A plugin can't tell a light theme from a dark one, and
+// this has a contrast of at least 3 to 1 on Discord's light and dark chats.
+const TEXT_PINK = 0xffe64c93;
 
 const LINES = [
   "Doro time!",
@@ -125,7 +128,7 @@ async function messageRow(ctx: Phoenix.MessageContext): Promise<Phoenix.Rendered
     break;
   }
   const named = edited.get(ctx.messageId) ?? MENTION.test(content ?? "");
-  return named && { text: "Doro approves of this message", color: PINK, icons: [icon()] };
+  return named && { text: "Doro approves of this message", color: TEXT_PINK, icons: [icon()] };
 }
 
 const PLACES = {
