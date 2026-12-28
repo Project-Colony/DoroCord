@@ -74,18 +74,24 @@ Each is a GIF of at most 32 MB, 512 px a side and 64 frames, read again for ever
 
 </div>
 
-Two themes are made for DoroCord. Discord's settings list the Themes page only while a theme plugin is on, so first turn on `desktop-themes` on the Plugins page, or `shader-background` if you want the wallpaper. Then open Themes, press the link button (Install from URL), paste one of these addresses, press Send and turn on the theme's switch.
+The Themes page of Discord's settings lists 59 themes that come with DoroCord, on Linux, Windows and macOS. They are all off at first, and turning one on turns off the one before. If no theme plugin is on, DoroCord also turns on `desktop-themes`, the plugin that shows them, and installs it first if you don't have it.
 
-| Theme | Link to paste |
+| Theme | What it looks like |
 |---|---|
-| **Doro · Sticker book**, the first picture on this page. Cream paper, white cards in pink frames, rounder corners. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-sticker-book.theme.css` |
-| **Doro · Wallpaper**, the picture above. The same colours, with your own picture behind them. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-wallpaper.theme.css` |
+| **Doro · Sticker book** | The first picture on this page. Cream paper, white cards in pink frames, rounder corners. |
+| **Doro · Wallpaper** | The picture above. The same colours, with your own picture behind them. |
+| **Stellar Blade**, 5 themes | The colours of EVE, Tachy, Lily, Enya and Kaya. |
+| **Colony**, 52 themes | 24 palettes known from code editors, most of them in dark and light: Catppuccin, Gruvbox, Nord, Dracula, Rosé Pine, Tokyo Night and others. [The credits](#license-and-credits) name them all, with their authors. |
 
-The wallpaper is a picture of yours, named `background.webp` in [the stickers folder](#the-stickers-folder). Despite the name it can be a PNG, JPEG, WebP or GIF (first frame only), up to 32 MB, 8192 px a side and 40 million pixels. The `shader-background` plugin draws it, so it shows on Linux x86-64 only. Without a picture you get cream paper with pink dots. Without the plugin it is plain cream.
+The search field finds a theme by its name, and typing "light" or "dark" lists those. The pencil opens a theme in your text editor, and what you save shows right away if the theme is on. Turning a theme on or editing it puts a copy in your themes folder. The bin deletes that copy, and the theme is back in the list as it came.
+
+A new DoroCord version also updates these themes, except those you edited. If a theme file of yours has the same name as one of them, the page lists yours instead.
+
+The wallpaper is a picture of yours, named `background.webp` in [the stickers folder](#the-stickers-folder). Despite the name it can be a PNG, JPEG, WebP or GIF (first frame only), up to 32 MB, 8192 px a side and 40 million pixels. The `shader-background` plugin draws it, so turn that on as well, on the Plugins page. It runs on Linux x86-64 only. Without a picture you get cream paper with pink dots. Without the plugin it is plain cream.
 
 Other `.theme.css` files and ZIP themes can be imported from a link or a file. [docs/element-rules.md](../docs/element-rules.md) explains how to write your own.
 
-"Auto-update themes" is off by default. With it on, each start downloads the `.theme.css` themes you imported from an https link again and replaces those that have a newer version. They come from the theme's own site, without DoroCord's signature. ZIP themes and themes you edited are left alone.
+"Auto-update themes" is off by default. With it on, each start downloads the `.theme.css` themes you imported from an https link again and replaces those that have a newer version. They come from the theme's own site, without DoroCord's signature. ZIP themes, themes you edited and the ones that come with DoroCord are left alone.
 
 ## Plugins
 
@@ -265,4 +271,40 @@ DoroCord and Sunbird are both under the European Union Public Licence 1.2, in [L
 
 The background drawer in `crates/shader-background` comes from the `shader-background` plugin in [sunbird-tools/plugins](https://github.com/sunbird-tools/plugins) v0.3.0, written by acasamit and mantikafasi under the same licence.
 
-Doro and GODDESS OF VICTORY: NIKKE belong to SHIFT UP. DoroCord is a fan project, unaffiliated with SHIFT UP, Discord or Sunbird.
+The Colony themes put the palettes of [Colony](https://github.com/Project-Colony/colony), another Project Colony app, on Discord. They started as other people's colour themes:
+
+<details>
+<summary>The 24 palettes and their authors</summary>
+
+<br>
+
+| Palette | By |
+|---|---|
+| [Atom One](https://github.com/atom/one-dark-syntax) | GitHub |
+| [Ayu](https://github.com/dempfi/ayu) | Ike Ku |
+| [Catppuccin](https://github.com/catppuccin/catppuccin) | Catppuccin contributors |
+| [Dracula](https://github.com/dracula/dracula-theme) | Zeno Rocha and the Dracula team |
+| [Everblush](https://github.com/Everblush/everblush.vim) | mangeshrex |
+| [Everforest](https://github.com/sainnhe/everforest) | Sainnhe Park |
+| [Flexoki](https://github.com/kepano/flexoki) | Steph Ango |
+| [Gruvbox](https://github.com/morhetz/gruvbox) | Pavel Pertsev |
+| [Horizon](https://github.com/jolaleye/horizon-theme-vscode) | Jonathan Olaleye |
+| [Iceberg](https://github.com/cocopon/iceberg.vim) | cocopon |
+| [Kanagawa](https://github.com/rebelot/kanagawa.nvim) | Tommaso Laurenzi |
+| Material | Mattia Astorino |
+| [Melange](https://github.com/savq/melange-nvim) | Sergio Alejandro Vargas |
+| [Modus](https://github.com/protesilaos/modus-themes) | Protesilaos Stavrou |
+| [Monokai](https://monokai.pro) | Wimer Hazenberg |
+| [Night Owl](https://github.com/sdras/night-owl-vscode-theme) | Sarah Drasner |
+| [Nightfox](https://github.com/EdenEast/nightfox.nvim) | James Simpson |
+| [Nord](https://github.com/nordtheme/nord) | Sven Greb |
+| [Oxocarbon](https://github.com/nyoom-engineering/oxocarbon.nvim) | Nyoom Engineering |
+| [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) | Rosé Pine contributors |
+| [Solarized](https://github.com/altercation/solarized) | Ethan Schoonover |
+| [Sonokai](https://github.com/sainnhe/sonokai) | Sainnhe Park |
+| [Synthwave '84](https://github.com/robb0wen/synthwave-vscode) | Robb Owen |
+| [Tokyo Night](https://github.com/folke/tokyonight.nvim) | enkia and Folke Lemaitre |
+
+</details>
+
+Doro, GODDESS OF VICTORY: NIKKE and Stellar Blade belong to SHIFT UP. DoroCord is a fan project, unaffiliated with SHIFT UP, Discord or Sunbird.
