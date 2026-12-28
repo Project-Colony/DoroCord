@@ -1,0 +1,75 @@
+/**
+ * @name Stellar Blade · Tachy
+ * @description Tachy, dark. Carbon black, amber text, orange glow. Fan-made, unofficial.
+ * @author SphereCord
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #10121a !important;
+    --background-secondary: #0a0b10 !important;
+    --background-secondary-alt: #171a24 !important;
+    --background-tertiary: #0a0b10 !important;
+    --background-floating: #171a24 !important;
+    --background-nested-floating: #171a24 !important;
+    --deprecated-card-bg: #171a24 !important;
+    --background-base-lowest: #0a0b10 !important;
+    --background-base-lower: #0a0b10 !important;
+    --background-base-low: #10121a !important;
+    --app-frame-background: #0a0b10 !important;
+    --chat-background: #10121a !important;
+    --chat-background-default: #10121a !important;
+    --home-background: #10121a !important;
+    --background-surface-high: #171a24 !important;
+    --background-surface-higher: #1e2230 !important;
+    --background-surface-highest: #252a3a !important;
+    --bg-surface-raised: #171a24 !important;
+    --card-background-default: #171a24 !important;
+    --modal-background: #141720 !important;
+    --modal-footer-background: #141720 !important;
+    --channeltextarea-background: #191c28 !important;
+    --input-background: #191c28 !important;
+    --background-code: #191c28 !important;
+    --background-mod-subtle: #1e2230 !important;
+    --background-mod-normal: #1e2230 !important;
+    --background-mod-muted: #202536 !important;
+    --background-mod-strong: #252a3a !important;
+    --background-modifier-hover: #1e2230 !important;
+    --background-modifier-selected: #202536 !important;
+    --background-modifier-active: #252a3a !important;
+    --background-modifier-accent: #2b3040 !important;
+    --text-primary: #f2bc4e !important;
+    --text-secondary: #d9a133 !important;
+    --text-normal: #f2bc4e !important;
+    --text-default: #f2bc4e !important;
+    --text-muted: #a58136 !important;
+    --header-primary: #f2bc4e !important;
+    --header-secondary: #d9a133 !important;
+    --channels-default: #a58136 !important;
+    --interactive-normal: #d9a133 !important;
+    --interactive-hover: #f2bc4e !important;
+    --interactive-active: #f2bc4e !important;
+    --interactive-muted: #75612f !important;
+    --text-link: #ff7c1e !important;
+    --brand-experiment: #ff7c1e !important;
+    --brand-500: #ff7c1e !important;
+    --brand-560: #ff7c1e !important;
+    --brand-360: #ff7c1e !important;
+    --control-brand-foreground: #ff7c1e !important;
+    --text-brand: #ff7c1e !important;
+    --status-positive: #3fbfa8 !important;
+    --status-warning: #eaa72c !important;
+    --status-danger: #f0503c !important;
+    --text-positive: #3fbfa8 !important;
+    --text-warning: #eaa72c !important;
+    --text-danger: #f0503c !important;
+    --info-danger-foreground: #f0503c !important;
+}

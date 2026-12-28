@@ -1,0 +1,75 @@
+/**
+ * @name Flexoki · Dark mode
+ * @description Flexoki, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #100f0f !important;
+    --background-secondary: #1c1b1a !important;
+    --background-secondary-alt: #282726 !important;
+    --background-tertiary: #1c1b1a !important;
+    --background-floating: #282726 !important;
+    --background-nested-floating: #282726 !important;
+    --deprecated-card-bg: #282726 !important;
+    --background-base-lowest: #1c1b1a !important;
+    --background-base-lower: #1c1b1a !important;
+    --background-base-low: #100f0f !important;
+    --app-frame-background: #1c1b1a !important;
+    --chat-background: #100f0f !important;
+    --chat-background-default: #100f0f !important;
+    --home-background: #100f0f !important;
+    --background-surface-high: #282726 !important;
+    --background-surface-higher: #343331 !important;
+    --background-surface-highest: #403e3c !important;
+    --bg-surface-raised: #282726 !important;
+    --card-background-default: #282726 !important;
+    --modal-background: #100f0f !important;
+    --modal-footer-background: #100f0f !important;
+    --channeltextarea-background: #282726 !important;
+    --input-background: #282726 !important;
+    --background-code: #282726 !important;
+    --background-mod-subtle: #343331 !important;
+    --background-mod-normal: #343331 !important;
+    --background-mod-muted: #403e3c !important;
+    --background-mod-strong: #403e3c !important;
+    --background-modifier-hover: #343331 !important;
+    --background-modifier-selected: #403e3c !important;
+    --background-modifier-active: #403e3c !important;
+    --background-modifier-accent: #282726 !important;
+    --text-primary: #cecdc3 !important;
+    --text-secondary: #b7b5ac !important;
+    --text-normal: #cecdc3 !important;
+    --text-default: #cecdc3 !important;
+    --text-muted: #9f9d96 !important;
+    --header-primary: #cecdc3 !important;
+    --header-secondary: #b7b5ac !important;
+    --channels-default: #9f9d96 !important;
+    --interactive-normal: #b7b5ac !important;
+    --interactive-hover: #cecdc3 !important;
+    --interactive-active: #cecdc3 !important;
+    --interactive-muted: #878580 !important;
+    --text-link: #4385be !important;
+    --brand-experiment: #4385be !important;
+    --brand-500: #4385be !important;
+    --brand-560: #4385be !important;
+    --brand-360: #4385be !important;
+    --control-brand-foreground: #4385be !important;
+    --text-brand: #4385be !important;
+    --status-positive: #879a39 !important;
+    --status-warning: #d0a215 !important;
+    --status-danger: #d14d41 !important;
+    --text-positive: #879a39 !important;
+    --text-warning: #d0a215 !important;
+    --text-danger: #d14d41 !important;
+    --info-danger-foreground: #d14d41 !important;
+}

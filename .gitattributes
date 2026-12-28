@@ -6,3 +6,4 @@ web/plugins/frida-* linguist-vendored
 docs/phoenix-* linguist-generated
 *.lock linguist-generated
 scripts/microcord/*.sh text eol=lf
+colony/themes/*.css text eol=lf

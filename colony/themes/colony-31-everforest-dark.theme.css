@@ -1,0 +1,75 @@
+/**
+ * @name Everforest · Dark mode
+ * @description Everforest, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #2d353b !important;
+    --background-secondary: #232a2e !important;
+    --background-secondary-alt: #343f44 !important;
+    --background-tertiary: #232a2e !important;
+    --background-floating: #343f44 !important;
+    --background-nested-floating: #343f44 !important;
+    --deprecated-card-bg: #343f44 !important;
+    --background-base-lowest: #232a2e !important;
+    --background-base-lower: #232a2e !important;
+    --background-base-low: #2d353b !important;
+    --app-frame-background: #232a2e !important;
+    --chat-background: #2d353b !important;
+    --chat-background-default: #2d353b !important;
+    --home-background: #2d353b !important;
+    --background-surface-high: #343f44 !important;
+    --background-surface-higher: #3d484d !important;
+    --background-surface-highest: #475258 !important;
+    --bg-surface-raised: #343f44 !important;
+    --card-background-default: #343f44 !important;
+    --modal-background: #2d353b !important;
+    --modal-footer-background: #2d353b !important;
+    --channeltextarea-background: #343f44 !important;
+    --input-background: #343f44 !important;
+    --background-code: #343f44 !important;
+    --background-mod-subtle: #3d484d !important;
+    --background-mod-normal: #3d484d !important;
+    --background-mod-muted: #543a48 !important;
+    --background-mod-strong: #475258 !important;
+    --background-modifier-hover: #3d484d !important;
+    --background-modifier-selected: #543a48 !important;
+    --background-modifier-active: #475258 !important;
+    --background-modifier-accent: #343f44 !important;
+    --text-primary: #d3c6aa !important;
+    --text-secondary: #c0b498 !important;
+    --text-normal: #d3c6aa !important;
+    --text-default: #d3c6aa !important;
+    --text-muted: #a09880 !important;
+    --header-primary: #d3c6aa !important;
+    --header-secondary: #c0b498 !important;
+    --channels-default: #a09880 !important;
+    --interactive-normal: #c0b498 !important;
+    --interactive-hover: #d3c6aa !important;
+    --interactive-active: #d3c6aa !important;
+    --interactive-muted: #859289 !important;
+    --text-link: #7fbbb3 !important;
+    --brand-experiment: #7fbbb3 !important;
+    --brand-500: #7fbbb3 !important;
+    --brand-560: #7fbbb3 !important;
+    --brand-360: #7fbbb3 !important;
+    --control-brand-foreground: #7fbbb3 !important;
+    --text-brand: #7fbbb3 !important;
+    --status-positive: #a7c080 !important;
+    --status-warning: #dbbc7f !important;
+    --status-danger: #e67e80 !important;
+    --text-positive: #a7c080 !important;
+    --text-warning: #dbbc7f !important;
+    --text-danger: #e67e80 !important;
+    --info-danger-foreground: #e67e80 !important;
+}

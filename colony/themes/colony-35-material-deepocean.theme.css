@@ -1,0 +1,75 @@
+/**
+ * @name Material · Deep Ocean
+ * @description Material, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #0f111a !important;
+    --background-secondary: #090b10 !important;
+    --background-secondary-alt: #1a1c28 !important;
+    --background-tertiary: #090b10 !important;
+    --background-floating: #1a1c28 !important;
+    --background-nested-floating: #1a1c28 !important;
+    --deprecated-card-bg: #1a1c28 !important;
+    --background-base-lowest: #090b10 !important;
+    --background-base-lower: #090b10 !important;
+    --background-base-low: #0f111a !important;
+    --app-frame-background: #090b10 !important;
+    --chat-background: #0f111a !important;
+    --chat-background-default: #0f111a !important;
+    --home-background: #0f111a !important;
+    --background-surface-high: #1a1c28 !important;
+    --background-surface-higher: #252836 !important;
+    --background-surface-highest: #3b3f51 !important;
+    --bg-surface-raised: #1a1c28 !important;
+    --card-background-default: #1a1c28 !important;
+    --modal-background: #0f111a !important;
+    --modal-footer-background: #0f111a !important;
+    --channeltextarea-background: #1a1c28 !important;
+    --input-background: #1a1c28 !important;
+    --background-code: #1a1c28 !important;
+    --background-mod-subtle: #252836 !important;
+    --background-mod-normal: #252836 !important;
+    --background-mod-muted: #44475a !important;
+    --background-mod-strong: #3b3f51 !important;
+    --background-modifier-hover: #252836 !important;
+    --background-modifier-selected: #44475a !important;
+    --background-modifier-active: #3b3f51 !important;
+    --background-modifier-accent: #1a1c28 !important;
+    --text-primary: #8f93a2 !important;
+    --text-secondary: #a0a4b4 !important;
+    --text-normal: #8f93a2 !important;
+    --text-default: #8f93a2 !important;
+    --text-muted: #7880a0 !important;
+    --header-primary: #8f93a2 !important;
+    --header-secondary: #a0a4b4 !important;
+    --channels-default: #7880a0 !important;
+    --interactive-normal: #a0a4b4 !important;
+    --interactive-hover: #8f93a2 !important;
+    --interactive-active: #8f93a2 !important;
+    --interactive-muted: #606888 !important;
+    --text-link: #84ffff !important;
+    --brand-experiment: #84ffff !important;
+    --brand-500: #84ffff !important;
+    --brand-560: #84ffff !important;
+    --brand-360: #84ffff !important;
+    --control-brand-foreground: #84ffff !important;
+    --text-brand: #84ffff !important;
+    --status-positive: #c3e88d !important;
+    --status-warning: #ffcb6b !important;
+    --status-danger: #ff5370 !important;
+    --text-positive: #c3e88d !important;
+    --text-warning: #ffcb6b !important;
+    --text-danger: #ff5370 !important;
+    --info-danger-foreground: #ff5370 !important;
+}

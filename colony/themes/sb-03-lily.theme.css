@@ -1,0 +1,75 @@
+/**
+ * @name Stellar Blade · Lily
+ * @description Lily, dark. Amber ink on black. Fan-made, unofficial.
+ * @author SphereCord
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #111010 !important;
+    --background-secondary: #0a0909 !important;
+    --background-secondary-alt: #191817 !important;
+    --background-tertiary: #0a0909 !important;
+    --background-floating: #191817 !important;
+    --background-nested-floating: #191817 !important;
+    --deprecated-card-bg: #191817 !important;
+    --background-base-lowest: #0a0909 !important;
+    --background-base-lower: #0a0909 !important;
+    --background-base-low: #111010 !important;
+    --app-frame-background: #0a0909 !important;
+    --chat-background: #111010 !important;
+    --chat-background-default: #111010 !important;
+    --home-background: #111010 !important;
+    --background-surface-high: #191817 !important;
+    --background-surface-higher: #201e1c !important;
+    --background-surface-highest: #262421 !important;
+    --bg-surface-raised: #191817 !important;
+    --card-background-default: #191817 !important;
+    --modal-background: #151413 !important;
+    --modal-footer-background: #151413 !important;
+    --channeltextarea-background: #1a1918 !important;
+    --input-background: #1a1918 !important;
+    --background-code: #1a1918 !important;
+    --background-mod-subtle: #201e1c !important;
+    --background-mod-normal: #201e1c !important;
+    --background-mod-muted: #232120 !important;
+    --background-mod-strong: #262421 !important;
+    --background-modifier-hover: #201e1c !important;
+    --background-modifier-selected: #232120 !important;
+    --background-modifier-active: #262421 !important;
+    --background-modifier-accent: #2e2b26 !important;
+    --text-primary: #f6c832 !important;
+    --text-secondary: #d4a92c !important;
+    --text-normal: #f6c832 !important;
+    --text-default: #f6c832 !important;
+    --text-muted: #a5842a !important;
+    --header-primary: #f6c832 !important;
+    --header-secondary: #d4a92c !important;
+    --channels-default: #a5842a !important;
+    --interactive-normal: #d4a92c !important;
+    --interactive-hover: #f6c832 !important;
+    --interactive-active: #f6c832 !important;
+    --interactive-muted: #7a6526 !important;
+    --text-link: #ffd23e !important;
+    --brand-experiment: #ffd23e !important;
+    --brand-500: #ffd23e !important;
+    --brand-560: #ffd23e !important;
+    --brand-360: #ffd23e !important;
+    --control-brand-foreground: #ffd23e !important;
+    --text-brand: #ffd23e !important;
+    --status-positive: #5fb55a !important;
+    --status-warning: #e08a2a !important;
+    --status-danger: #e0503c !important;
+    --text-positive: #5fb55a !important;
+    --text-warning: #e08a2a !important;
+    --text-danger: #e0503c !important;
+    --info-danger-foreground: #e0503c !important;
+}

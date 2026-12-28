@@ -1,0 +1,75 @@
+/**
+ * @name One Dark · Dark mode
+ * @description Atom One, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #282c34 !important;
+    --background-secondary: #21252b !important;
+    --background-secondary-alt: #3e4452 !important;
+    --background-tertiary: #21252b !important;
+    --background-floating: #3e4452 !important;
+    --background-nested-floating: #3e4452 !important;
+    --deprecated-card-bg: #3e4452 !important;
+    --background-base-lowest: #21252b !important;
+    --background-base-lower: #21252b !important;
+    --background-base-low: #282c34 !important;
+    --app-frame-background: #21252b !important;
+    --chat-background: #282c34 !important;
+    --chat-background-default: #282c34 !important;
+    --home-background: #282c34 !important;
+    --background-surface-high: #3e4452 !important;
+    --background-surface-higher: #4b5162 !important;
+    --background-surface-highest: #5c6370 !important;
+    --bg-surface-raised: #3e4452 !important;
+    --card-background-default: #3e4452 !important;
+    --modal-background: #282c34 !important;
+    --modal-footer-background: #282c34 !important;
+    --channeltextarea-background: #3e4452 !important;
+    --input-background: #3e4452 !important;
+    --background-code: #3e4452 !important;
+    --background-mod-subtle: #4b5162 !important;
+    --background-mod-normal: #4b5162 !important;
+    --background-mod-muted: #3e4452 !important;
+    --background-mod-strong: #5c6370 !important;
+    --background-modifier-hover: #4b5162 !important;
+    --background-modifier-selected: #3e4452 !important;
+    --background-modifier-active: #5c6370 !important;
+    --background-modifier-accent: #3e4452 !important;
+    --text-primary: #abb2bf !important;
+    --text-secondary: #9da4b0 !important;
+    --text-normal: #abb2bf !important;
+    --text-default: #abb2bf !important;
+    --text-muted: #848b98 !important;
+    --header-primary: #abb2bf !important;
+    --header-secondary: #9da4b0 !important;
+    --channels-default: #848b98 !important;
+    --interactive-normal: #9da4b0 !important;
+    --interactive-hover: #abb2bf !important;
+    --interactive-active: #abb2bf !important;
+    --interactive-muted: #6b7280 !important;
+    --text-link: #61afef !important;
+    --brand-experiment: #61afef !important;
+    --brand-500: #61afef !important;
+    --brand-560: #61afef !important;
+    --brand-360: #61afef !important;
+    --control-brand-foreground: #61afef !important;
+    --text-brand: #61afef !important;
+    --status-positive: #98c379 !important;
+    --status-warning: #e5c07b !important;
+    --status-danger: #e06c75 !important;
+    --text-positive: #98c379 !important;
+    --text-warning: #e5c07b !important;
+    --text-danger: #e06c75 !important;
+    --info-danger-foreground: #e06c75 !important;
+}
