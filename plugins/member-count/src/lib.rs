@@ -40,6 +40,7 @@ enum Hook {
 
 const ONLINE: u32 = 0xFF23A55A;
 const OFFLINE: u32 = 0xFF80848E;
+const PAUSED: u32 = 0xFFF0B232;
 const DOT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/></svg>"#;
 const RING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14zm0 2.6a4.4 4.4 0 1 1 0 8.8a4.4 4.4 0 1 1 0-8.8z"/></svg>"#;
 
@@ -75,11 +76,16 @@ const SEPARATORS: [(&str, char); 23] = [
 const FRESH_MS: u64 = 5 * 60_000;
 /// The most servers `/users/@me/guilds` returns at once.
 const PAGE: usize = 200;
+/// Administrator and Manage Server.
+const MANAGES: u64 = 1 << 3 | 1 << 5;
 
 #[derive(Clone, Default)]
 struct Counts {
    members: Option<u64>,
    online:  Option<u64>,
+   /// Invites are paused and the account doesn't manage the server. Discord has
+   /// a tooltip line of its own for those who do.
+   paused:  bool,
 }
 
 struct State {
@@ -158,6 +164,13 @@ fn tooltip_row(guild: u64) -> Option<Rendered> {
    }
    pieces.push(icon(RING, OFFLINE));
    pieces.push(number(members, OFFLINE));
+   if counts.paused {
+      pieces.push(Piece {
+         text:  "  Invites paused".to_owned(),
+         color: Some(PAUSED),
+         icons: Vec::new(),
+      });
+   }
    Some(Rendered { pieces, tint: None })
 }
 
@@ -180,6 +193,19 @@ async fn localize() {
       .find(|(key, _)| *key == language)
       .map_or(',', |(_, separator)| *separator);
    STATE.with_borrow_mut(|state| state.separator = Some(separator));
+}
+
+/// Whether `guild`, as `/users/@me/guilds` lists it, has invites paused and
+/// is not one the account manages.
+fn paused(guild: &Value) -> bool {
+   let off = guild.get("features").is_some_and(|features| {
+      features
+         .items()
+         .iter()
+         .any(|feature| feature.text().as_deref() == Some("INVITES_DISABLED"))
+   });
+   let owner = guild.get("owner").and_then(|owner| owner.boolean()) == Some(true);
+   off && !owner && number_of(guild, "permissions").unwrap_or(0) & MANAGES == 0
 }
 
 /// Every server's counts from `/users/@me/guilds`, one request per
@@ -210,6 +236,7 @@ async fn fetch() -> Result<(), String> {
          counts.insert(id, Counts {
             members: number_of(guild, "approximate_member_count"),
             online:  number_of(guild, "approximate_presence_count"),
+            paused:  paused(guild),
          });
          last = Some(id);
       }
@@ -233,9 +260,10 @@ struct MemberCount;
 #[sunbird_sdk::plugin(
    platform: "desktop",
    grants: [discord_read, gateway],
-   description: "Shows how many members a server has, and how many are online, in its tooltip in the server list",
-   version: "1.1.0",
-   author: "acasamit",
+   description: "Shows how many members a server has, how many are online and whether its invites are \
+                 paused, in its tooltip in the server list",
+   version: "1.2.0",
+   author: "acasamit, MotherSphere, paused invites based on Vencord's ShowHiddenThings by Dolfies",
    tags: Hook,
 )]
 impl Plugin for MemberCount {

@@ -43,6 +43,7 @@ use phoenix_runtime::{
    discord::{
       self,
    },
+   gateway::SendAction,
    wasm::commands,
 };
 use serde::{
@@ -1693,6 +1694,25 @@ impl App {
       Some(serde_json::from_slice(&body).expect("the plugin leaves a message"))
    }
 
+   /// The `d` a gateway frame with opcode `op` goes out with once the plugin
+   /// has seen it, `None` when the plugin drops the frame.
+   ///
+   /// # Panics
+   ///
+   /// When `d` or what the plugin leaves is not JSON.
+   #[must_use]
+   pub fn gateway_sends(&self, op: u32, d: &serde_json::Value) -> Option<serde_json::Value> {
+      let frame = serde_json::json!({ "op": op, "d": d }).to_string();
+      let left = match phoenix_runtime::gateway::observe_send(&frame) {
+         SendAction::Pass => frame,
+         SendAction::Replace(frame) => frame,
+         SendAction::Drop => return None,
+      };
+      let mut left =
+         serde_json::from_str::<serde_json::Value>(&left).expect("the plugin leaves a frame");
+      Some(left["d"].take())
+   }
+
    /// The body of the client's own `POST` to `endpoint` of the open channel
    /// as the plugin left it, or `None` when the plugin kept it from Discord.
    fn outgoing(&self, endpoint: &str, body: Vec<u8>) -> Option<Vec<u8>> {
@@ -2079,17 +2099,25 @@ impl App {
          .collect()
    }
 
-   /// Dispatches all global bindings for the chord and waits for their handlers.
+   /// The replies and edits the plugin started, with the message of each.
+   #[must_use]
+   pub fn gestures(&self) -> Vec<(u64, Gesture)> {
+      RECORDER.gestures()
+   }
+
+   /// Dispatches every binding for the chord, global or in Discord's window,
+   /// and waits for their handlers.
    pub fn press(&self, keys: &Keys) {
       let held = RECORDER
          .global_shortcuts()
          .into_iter()
+         .chain(RECORDER.local_shortcuts())
          .filter(|(_, held)| *held == keys.0)
          .map(|(id, _)| id)
          .collect::<Vec<u64>>();
       assert!(
          !held.is_empty(),
-         "no global shortcut on {keys:?} as {}, the plugin called:\n{}",
+         "no shortcut on {keys:?} as {}, the plugin called:\n{}",
          self.host,
          self.session.trace().join("\n")
       );
@@ -2475,6 +2503,44 @@ impl App {
       })
    }
 
+   /// The labels of the panel's buttons, and whether each is lit.
+   #[must_use]
+   pub fn panel_buttons(&self) -> Vec<(String, bool)> {
+      RECORDER.panel().map_or_else(Vec::new, |panel| {
+         panel
+            .buttons
+            .into_iter()
+            .map(|button| (button.label, button.active))
+            .collect()
+      })
+   }
+
+   /// The times under the panel's bar.
+   #[must_use]
+   pub fn panel_times(&self) -> Option<(String, String)> {
+      let progress = RECORDER.panel()?.progress?;
+      Some((progress.start, progress.end))
+   }
+
+   /// Presses the panel's button labeled `label`.
+   ///
+   /// # Panics
+   ///
+   /// When the panel has no such button or the plugin does not settle.
+   pub fn press_panel(&self, label: &str) {
+      let button = RECORDER
+         .panel()
+         .and_then(|panel| {
+            panel
+               .buttons
+               .into_iter()
+               .find(|button| button.label == label)
+         })
+         .unwrap_or_else(|| panic!("no {label} on the panel as {}", self.host));
+      phoenix_runtime::wasm_button_pressed(button.id);
+      self.settle();
+   }
+
    /// The custom Home DM list layout currently held by the plugin, if any.
    #[must_use]
    pub fn dm_list(&self) -> Option<DmListLayoutSpec> {
@@ -2615,6 +2681,20 @@ impl Server {
       self
    }
 
+   /// With its invites paused.
+   #[must_use]
+   pub fn invites_paused(self) -> Self {
+      RECORDER.discord(|discord| discord.pause_invites(self.0));
+      self
+   }
+
+   /// Where the account holds `permissions`, as Discord numbers them.
+   #[must_use]
+   pub fn allowing(self, permissions: u64) -> Self {
+      RECORDER.discord(|discord| discord.allow(self.0, permissions));
+      self
+   }
+
    #[must_use]
    pub const fn id(self) -> u64 {
       self.0
@@ -2703,6 +2783,13 @@ impl Channel {
       self
    }
 
+   /// One the account can't see, as Discord marks it.
+   #[must_use]
+   pub fn hidden(self) -> Self {
+      RECORDER.discord(|discord| discord.hide_channel(self.0));
+      self
+   }
+
    /// Never opened, so the cache keeps no read state for it until it is
    /// read.
    #[must_use]
@@ -2788,6 +2875,21 @@ impl Page<'_> {
          .filter_map(|node| {
             match &node.kind {
                PageKind::Text { text, .. } => Some(text.as_str()),
+               _ => None,
+            }
+         })
+         .collect()
+   }
+
+   /// What it draws as Discord markup, top to bottom.
+   #[must_use]
+   pub fn markup(&self) -> Vec<&str> {
+      self
+         .nodes()
+         .into_iter()
+         .filter_map(|node| {
+            match &node.kind {
+               PageKind::Markup(text) => Some(text.as_str()),
                _ => None,
             }
          })
@@ -2906,6 +3008,23 @@ impl Page<'_> {
       self.app.settle();
    }
 
+   /// Drags its slider `slider`, counted from 0 from the top, to `value`.
+   ///
+   /// # Panics
+   ///
+   /// When it has no such slider, or the plugin is still running ten seconds
+   /// later.
+   pub fn slide(&self, slider: usize, value: f32) {
+      let keys = self
+         .nodes()
+         .into_iter()
+         .filter(|node| matches!(node.kind, PageKind::Slider { .. }))
+         .map(|node| node.key)
+         .collect::<Vec<u32>>();
+      phoenix_runtime::wasm_page_event(self.id, PageEvent::Typed(keys[slider], value.to_string()));
+      self.app.settle();
+   }
+
    /// Presses its button `button`, counted from 0 as [`Page::buttons`]
    /// lists them.
    ///
@@ -2917,6 +3036,34 @@ impl Page<'_> {
       let (key, _) = self.buttons_with_keys()[button];
       phoenix_runtime::wasm_page_event(self.id, PageEvent::Pressed(key));
       self.app.settle();
+   }
+
+   /// Presses Enter, which Desktop takes as a press on a dialog's primary
+   /// button when it has exactly one, and tells whether it did.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   #[must_use]
+   pub fn enter(&self) -> bool {
+      let primary = self
+         .nodes()
+         .into_iter()
+         .filter(|node| {
+            matches!(node.kind, PageKind::Button {
+               style: ButtonStyle::Primary,
+               disabled: false,
+               ..
+            })
+         })
+         .map(|node| node.key)
+         .collect::<Vec<_>>();
+      let [key] = primary[..] else {
+         return false;
+      };
+      phoenix_runtime::wasm_page_event(self.id, PageEvent::Pressed(key));
+      self.app.settle();
+      true
    }
 }
 

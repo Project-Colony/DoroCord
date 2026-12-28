@@ -16,6 +16,7 @@ members  = [
   "clear-urls",
   "client-theme",
   "clip-upload",
+  "clone-emojis",
   "collapse-channels",
   "copy-user-urls",
   "ctrl-enter-send",
@@ -71,12 +72,14 @@ members  = [
   "notification-volume",
   "one-ping-per-dm",
   "permissions-viewer",
+  "petpet",
   "pin-dms",
   "platform-indicators",
   "preview-message",
   "questify",
   "quick-delete",
   "quick-mention",
+  "quick-reply",
   "read-all",
   "relationship-notifier",
   "reverse-image-search",
@@ -94,6 +97,7 @@ members  = [
   "silent-message-toggle",
   "silent-typing",
   "spoiler-mode",
+  "spotify-controls",
   "spotify-tweaks",
   "stream-codec-selector",
   "taptap",
@@ -124,3 +128,15 @@ lto           = true
 opt-level     = "z"
 panic         = "abort"
 strip         = true
+
+# Drawing pictures at "z" takes several times as long.
+[profile.release.package.color_quant]
+opt-level = 3
+[profile.release.package.gif]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.petpet]
+opt-level = 3
+[profile.release.package.weezl]
+opt-level = 3

@@ -35,6 +35,8 @@ struct Channel {
    mentions:   u32,
    kind:       u8,
    recipients: Vec<u64>,
+   /// The account can't see it.
+   hidden:     bool,
    /// The newest message's id.
    last:       Option<u64>,
    cached:     Cached,
@@ -58,6 +60,10 @@ struct Server {
    members:  Vec<(u64, Member)>,
    /// How many members it has, and how many of them are online.
    counts:   (u64, u64),
+   /// Its invites are paused.
+   paused:   bool,
+   /// What the account may do there, as Discord numbers permissions.
+   allowed:  u64,
 }
 
 #[derive(Default)]
@@ -127,6 +133,9 @@ struct Counted {
    id:                         String,
    approximate_member_count:   u64,
    approximate_presence_count: u64,
+   owner:                      bool,
+   permissions:                String,
+   features:                   Vec<&'static str>,
 }
 
 /// The one switch in the account's settings the harness keeps.
@@ -286,6 +295,18 @@ impl Discord {
       }
    }
 
+   pub fn pause_invites(&mut self, server: u64) {
+      if let Some((_, server)) = self.servers.iter_mut().find(|(id, _)| *id == server) {
+         server.paused = true;
+      }
+   }
+
+   pub fn allow(&mut self, server: u64, permissions: u64) {
+      if let Some((_, server)) = self.servers.iter_mut().find(|(id, _)| *id == server) {
+         server.allowed = permissions;
+      }
+   }
+
    /// What `GET /users/@me/guilds?with_counts=true` answers.
    pub fn counted_reply(&self) -> Vec<u8> {
       let servers = self
@@ -296,6 +317,13 @@ impl Discord {
                id:                         id.to_string(),
                approximate_member_count:   server.counts.0,
                approximate_presence_count: server.counts.1,
+               owner:                      false,
+               permissions:                server.allowed.to_string(),
+               features:                   if server.paused {
+                  vec!["COMMUNITY", "INVITES_DISABLED"]
+               } else {
+                  vec!["COMMUNITY"]
+               },
             }
          })
          .collect::<Vec<Counted>>();
@@ -376,6 +404,8 @@ impl Discord {
          channels: Vec::new(),
          members:  Vec::new(),
          counts:   (0, 0),
+         paused:   false,
+         allowed:  0,
       }));
       id
    }
@@ -486,7 +516,8 @@ impl Discord {
             } else {
                u8::from(server.is_none())
             },
-            flags:           0,
+            // OBFUSCATED.
+            flags:           u64::from(channel.hidden) << 17,
             position:        0,
             last_message_id: listed.map(|last| last.to_string()),
             recipient_ids:   channel.recipients.iter().map(u64::to_string).collect(),
@@ -669,6 +700,12 @@ impl Discord {
    pub fn mute_channel(&mut self, id: u64) {
       if let Some(channel) = self.channel_mut(id) {
          channel.muted = true;
+      }
+   }
+
+   pub fn hide_channel(&mut self, id: u64) {
+      if let Some(channel) = self.channel_mut(id) {
+         channel.hidden = true;
       }
    }
 

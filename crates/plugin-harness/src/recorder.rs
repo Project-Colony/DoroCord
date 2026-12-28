@@ -68,6 +68,10 @@ use phoenix_runtime::{
    WasmMediaAction,
    WasmTab,
    account::FrontAccount,
+   arguments::{
+      self,
+      ParameterKind,
+   },
    capabilities::{
       MobileSlot,
       MobileTweak,
@@ -107,7 +111,8 @@ struct State {
    query:    Option<[Delivery; 2]>,
    answer:   Option<Delivery>,
    fetch:    Option<Delivery>,
-   drawn:    Option<(u64, Arc<str>)>,
+   /// The messages Discord has drawn, as it last drew each.
+   drawn:    BTreeMap<u64, Arc<str>>,
    trace:    Vec<String>,
    /// How many holds were handed out.
    holds:    u64,
@@ -170,6 +175,10 @@ struct State {
    held:     HeldKeys,
    /// The global shortcuts the plugins hold, oldest first.
    global:   Vec<(u64, ShortcutSpec)>,
+   /// The shortcuts they hold in Discord's window, oldest first.
+   local:    Vec<(u64, ShortcutSpec)>,
+   /// The replies and edits they started, oldest first.
+   gestures: Vec<(u64, Gesture)>,
    /// The keys the user presses at the recordings still to come.
    pressing: VecDeque<ShortcutSpec>,
    /// The plugin's own settings page is on screen, which a recording needs.
@@ -301,7 +310,7 @@ impl Recorder {
             query:    None,
             answer:   None,
             fetch:    None,
-            drawn:    None,
+            drawn:    BTreeMap::new(),
             trace:    Vec::new(),
             holds:    0,
             kept:     BTreeSet::new(),
@@ -339,6 +348,8 @@ impl Recorder {
             icons:    Vec::new(),
             held:     HeldKeys::default(),
             global:   Vec::new(),
+            local:    Vec::new(),
+            gestures: Vec::new(),
             pressing: VecDeque::new(),
             settings: false,
             discord:  Discord::default(),
@@ -364,7 +375,7 @@ impl Recorder {
    }
 
    pub fn draw(&self, id: u64, message: String) {
-      self.with(|state| state.drawn = Some((id, message.into())));
+      self.with(|state| state.drawn.insert(id, message.into()));
    }
 
    pub fn reply(&self, request: Api, status: u16) {
@@ -585,6 +596,15 @@ impl Recorder {
       self.with(|state| state.global.clone())
    }
 
+   /// The shortcuts the plugins hold in Discord's window, oldest first.
+   pub fn local_shortcuts(&self) -> Vec<(u64, ShortcutSpec)> {
+      self.with(|state| state.local.clone())
+   }
+
+   pub fn gestures(&self) -> Vec<(u64, Gesture)> {
+      self.with(|state| state.gestures.clone())
+   }
+
    pub fn toasts(&self) -> Vec<String> {
       self.with(|state| state.toasts.clone())
    }
@@ -674,8 +694,8 @@ impl Platform for Recorder {
 
    fn drawn_message(&self, id: u64) -> Option<Arc<str>> {
       self.with(|state| {
-         let (known, json) = state.drawn.as_ref()?;
-         (state.host.desktop() && *known == id).then(|| Arc::clone(json))
+         let drawn = state.drawn.get(&id).filter(|_| state.host.desktop());
+         drawn.map(Arc::clone)
       })
    }
 
@@ -993,6 +1013,7 @@ impl Platform for Recorder {
    fn remove_shortcut(&self, id: u64) {
       record(format!("remove_shortcut {id:?}"));
       self.free(&format!("shortcut {id}"));
+      self.with(|state| state.local.retain(|(held, _)| *held != id));
    }
 
    fn voice_status(&self) -> Result<(), UiRefusal> {
@@ -1173,6 +1194,7 @@ impl Platform for Recorder {
       )?;
 
       self.keep(format!("shortcut {id}"));
+      self.with(|state| state.local.push((id, shortcut)));
       Ok(())
    }
 
@@ -1231,8 +1253,18 @@ impl Platform for Recorder {
    }
 
    fn start_gesture(&self, message: u64, gesture: Gesture) -> Result<(), UiRefusal> {
-      record(format!("start_gesture {message} {gesture:?}"));
-      Ok(())
+      self.asked(
+         format!("start_gesture {message} {gesture:?}"),
+         Host::desktop_ui,
+      )?;
+      self.with(|state| {
+         // Discord starts one from the message's row, which has to be there.
+         if !state.drawn.contains_key(&message) {
+            return Err(UiRefusal::Failed);
+         }
+         state.gestures.push((message, gesture));
+         Ok(())
+      })
    }
 
    fn record_voice(&self, channel: u64) -> Result<(), UiRefusal> {
@@ -1246,7 +1278,20 @@ impl Platform for Recorder {
    }
 
    fn command_added(&self, command: &WasmCommand) -> Result<(), CommandRefusal> {
-      record(format!("command_added {command:?}"));
+      self.asked(format!("command_added {command:?}"), |host| {
+         // Desktop opens a picker for every file a command lists and drops the
+         // run when one is cancelled, so a file can't be optional there.
+         let leaves = arguments::leaves(&command.subcommands);
+         let optional_file = leaves
+            .iter()
+            .flat_map(|leaf| &leaf.parameters)
+            .chain(command.parameters.iter().flatten())
+            .any(|parameter| parameter.kind == ParameterKind::Attachment && !parameter.required);
+         if host.desktop() && optional_file {
+            return Err(CommandRefusal::NotOnThisPlatform);
+         }
+         Ok(())
+      })?;
       self.keep(format!("command {}", command.id));
       Ok(())
    }
