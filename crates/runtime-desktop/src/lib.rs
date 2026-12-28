@@ -44,7 +44,6 @@ mod edge_scroll;
 mod elements;
 mod double_click;
 mod edits;
-#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
 mod embed_script;
 mod emoji;
 #[cfg(x86_desktop)]
@@ -612,7 +611,6 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("context_menu", || context_menu::install(&image, &ix));
    feature("gif_menu", || gif_menu::install(&image, &ix));
    feature("completions", || completions::install(&image, &ix));
-   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    feature("embed_script", || embed_script::install(&image, &ix));
    feature("double_click", || double_click::pane::install(&ix));
    feature("clients", || clients::install(&image, &ix));
@@ -1527,6 +1525,7 @@ impl Platform for Desktop {
          Tweak::NoF1 => Hold::NoF1,
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
+         Tweak::SpotifyEmbedVolume(percent) => Hold::SpotifyEmbedVolume(percent),
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)

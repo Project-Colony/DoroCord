@@ -619,6 +619,20 @@ fn on_role_colors_target(ix: &Index<'_>, found: impl FnOnce() -> Found<String>) 
    }
 }
 
+/// `found` as text, where a miss is only a note off the targets `proven` names:
+/// the locator reads every desktop build but was checked on those alone.
+#[cfg(desktop_locators)]
+fn checked_on(
+   ix: &Index<'_>,
+   proven: &[phoenix_hook::image::Format],
+   found: Found<String>,
+) -> Found<String> {
+   if matches!(ix.isa, Isa::X86_64 { .. }) && proven.contains(&ix.image.format) {
+      return found;
+   }
+   found.or_else(|err| Ok(format!("missed where it was never checked: {err}")))
+}
+
 /// `found` as text where element rules run, and a note elsewhere.
 #[cfg(desktop_locators)]
 fn on_elements_target(ix: &Index<'_>, found: impl FnOnce() -> Found<String>) -> Found<String> {
@@ -1043,9 +1057,9 @@ pub const LOCATORS: &[Locator] = &[
       name:     "embed script",
       families: DESKTOP,
       run:      |ix| {
-         on_profiles_target(ix, || {
-            embed_script::embed_script(ix).map(|found| format!("{found:x?}"))
-         })
+         use phoenix_hook::image::Format;
+         let found = embed_script::embed_script(ix).map(|found| format!("{found:x?}"));
+         checked_on(ix, &[Format::Pe, Format::Elf], found)
       },
    },
    #[cfg(desktop_locators)]

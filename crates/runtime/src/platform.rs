@@ -263,6 +263,9 @@ pub enum Tweak {
    /// A `YouTube` embed the video's owner keeps off other sites reopens on
    /// `youtube-nocookie.com`. x86-64 Windows and Linux only.
    YoutubeEmbedUnblock,
+   /// Spotify embeds play at this percentage of their volume. Reaches the next
+   /// embed that opens.
+   SpotifyEmbedVolume(u8),
    /// Away this many minutes without input, Discord goes idle; 0 never.
    IdleTimeout(u16),
    /// The bars of a voice message that plays are as tall as each pitch is loud.
@@ -349,6 +352,7 @@ pub enum RoleColorPlace {
 /// `quick-reactions-5`.
 const QUICK_REACTIONS: &str = "quick-reactions-";
 const SOUND_VOLUME: &str = "sound-volume-";
+const SPOTIFY_EMBED_VOLUME: &str = "spotify-embed-volume-";
 /// The name of [`Tweak::SilenceAlert`] before its message's id.
 const SILENCE_ALERT: &str = "silence-alert-";
 const IDLE_TIMEOUT: &str = "idle-timeout-";
@@ -412,6 +416,12 @@ impl FromStr for Tweak {
             }
             if let Some(percent) = name.strip_prefix(SOUND_VOLUME) {
                return percent.parse().map(Self::SoundVolume).map_err(drop);
+            }
+            if let Some(percent) = name.strip_prefix(SPOTIFY_EMBED_VOLUME) {
+               return percent
+                  .parse()
+                  .map(Self::SpotifyEmbedVolume)
+                  .map_err(drop);
             }
             if let Some(message) = name.strip_prefix(SILENCE_ALERT) {
                return message.parse().map(Self::SilenceAlert).map_err(drop);

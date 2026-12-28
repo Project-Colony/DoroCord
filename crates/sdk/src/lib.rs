@@ -292,6 +292,14 @@ pub fn sound_volume(percent: u8) -> String {
    format!("sound-volume-{percent}")
 }
 
+/// The `tweaks.take` name that plays Spotify embeds at `percent` (0 to 100) of
+/// their volume on Desktop, from the next embed that opens. The lowest any
+/// plugin holds wins.
+#[must_use]
+pub fn spotify_embed_volume(percent: u8) -> String {
+   format!("spotify-embed-volume-{percent}")
+}
+
 /// Suppress a message's desktop alert on Windows x86-64.
 ///
 /// Take this tweak in the message's `rewrite` handler, before Discord checks for alerts.

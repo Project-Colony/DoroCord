@@ -21,3 +21,25 @@ scenario!(free_listen_along_is_off_until_switched_on, |app| {
       Tweak::SpotifyKeepPlayingInVoice
    ]);
 });
+
+scenario!(turns_embeds_down_only_below_full_volume, |app| {
+   let volume = |app: &plugin_harness::App| {
+      app.tweaks().into_iter().find_map(|tweak| {
+         if let Tweak::SpotifyEmbedVolume(percent) = tweak {
+            Some(percent)
+         } else {
+            None
+         }
+      })
+   };
+   assert_eq!(volume(app), None);
+
+   app.setting("embedVolume").number(9.6);
+   assert_eq!(volume(app), Some(10));
+
+   app.restart();
+   assert_eq!(volume(app), Some(10));
+
+   app.setting("embedVolume").number(100.0);
+   assert_eq!(volume(app), None);
+});

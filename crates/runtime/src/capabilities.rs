@@ -124,7 +124,8 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::VoiceMessageSpectrum
          | Tweak::VoiceMessageWave
          | Tweak::YoutubeEmbedAds
-         | Tweak::YoutubeEmbedUnblock => Err(UiRefusal::NotOnThisPlatform),
+         | Tweak::YoutubeEmbedUnblock
+         | Tweak::SpotifyEmbedVolume(_) => Err(UiRefusal::NotOnThisPlatform),
       }
    }
 }
@@ -177,7 +178,9 @@ impl Tweak {
          Self::QuickReactions(count) if !(1..=Self::MAX_QUICK_REACTIONS).contains(&count) => {
             Err(UiRefusal::Failed)
          },
-         Self::SoundVolume(percent) if percent > 100 => Err(UiRefusal::Failed),
+         Self::SoundVolume(percent) | Self::SpotifyEmbedVolume(percent) if percent > 100 => {
+            Err(UiRefusal::Failed)
+         },
          Self::IdleTimeout(_) if os != "windows" => Err(UiRefusal::NotOnThisPlatform),
          Self::IdleTimeout(minutes) if (1..Self::DISCORD_IDLE_MINUTES).contains(&minutes) => {
             Err(UiRefusal::Failed)
@@ -253,6 +256,23 @@ mod tests {
          }
          assert!(MobileTweak::try_from(tweak).is_err());
       }
+   }
+
+   #[test]
+   fn spotify_embed_volume_is_a_percentage_on_every_desktop() {
+      let volume = |percent: u8| {
+         format!("spotify-embed-volume-{percent}")
+            .parse::<Tweak>()
+            .unwrap()
+      };
+      for host in [("linux", "x86_64"), ("windows", "aarch64"), ("macos", "aarch64")] {
+         assert!(volume(100).check_desktop(host).is_ok());
+         assert!(matches!(
+            volume(101).check_desktop(host),
+            Err(UiRefusal::Failed)
+         ));
+      }
+      assert!(MobileTweak::try_from(volume(10)).is_err());
    }
 
    #[test]
