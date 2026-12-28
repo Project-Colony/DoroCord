@@ -2,9 +2,11 @@
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `platform-indicators`, released under the
 //! same European Union Public Licence 1.2 as this repository.
 //!
-//! Changed from the upstream copy: profile badges load their icons from this
-//! repository's `web/plugins/platform-indicators`, and the version is 1.0.7 so
-//! that this copy replaces an installed 1.0.6.
+//! Changed from the upstream copy: profile badges are for phones only and load
+//! their icons from this repository's `web/plugins/platform-indicators`, a
+//! second signed-in account no longer clears the first one's friends, and
+//! turning the plugin on while Discord runs offers a restart. The version is
+//! 1.0.7 so that this copy replaces an installed 1.0.6.
 
 use std::{
    cell::RefCell,
@@ -22,12 +24,14 @@ use sunbird::plugin::{
       Request as DiscordRequest,
       Response,
       Route,
+      signed_in,
    },
    discord_write::intercept_responses,
    gateway::{
       Filter,
       Payload,
       Subscription,
+      online_friends,
       subscribe,
    },
    host::{
@@ -35,6 +39,10 @@ use sunbird::plugin::{
       running_on,
    },
    json::Value as Json,
+   settings::{
+      define,
+      request_restart,
+   },
    ui::{
       Piece,
       Rendered,
@@ -698,14 +706,26 @@ impl Plugin for PlatformIndicators {
       .filter_map(|event| subscribe(Hook::MemberList.into(), event, all).ok())
       .collect();
       HOOKS.set(hooks);
-      let profile = intercept_responses(Hook::ProfileBadges.into(), &Route {
-         method:   Some(Method::Get),
-         endpoint: Endpoint::Path(sunbird::plugin::discord::Pattern {
-            prefix: "/users/".to_owned(),
-            suffix: Some("/profile".to_owned()),
-         }),
-      });
-      RESPONSES.set(vec![profile]);
+      if mobile() {
+         let profile = intercept_responses(Hook::ProfileBadges.into(), &Route {
+            method:   Some(Method::Get),
+            endpoint: Endpoint::Path(sunbird::plugin::discord::Pattern {
+               prefix: "/users/".to_owned(),
+               suffix: Some("/profile".to_owned()),
+            }),
+         });
+         RESPONSES.set(vec![profile]);
+      } else {
+         // DoroCord's desktop runtime does not turn a badge's `phx_u_` icon
+         // back into its address, so Discord would ask its own CDN for it.
+         let mut specs = Vec::from(Options::specs());
+         specs.retain(|spec| spec.key != "profileBadges");
+         define(&specs);
+      }
+      // Friends' devices come with READY_SUPPLEMENTAL, which already passed.
+      if online_friends().is_some() {
+         request_restart();
+      }
       sync(Hook::MemberList, member_list);
       sync(Hook::MessageHeaders, message_headers);
       Ok(())
@@ -943,7 +963,8 @@ fn handle_gateway_event(payload: &Payload) {
             );
          }
       }
-      if !seen.is_empty() {
+      // With several accounts the event names the friends of one of them.
+      if !seen.is_empty() && signed_in().len() < 2 {
          STATE.with_borrow_mut(|state| {
             let before = state.presences.len();
             let self_id = state.self_id;

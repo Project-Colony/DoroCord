@@ -3,6 +3,10 @@
 //! Vendored from <https://github.com/sunbird-tools/plugins>, commit
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `server-details`, released under the
 //! same European Union Public Licence 1.2 as this repository.
+//!
+//! Changed from the upstream copy: a second signed-in account no longer clears
+//! the first one's friends, and turning the plugin on while Discord runs offers
+//! a restart.
 
 use std::{
    cell::RefCell,
@@ -14,11 +18,15 @@ use std::{
 
 use exports::sunbird::plugin::ui_handler::Event;
 use sunbird::plugin::{
-   discord::get,
+   discord::{
+      get,
+      signed_in,
+   },
    gateway::{
       Filter,
       Payload,
       Subscription,
+      online_friends,
       subscribe,
    },
    host::{
@@ -33,6 +41,7 @@ use sunbird::plugin::{
       Level,
       write,
    },
+   settings::request_restart,
    stores::{
       Cell,
       Rows,
@@ -889,7 +898,7 @@ struct ServerDetails;
    grants: [gateway, discord_read],
    settings: Options,
    description: "Right-click a server for Server Info, friends, blocked and ignored users. Optionally show details on hover.",
-   version: "1.0.8",
+   version: "1.0.9",
    author: "TheKingOppaiDragon",
    // The SDK this plugin pins is newer than the workspace's: its markup and
    // server icon nodes load only on Sunbird built from that commit on.
@@ -922,6 +931,10 @@ impl Plugin for ServerDetails {
       .filter_map(|(tag, event)| subscribe(tag.into(), event.name(), all).ok())
       .collect();
       SUBSCRIPTIONS.set(hooks);
+      // Friends' statuses come with READY_SUPPLEMENTAL, which already passed.
+      if online_friends().is_some() {
+         request_restart();
+      }
       sync_hover(Options::load().show_on_hover);
       Ok(())
    }
@@ -929,7 +942,10 @@ impl Plugin for ServerDetails {
    async fn gateway_event(tag: u32, payload: &Payload) {
       let data = payload.json();
       if tag == u32::from(Hook::Supplemental) {
-         PRESENCES.with_borrow_mut(HashMap::clear);
+         // With several accounts the event names the friends of one of them.
+         if signed_in().len() < 2 {
+            PRESENCES.with_borrow_mut(HashMap::clear);
+         }
          if let Some(friends) = data.get("merged_presences").and_then(|v| v.get("friends")) {
             for friend in friends.items() {
                remember(&friend);
