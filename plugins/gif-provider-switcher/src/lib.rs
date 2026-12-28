@@ -1,6 +1,9 @@
 //! Vendored from <https://github.com/sunbird-tools/plugins>, commit
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `gif-provider-switcher`, released under the
 //! same European Union Public Licence 1.2 as this repository.
+//!
+//! Changed from the upstream copy: a pick in the GIF picker changes the setting
+//! instead of overriding it from storage, and requests do not name DoroCord.
 
 use std::cell::RefCell;
 
@@ -33,6 +36,7 @@ use sunbird::plugin::{
       Level,
       write,
    },
+   settings,
    storage,
    types::{
       Place,
@@ -71,25 +75,22 @@ impl Provider {
       }
    }
 
-   /// The picker's last pick, kept in storage, over the setting.
-   fn current() -> Self {
-      let picked = storage::get(PICKED);
-      Self::ALL
-         .into_iter()
-         .find(|provider| picked.as_deref() == Some(&Self::stored(*provider)))
-         .unwrap_or_else(|| Options::load().provider)
-   }
-
-   fn stored(self) -> String {
-      format!("\"{}\"", self.name())
-   }
-
+   /// Saves the picker's pick, which `setting_changed` then draws.
    fn pick(self) {
-      if let Err(err) = storage::set(PICKED, &self.stored()) {
-         write(Level::Warn, &format!("gif provider: not saved: {err:?}"));
-      }
-      redraw(self);
+      settings::set("provider", &settings::Value::Text(self.as_str().to_owned()));
    }
+}
+
+/// Moves the pick 0.4.1 kept in storage, over the setting, into the setting.
+fn migrate() {
+   let Some(picked) = storage::get("picked") else {
+      return;
+   };
+   let named = |provider: &Provider| picked == format!("\"{}\"", provider.name());
+   if let Some(provider) = Provider::ALL.into_iter().find(named) {
+      provider.pick();
+   }
+   storage::delete("picked");
 }
 
 #[derive(sunbird_sdk::Settings)]
@@ -173,8 +174,6 @@ const PAGE: usize = 50;
 /// What Discord's own search returns, since the picker never asks for more.
 const LIMIT: usize = 50;
 const SUGGESTIONS: usize = 5;
-/// The storage key of the picker's last pick.
-const PICKED: &str = "picked";
 
 /// The provider dropdown, its rows in `Provider::ALL` order, and the mount
 /// that keeps it drawn.
@@ -283,7 +282,8 @@ async fn fetch(url: String) -> Result<Value, String> {
    let response = sunbird::plugin::http::fetch(HttpRequest {
       method: HttpMethod::Get,
       url,
-      headers: vec![],
+      // Instead of the runtime's own user agent, which names DoroCord.
+      headers: vec![("User-Agent".to_owned(), "Mozilla/5.0".to_owned())],
       body: None,
    })
    .await
@@ -635,12 +635,13 @@ struct GifProviderSwitcher;
    settings: Options,
    grants: [discord_write, http],
    description: "Searches GIFs on Tenor, Giphy, or Klipy",
-   version: "0.4.1",
+   version: "0.4.2",
    author: "MLB-11, Lunascape, V",
    tags: Hook,
 )]
 impl Plugin for GifProviderSwitcher {
    async fn init() -> Result<(), String> {
+      migrate();
       let gifs = intercept_responses(Hook::Gifs.into(), &Route {
          method:   Some(Method::Get),
          endpoint: Endpoint::Path(Pattern {
@@ -661,7 +662,7 @@ impl Plugin for GifProviderSwitcher {
          running_on(),
          Platform::Windows | Platform::Linux | Platform::Macos
       ) {
-         let current = Provider::current();
+         let current = Options::load().provider;
          let node = Node::create(Hook::Menu.into(), &menu_button())?;
          // The picker draws these as the button's dropdown.
          let mut rows = Vec::new();
@@ -690,7 +691,7 @@ impl Plugin for GifProviderSwitcher {
       _body: &Body,
    ) -> discord_write_handler::RequestVerdict {
       // Other providers' ids mean nothing to Discord.
-      if Provider::current() == Provider::Klipy {
+      if Options::load().provider == Provider::Klipy {
          discord_write_handler::RequestVerdict::Keep
       } else {
          discord_write_handler::RequestVerdict::Drop
@@ -703,7 +704,7 @@ impl Plugin for GifProviderSwitcher {
       _status: u16,
       _body: &Body,
    ) -> Option<Response> {
-      let provider = External::of(Provider::current())?;
+      let provider = External::of(Options::load().provider)?;
       let kind = Kind::of(&request.path)?;
       let query = Query::of(&request);
       match replace(provider, kind, &query).await {
@@ -716,7 +717,7 @@ impl Plugin for GifProviderSwitcher {
    }
 
    async fn setting_changed(_key: OptionsKey, options: Options) {
-      options.provider.pick();
+      redraw(options.provider);
    }
 
    async fn ui_event(tag: Hook, event: ui_handler::Event, _place: Place) {

@@ -1,6 +1,10 @@
 //! Vendored from <https://github.com/sunbird-tools/plugins>, commit
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `reviewdb`, released under the
 //! same European Union Public Licence 1.2 as this repository.
+//!
+//! Changed from the upstream copy: the 500 character limit counts characters
+//! instead of bytes, requests do not name DoroCord, and the plugin's card says
+//! what it contacts.
 
 use std::{
    cell::RefCell,
@@ -52,6 +56,8 @@ use sunbird::plugin::{
 const API: &str = "https://manti.vendicated.dev/api/reviewdb";
 const CLIENT_ID: u64 = 915703782174752809;
 const CLIENT_MOD: &str = "fairecord";
+/// Sent instead of the runtime's own user agent, which names DoroCord.
+const AGENT: &str = "Mozilla/5.0";
 const PAGE_SIZE: u32 = 50;
 const MAX_LENGTH: usize = 500;
 const ERROR_COLOR: u32 = 0xF23F42;
@@ -286,6 +292,13 @@ fn settings_flag(key: &str) -> bool {
    }
 }
 
+fn headers() -> Vec<(String, String)> {
+   vec![
+      ("Accept".to_owned(), "application/json".to_owned()),
+      ("User-Agent".to_owned(), AGENT.to_owned()),
+   ]
+}
+
 /// `success === false && message === "Invalid Token"` logs out and rethrows,
 /// like the JS.
 async fn call<T: FromJson + std::fmt::Debug>(
@@ -294,7 +307,7 @@ async fn call<T: FromJson + std::fmt::Debug>(
    body: Option<&str>,
 ) -> Result<T, String> {
    let auth = token();
-   let mut headers = vec![("Accept".to_owned(), "application/json".to_owned())];
+   let mut headers = headers();
    if !auth.is_empty() {
       headers.push(("Authorization".to_owned(), auth.clone()));
    }
@@ -364,7 +377,7 @@ async fn login() -> Result<(), String> {
    let response = sunbird::plugin::http::fetch(sunbird::plugin::http::Request {
       method:  sunbird::plugin::http::Method::Get,
       url:     format!("{location}&returnType=json&clientMod={CLIENT_MOD}"),
-      headers: vec![("Accept".to_owned(), "application/json".to_owned())],
+      headers: headers(),
       body:    None,
    })
    .await
@@ -1002,7 +1015,7 @@ async fn submit_async(user: u64, comment: &str) {
       login_and_tell().await;
       return;
    }
-   if text.is_empty() || text.len() > MAX_LENGTH {
+   if text.is_empty() || text.chars().count() > MAX_LENGTH {
       toast(&format!("Reviews are 1 to {MAX_LENGTH} characters"));
       return;
    }
@@ -1397,8 +1410,11 @@ struct ReviewDb;
 
 #[sunbird_sdk::plugin(
    grants: [discord_write, http],
-   description: "Adds a ReviewDB tab to user profiles",
-   version: "0.3.1",
+   description: "Shows and writes ReviewDB reviews of people, from their menu on desktop and a \
+                 profile tab on phones",
+   warning: "Asks manti.vendicated.dev for reviews. Pictures in reviews load from the sites that \
+             host them, which see your IP address.",
+   version: "0.3.2",
    author: "mantikafasi",
    // The SDK this plugin pins is newer than the workspace's: its hover row
    // and markup nodes load only on Sunbird built from that commit on.
