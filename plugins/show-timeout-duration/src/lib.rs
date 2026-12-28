@@ -42,6 +42,8 @@ use sunbird_sdk::{
 };
 
 const RED: u32 = 0xFFED4245;
+/// How many messages' authors are kept.
+const MAX_MESSAGES: usize = 20_000;
 const CLOCK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm-1 5h2v5.4l3.6 2.1l-1 1.7L11 13.6z"/></svg>"#;
 const CLOCK_PNG: &str =
    "res://design_components_icon_native_redesign_generated_images_clockwarningicon";
@@ -216,6 +218,11 @@ fn remember_message(id: u64, message: &Message, from_gateway: bool) {
          .username
          .clone()
          .or_else(|| prev.and_then(|a| a.name.clone()));
+      if state.authors.len() >= MAX_MESSAGES {
+         // Those counting down stay, and the cache tells the others' again.
+         state.authors.retain(|id, _| state.counted.contains(id));
+         state.read.retain(|id| state.counted.contains(id));
+      }
       state.authors.insert(id, Author {
          user,
          name,
@@ -378,7 +385,7 @@ struct ShowTimeoutDuration;
    grants: [gateway],
    description: "Shows how much longer a timeout lasts, when hovering its icon or next to the name. \
                  Next to the name works without moderator rights",
-   version: "0.3.1",
+   version: "0.3.2",
    min_sunbird: "2026.12.24.1500",
    author: "hakuxyz, port of Valenced \"Show Timeout Duration\" by Palm",
 )]
