@@ -103,6 +103,11 @@ const pad = (id: string) => id.padStart(20, "0");
 const json = (path: string) => `json_extract(CAST(v AS TEXT), '$.${path}')`;
 const sql = <Row>(query: string, ...args: string[]) => phoenix.stores.sql<Row>(query, ...args).catch(() => []);
 
+// Whether the messages edited last name Doro. Phoenix's cache still holds the
+// text from before an edit when the edit is told.
+const edited = new Map<string, boolean>();
+const EDITED_MAX = 1000;
+
 // Desktop draws only the text of a line under a message, and hands the render
 // no message, so the text comes from Phoenix's cache. A message Discord just
 // loaded gets there about 1.5 seconds after it is drawn.
@@ -110,6 +115,7 @@ async function messageRow(ctx: Phoenix.MessageContext): Promise<Phoenix.Rendered
   let content = ctx.message?.content;
   for (const wait of content === undefined ? [0, 2000, 5000] : []) {
     if (wait) await phoenix.sleep(wait);
+    if (edited.has(ctx.messageId)) break;
     const [row] = await sql<{ content: string | null }>(
       `SELECT ${json("content")} AS content FROM messages WHERE k LIKE ? LIMIT 1`,
       `%:${pad(ctx.messageId)}`,
@@ -118,7 +124,8 @@ async function messageRow(ctx: Phoenix.MessageContext): Promise<Phoenix.Rendered
     content = row.content ?? "";
     break;
   }
-  return MENTION.test(content ?? "") && { text: "Doro approves of this message", color: PINK, icons: [icon()] };
+  const named = edited.get(ctx.messageId) ?? MENTION.test(content ?? "");
+  return named && { text: "Doro approves of this message", color: PINK, icons: [icon()] };
 }
 
 const PLACES = {
@@ -179,4 +186,12 @@ for (const sig of [relationshipAdd, relationshipRemove]) {
 // the cache had it, or an edited one, is drawn again.
 const redrawRow = (id: string) => (removers.messageRows as Phoenix.Remover | undefined)?.update?.(id);
 if (messageCreate) phoenix.on(messageCreate, (message) => MENTION.test(message.content ?? "") && redrawRow(message.id));
-if (messageUpdate) phoenix.on(messageUpdate, (message) => typeof message.content === "string" && redrawRow(message.id));
+if (messageUpdate) {
+  phoenix.on(messageUpdate, ({ id, content }) => {
+    if (typeof content !== "string") return;
+    edited.delete(id);
+    edited.set(id, MENTION.test(content));
+    if (edited.size > EDITED_MAX) edited.delete(edited.keys().next().value!);
+    redrawRow(id);
+  });
+}
