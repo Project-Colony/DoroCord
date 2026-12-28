@@ -214,7 +214,7 @@ if (existsSync(so)) {
   const loader_crcs = Object.fromEntries(loaders.map((name) => [name, crc32(readFileSync(`${out}${name}`))]));
   // The desktop launchers compare these with their own copy and replace themselves before starting Discord.
   const launcher_crcs = Object.fromEntries(
-    ['dorocord-linux.sh', 'sunbird-macos.sh', 'dorocord-windows-x86_64.exe', 'dorocord-windows-aarch64.exe']
+    ['dorocord-linux.sh', 'dorocord-macos.sh', 'dorocord-windows-x86_64.exe', 'dorocord-windows-aarch64.exe']
       .filter((name) => existsSync(`${out}${name}`))
       .map((name) => [name, crc32(readFileSync(`${out}${name}`))]),
   );

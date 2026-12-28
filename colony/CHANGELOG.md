@@ -1,5 +1,65 @@
 # Changelog
 
+## [0.6.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.5.0...dorocord-v0.6.0) (2026-12-27)
+
+
+### Features
+
+* list every plugin in the Plugins tab ([48d1996](https://github.com/Project-Colony/DoroCord/commit/48d1996c9925a3b3569920f1e2787c303cdbdbc9))
+* publish DoroCord for macOS ([c2970db](https://github.com/Project-Colony/DoroCord/commit/c2970db7804009adfc0459abeb9fc912c45b3ce0))
+* run on macOS, list every plugin, show updates and use your own pointer ([273ead7](https://github.com/Project-Colony/DoroCord/commit/273ead79b0ec0055c82b137d1499a622dd29433b))
+* show how an update is going ([c5b4177](https://github.com/Project-Colony/DoroCord/commit/c5b4177015edea58a1bc0e14e020d8176be485e4))
+* sync Sunbird upstream through 77f989eb ([c18fa61](https://github.com/Project-Colony/DoroCord/commit/c18fa61abbe3756d2f8fe80a2e2176dfbfd9b272))
+* use the user's own mouse pointer over Discord ([2b0e056](https://github.com/Project-Colony/DoroCord/commit/2b0e05634874568e71c94fa43903b72f0d1fb194))
+
+
+### Bug Fixes
+
+* give the Windows shortcuts their own icons back ([d2b6589](https://github.com/Project-Colony/DoroCord/commit/d2b65897b4e89cfb4bc78426958926515fa4c388))
+* keep a plugin on after a reinstall and fail stalled installs together ([aebf213](https://github.com/Project-Colony/DoroCord/commit/aebf2133749a7e8be9b013d68aba847a2b0afdd2))
+* keep Discord from crashing when DoroCord restarts it on Linux ([8718cda](https://github.com/Project-Colony/DoroCord/commit/8718cda8c80a84322f5777fc40f15a9d34a74bc7))
+
+## [0.5.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.4.0...dorocord-v0.5.0) (2026-12-25)
+
+
+### Features
+
+* let the plugins' face come from its own picture ([63e4192](https://github.com/Project-Colony/DoroCord/commit/63e419253b9cb08d9fdde3a36978c0bff26eda6b))
+* make Doro the picture of DoroCord ([4739513](https://github.com/Project-Colony/DoroCord/commit/4739513af6a7b290315000ccfa202ef85f07877b))
+* redraw the plugins' Doro for small sizes ([bec5605](https://github.com/Project-Colony/DoroCord/commit/bec5605a90b4a5d2e373d6c366fed4305cfa64bc))
+* ship a release's plugins in one plugins.zip ([aa81b7a](https://github.com/Project-Colony/DoroCord/commit/aa81b7ac89b8daecbbfe0608687b30a8beca92f0))
+* sync Sunbird through 21beb881 and put the plugins in one zip ([673176b](https://github.com/Project-Colony/DoroCord/commit/673176b563e4823d8a99ce7bb3f72a2dfdba98b4))
+* sync Sunbird upstream through 10ba914a ([797587a](https://github.com/Project-Colony/DoroCord/commit/797587a6b816a112462e7328b9271d6551fa547a))
+* sync Sunbird upstream through 3b8caa57 ([7b4b1ab](https://github.com/Project-Colony/DoroCord/commit/7b4b1ab0e1cd0f0018f8f0b7b83757d0c1b9ee02))
+* sync Sunbird upstream through 871f98cc ([043ac90](https://github.com/Project-Colony/DoroCord/commit/043ac905b846375a855d133d54740535aca4b81e))
+* take every DoroCord picture from one PNG ([c354584](https://github.com/Project-Colony/DoroCord/commit/c3545841b2bc6370aa4697068cf3dc0b299365a3))
+
+
+### Bug Fixes
+
+* **deps:** bump the cargo-minor group with 2 updates ([#24](https://github.com/Project-Colony/DoroCord/issues/24)) ([3c87b90](https://github.com/Project-Colony/DoroCord/commit/3c87b9050ec6cd1eb15c2088917a9e793ee80f9e))
+* keep a held notice from using a whole core ([46f962c](https://github.com/Project-Colony/DoroCord/commit/46f962cc2d7a34435c736ff6bdcea7a0e7a24c11))
+* keep an icon problem from stopping the Linux installer ([74173bc](https://github.com/Project-Colony/DoroCord/commit/74173bcdbd1766cca5b6912b909c4752a3dd51d1))
+
+## [0.4.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.3.1...dorocord-v0.4.0) (2026-12-22)
+
+
+### Features
+
+* sync Sunbird upstream through v0.8.7 and later fixes ([3648b49](https://github.com/Project-Colony/DoroCord/commit/3648b4922843fc6e6ab03e15327ffa2d4700aacc))
+* sync Sunbird upstream through v0.8.7 and later fixes ([496de48](https://github.com/Project-Colony/DoroCord/commit/496de4894b97993e3b29f87cb37174023120a079))
+
+
+### Bug Fixes
+
+* **deps:** keep naga on 30.0.2 ([8e736c6](https://github.com/Project-Colony/DoroCord/commit/8e736c604a29446e0fbbf1e83ac3786adcae5aa1))
+* **deps:** update rusqlite, naga and the cargo-minor group ([fc90e4d](https://github.com/Project-Colony/DoroCord/commit/fc90e4d859db6830d299ae930c95a8bd68444d15))
+* fetch the matching loader when the Windows launcher changes Discord ([f5913d4](https://github.com/Project-Colony/DoroCord/commit/f5913d4562bdca0c88ee1bd662abda016069b28f))
+* never replace a plugin at start on a desktop ([cd48e9b](https://github.com/Project-Colony/DoroCord/commit/cd48e9be7a7177e8de8aa29f1ab0b3d0795f32cc))
+* say DoroCord in the strings upstream added ([81ec07b](https://github.com/Project-Colony/DoroCord/commit/81ec07b13d77d3e0d75c0e122755f8d6bbc8a9ab))
+* say DoroCord when a plugin list cannot be imported ([7fdc397](https://github.com/Project-Colony/DoroCord/commit/7fdc3976b09bd046255bc2ed70dc380220bc8fd7))
+* use DoroCord's icon in the Linux login entry ([bc7787d](https://github.com/Project-Colony/DoroCord/commit/bc7787d91fa50e5265db1d4d6ed3cb97f3ce4fc6))
+
 ## [0.3.1](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.3.0...dorocord-v0.3.1) (2026-12-22)
 
 

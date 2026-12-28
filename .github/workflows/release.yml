@@ -121,9 +121,40 @@ jobs:
           name: launcher-windows-${{ matrix.arch }}
           path: dorocord-windows-${{ matrix.arch }}.exe
           if-no-files-found: error
+  # Both architectures come from one Apple silicon runner.
+  macos:
+    needs: release-please
+    if: needs.release-please.outputs.created == 'true'
+    runs-on: macos-15
+    permissions:
+      contents: read
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+          persist-credentials: false
+      - run: rustup toolchain install "$RUST" --profile minimal --target aarch64-apple-darwin --target x86_64-apple-darwin
+      - run: |
+          export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          cargo "+$RUST" build --locked --release -p phoenix-loader --target aarch64-apple-darwin --target x86_64-apple-darwin
+      # Ad hoc, as the linker signs too, but without its mark, which macOS logs a complaint about.
+      - run: |
+          for pair in arm64:aarch64 x86_64:x86_64; do
+            loader=libphoenix-macos-${pair%:*}.dylib
+            cp "target/${pair#*:}-apple-darwin/release/libphoenix.dylib" "$loader"
+            codesign --force --sign - "$loader"
+            codesign --verify "$loader"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-macos
+          path: libphoenix-macos-*.dylib
+          if-no-files-found: error
   # Plugins, manifests and the release's file list. No secrets here.
   assemble:
-    needs: [release-please, linux, windows]
+    needs: [release-please, linux, windows, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: read

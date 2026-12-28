@@ -11,6 +11,13 @@ use std::{
       BufReader,
       Write as _,
    },
+   os::{
+      fd::{
+         AsRawFd as _,
+         OwnedFd,
+      },
+      unix::net::UnixStream,
+   },
    path::PathBuf,
    process::{
       Child,
@@ -254,6 +261,75 @@ GLib.io_add_watch(0, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, lambda *_: Gtk.main
 Gtk.main()
 "#;
 
+/// The window of a [`crate::Splash`], with the same bindings. Takes the icon,
+/// the title and the text, reads percentages and closes when its stdin does.
+/// A window of one fixed size floats on tiling desktops.
+const SPLASH_PY: &str = r#"
+import os, sys, gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, GLib, GdkPixbuf
+GLib.set_prgname("dorocord")
+window = Gtk.Window(title="DoroCord", resizable=False, decorated=False)
+window.set_position(Gtk.WindowPosition.CENTER)
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=28)
+try:
+    box.add(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(sys.argv[1], 128, 128)))
+except GLib.Error:
+    pass
+title = Gtk.Label()
+title.set_markup('<span size="x-large" weight="bold">%s</span>' % GLib.markup_escape_text(sys.argv[2]))
+box.add(title)
+box.add(Gtk.Label(label=sys.argv[3], wrap=True, max_width_chars=44, justify=Gtk.Justification.CENTER))
+bar = Gtk.ProgressBar(margin_top=8)
+box.add(bar)
+window.add(box)
+window.connect("destroy", Gtk.main_quit)
+def read(*_):
+    lines = os.read(0, 4096).split()
+    if not lines:
+        Gtk.main_quit()
+        return False
+    bar.set_fraction(int(lines[-1]) / 100)
+    return True
+GLib.io_add_watch(0, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, read)
+window.show_all()
+Gtk.main()
+"#;
+
+fn splash() -> Option<crate::SplashWindow> {
+   // A socket, since a write to a closed pipe raises SIGPIPE, and before
+   // Discord's `main` that still ends the process.
+   let (ours, theirs) = UnixStream::pair().ok()?;
+   let mut python = Command::new("python3");
+   python
+      .args(["-I", "-c", SPLASH_PY])
+      .arg(icon())
+      .args([crate::SPLASH_TITLE, crate::SPLASH_BODY])
+      .stdin(Stdio::from(OwnedFd::from(theirs)))
+      .stdout(Stdio::null())
+      .stderr(Stdio::null());
+   let mut child = python.spawn().ok()?;
+   thread::spawn(move || {
+      // It fails without GTK's Python bindings or a display.
+      if !child.wait().is_ok_and(|status| status.success()) {
+         crate::splash_failed();
+      }
+   });
+   Some(Box::new(move |percent| {
+      let line = format!("{percent}\n");
+      // SAFETY: `ours` is open and `line` outlives the call. A window the
+      // user closed only makes it fail.
+      unsafe {
+         libc::send(
+            ours.as_raw_fd(),
+            line.as_ptr().cast(),
+            line.len(),
+            libc::MSG_NOSIGNAL | libc::MSG_DONTWAIT,
+         )
+      };
+   }))
+}
+
 fn pipe_to(mut command: Command, text: &str) -> bool {
    let Ok(mut child) = command
       .stdin(Stdio::piped())
@@ -311,6 +387,85 @@ fn autostart_entry() -> Option<PathBuf> {
       .map(PathBuf::from)
       .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
       .map(|config| config.join("autostart/dorocord.desktop"))
+}
+
+/// The menu entries `dorocord-linux.sh` writes. The hidden one named after
+/// Discord's window is what gives the taskbar its icon.
+const ENTRIES: [&str; 3] = [
+   "dorocord.desktop",
+   "dorocord-gate-only.desktop",
+   "com.discord.libdiscord.desktop",
+];
+/// Where an entry keeps the icon it had before one was chosen.
+const OWN_ICON: &str = "X-Sunbird-Icon=";
+
+/// `text` with its `Icon=` naming `icon`, or the entry's own again for `None`.
+fn with_icon(text: &str, icon: Option<&str>) -> String {
+   let own = text
+      .lines()
+      .find_map(|line| line.strip_prefix(OWN_ICON))
+      .or_else(|| text.lines().find_map(|line| line.strip_prefix("Icon=")))
+      .unwrap_or_default()
+      .to_owned();
+   let mut out = String::with_capacity(text.len() + 64);
+   for line in text.lines().filter(|line| !line.starts_with(OWN_ICON)) {
+      match (line.starts_with("Icon="), icon) {
+         (true, Some(icon)) => {
+            out.push_str("Icon=");
+            out.push_str(icon);
+            out.push('\n');
+            out.push_str(OWN_ICON);
+         },
+         (true, None) => out.push_str("Icon="),
+         (false, _) => {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+         },
+      }
+      out.push_str(&own);
+      out.push('\n');
+   }
+   out
+}
+
+fn set_app_icon(icon: Option<&std::path::Path>) -> Result<(), Error> {
+   let icon = icon
+      .map(|path| {
+         path
+            .to_str()
+            .filter(|path| !path.contains(['\n', '\r']))
+            .ok_or_else(|| platform(format!("{} is no path an entry can name", path.display())))
+      })
+      .transpose()?;
+   let applications = data_home()
+      .ok_or_else(|| platform("HOME is unset".to_owned()))?
+      .join("applications");
+   let mut written = 0;
+   for name in ENTRIES {
+      let entry = applications.join(name);
+      let text = match std::fs::read_to_string(&entry) {
+         Ok(text) => text,
+         Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+         Err(err) => return Err(platform(format!("{}: {err}", entry.display()))),
+      };
+      let changed = with_icon(&text, icon);
+      if changed != text {
+         // Written aside and moved, since desktops reread an entry the moment
+         // it changes.
+         let tmp = entry.with_extension("desktop.tmp");
+         std::fs::write(&tmp, changed)
+            .and_then(|()| std::fs::rename(&tmp, &entry))
+            .map_err(|err| platform(format!("{}: {err}", entry.display())))?;
+      }
+      written += 1;
+   }
+   if written == 0 && icon.is_some() {
+      return Err(platform(
+         "DoroCord's menu entries are not installed".to_owned(),
+      ));
+   }
+   Ok(())
 }
 
 const fn platform(message: String) -> Error {
@@ -421,6 +576,10 @@ impl DesktopHost for Host {
       spawn_reaped(Command::new("xdg-open").arg(target))
    }
 
+   fn set_app_icon(icon: Option<&std::path::Path>) -> Result<(), Error> {
+      set_app_icon(icon)
+   }
+
    fn pick_path(pick: &Pick, save: Option<&str>) -> Result<Option<PathBuf>, Error> {
       use std::os::unix::ffi::OsStrExt as _;
 
@@ -480,6 +639,10 @@ impl DesktopHost for Host {
       self::progress(progress)
    }
 
+   fn splash() -> Option<crate::SplashWindow> {
+      self::splash()
+   }
+
    fn start_tray() {
       TRAY_STARTED.call_once(sync_indicator);
    }
@@ -518,7 +681,7 @@ fn sync_indicator() {
    }
 }
 
-/// The tray icon (the mochi mascot), written beside the launcher in
+/// The tray icon, DoroCord's, written beside the launcher in
 /// `$XDG_DATA_HOME/dorocord`. Its file name is what the tray host looks up:
 /// Plasma draws Discord's app icon for anything named `com.discord.libdiscord`,
 /// whatever the file holds.
@@ -537,8 +700,8 @@ fn own_png(path: &std::path::Path) -> bool {
 /// The user's PNG, else that icon, else Discord's from its `AppImage` or package, else Discord's
 /// icon name.
 fn icon() -> String {
-   // A PNG of the user's own in the stickers folder takes the mochi's place,
-   // as the launcher's menu icon does. The repository ships no picture.
+   // A PNG of the user's own in the stickers folder takes DoroCord's place, as
+   // the launcher's menu icon does.
    let own = data_home().map(|data| data.join("discord-phoenix/sunbird/stickers/icon.png"));
    if let Some(own) = own.filter(|path| own_png(path)) {
       return own.to_string_lossy().into_owned();
@@ -632,4 +795,26 @@ fn start_indicator() -> Result<(u64, ChildStdin), Error> {
             message: format!("tray thread: {err}"),
          }
       })
+}
+
+#[cfg(test)]
+mod tests {
+   use super::with_icon;
+
+   const ENTRY: &str =
+      "[Desktop Entry]\nName=Sunbird\nIcon=tools.sunbird.Sunbird\nTerminal=false\n";
+
+   #[test]
+   fn an_entry_keeps_its_own_icon_beside_a_chosen_one() {
+      let chosen = with_icon(ENTRY, Some("/home/a/icon-1.png"));
+      assert_eq!(
+         chosen,
+         "[Desktop Entry]\nName=Sunbird\nIcon=/home/a/icon-1.png\nX-Sunbird-Icon=tools.sunbird.\
+          Sunbird\nTerminal=false\n"
+      );
+      let again = with_icon(&chosen, Some("/home/a/icon-2.png"));
+      assert!(again.contains("Icon=/home/a/icon-2.png\nX-Sunbird-Icon=tools.sunbird.Sunbird\n"));
+      assert_eq!(with_icon(&again, None), ENTRY);
+      assert_eq!(with_icon(ENTRY, None), ENTRY);
+   }
 }

@@ -24,7 +24,7 @@ use phoenix_runtime::update::{
 /// `crates/inject` keeps the installed loader's version here.
 #[cfg(windows)]
 pub const STAMP: &str = "version.txt";
-/// `sunbird-{linux,macos}.sh` keep the installed loader's version here.
+/// `dorocord-{linux,macos}.sh` keep the installed loader's version here.
 #[cfg(unix)]
 pub const STAMP: &str = "version";
 
@@ -126,11 +126,11 @@ fn managed_path() -> Option<PathBuf> {
    Some(home.join("libphoenix.so"))
 }
 
-/// Where `sunbird-macos.sh` keeps the loader its `Sunbird.app` copy loads.
+/// Where `dorocord-macos.sh` keeps the loader its `DoroCord.app` copy loads.
 #[cfg(target_os = "macos")]
 fn managed_path() -> Option<PathBuf> {
    let home = std::env::var_os("HOME").filter(|dir| !dir.is_empty())?;
-   Some(PathBuf::from(home).join("Library/Application Support/Sunbird/libphoenix.dylib"))
+   Some(PathBuf::from(home).join("Library/Application Support/DoroCord/libphoenix.dylib"))
 }
 
 /// The file this loader was mapped from.

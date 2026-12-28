@@ -1,7 +1,22 @@
 //! The Plugins tab: one toolbar for search, install and bulk actions, then an
-//! equal-height card grid.
+//! equal-height card grid of every plugin this platform runs. One that is not
+//! installed shows as off, and its switch installs it.
 
-use phoenix_runtime::PluginInfo;
+use std::{
+   collections::{
+      BTreeSet,
+      HashSet,
+   },
+   sync::{
+      Mutex,
+      PoisonError,
+   },
+};
+
+use phoenix_runtime::{
+   PluginInfo,
+   update::Listed,
+};
 
 use super::{
    Action,
@@ -31,6 +46,54 @@ const INFO_SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 
                         fill-rule=\"evenodd\" d=\"M12 2 A10 10 0 1 0 12 22 A10 10 0 1 0 12 2Z M12 \
                         3.8 A8.2 8.2 0 1 1 12 20.2 A8.2 8.2 0 1 1 12 3.8Z M10.9 10.5 H13.1 V17 \
                         H10.9Z M12 6.4 A1.35 1.35 0 1 0 12 9.1 A1.35 1.35 0 1 0 12 6.4Z\"/></svg>";
+
+/// The plugins whose switch is installing them now.
+static INSTALLING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn installing(name: &str) -> bool {
+   INSTALLING
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .contains(name)
+}
+
+/// Installs catalog plugin `name` and turns it on, whatever it starts as.
+/// Presses until that is done change nothing.
+pub(super) fn install(name: String) {
+   if !INSTALLING
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .insert(name.clone())
+   {
+      return;
+   }
+   std::thread::spawn(move || {
+      let result = phoenix_runtime::update::install_listed(&name);
+      if result.is_ok()
+         && phoenix_runtime::plugins()
+            .iter()
+            .any(|plugin| plugin.name == name && plugin.state.supported() && !plugin.state.is_on())
+      {
+         phoenix_runtime::set_enabled(&name, true);
+      }
+      super::announce_install(&name, result);
+      INSTALLING
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .remove(&name);
+      crate::settings::refresh();
+   });
+}
+
+/// The plugins of `listed` this platform runs and `installed` lacks.
+fn available<'a>(
+   listed: &'a [Listed],
+   installed: &HashSet<&str>,
+) -> impl Iterator<Item = &'a Listed> {
+   listed
+      .iter()
+      .filter(|item| item.platform.supported() && !installed.contains(item.name.as_str()))
+}
 
 /// The filters, the install buttons and the bulk controls, then the plugin
 /// grid.
@@ -63,28 +126,47 @@ pub(super) fn render_tab(
    };
    let (root, query) = super::page::toolbar(b, root, search, &dropdown, toolbar_actions(b));
 
-   let cards = plugins
+   let (root, listed) = super::catalog::official_items(b, root);
+   if plugins.is_empty() && listed.is_empty() {
+      return root;
+   }
+   let installed: HashSet<&str> = plugins.iter().map(|plugin| plugin.name.as_str()).collect();
+   let mut cards: Vec<(&str, RawDiv)> = plugins
       .iter()
       .filter(|plugin| {
-         ui.filter.keeps(plugin)
+         ui.filter.keeps(plugin.state.is_on())
             && matches_query(&plugin.name, plugin.header.description.as_deref(), &query)
       })
-      .map(|plugin| card(b, plugin))
+      .map(|plugin| (plugin.name.as_str(), card(b, plugin)))
       .collect();
-   let empty = if plugins.is_empty() {
-      "Open Plugin Catalog to install plugins."
-   } else {
-      "No plugins match the current filters."
-   };
-   b.push_div(root, grid(b, "Plugins", cards, empty, Some(bulk_links(b))))
+   cards.extend(
+      available(&listed, &installed)
+         .filter(|item| {
+            ui.filter.keeps(installing(&item.name))
+               && matches_query(&item.name, Some(&item.description), &query)
+         })
+         .map(|item| (item.name.as_str(), available_card(b, item))),
+   );
+   cards.sort_by_key(|&(name, _)| name);
+   let cards = cards.into_iter().map(|(_, card)| card).collect();
+   b.push_div(
+      root,
+      grid(
+         b,
+         "Plugins",
+         cards,
+         "No plugins match the current filters.",
+         Some(bulk_links(b)),
+      ),
+   )
 }
 
-/// Enable All and Disable All as small green and red chips beside the plugin
-/// count, like the site's All and None.
+/// Enable Installed and Disable All as small green and red chips beside the
+/// plugin count. Neither installs anything.
 fn bulk_links(b: &Builder) -> RawDiv {
    let mut links = b.h_row(8.0, false);
    for (label, on, color) in [
-      ("Enable All", true, b.theme.positive),
+      ("Enable Installed", true, b.theme.positive),
       ("Disable All", false, b.theme.danger),
    ] {
       if let Some(mut chip) = b.text_line_weighted(label, color, 13.0, Some(600.0)) {
@@ -226,6 +308,21 @@ fn card(b: &Builder, plugin: &PluginInfo) -> RawDiv {
    frame(b, text, controls)
 }
 
+/// The card of a plugin that is not installed: no settings to open yet, and a
+/// switch that installs it.
+fn available_card(b: &Builder, item: &Listed) -> RawDiv {
+   let badge = b.compat_badge(DesktopCompat::of(&item.name, &item.platform));
+   let text = card_text(b, &item.name, &super::catalog::description(item), badge);
+   let switch = b.switch_row(
+      &format!("sunbird-plugin-{}", item.name),
+      "",
+      None,
+      installing(&item.name),
+      Action::InstallPlugin(item.name.clone()),
+   );
+   frame(b, text, b.push_div(b.h_row(8.0, false), switch))
+}
+
 /// A card's name over its description, with `badge` under them.
 pub(super) fn card_text(b: &Builder, name: &str, desc: &str, badge: Option<RawDiv>) -> RawDiv {
    let mut text = b.v_stack(6.0);
@@ -329,4 +426,26 @@ pub(super) fn frame(b: &Builder, body: RawDiv, controls: RawDiv) -> RawDiv {
    let mut controls = controls;
    b.style_div(&mut controls, |s| s.float(s.at.flex_shrink, 0.0));
    b.push_div(card, controls)
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn only_missing_plugins_this_platform_runs_are_available() {
+      let listed: Vec<Listed> = serde_json::from_str(
+         r#"[
+            {"name": "everywhere", "description": ""},
+            {"name": "here", "description": "", "platform": "desktop"},
+            {"name": "phones", "description": "", "platform": ["android", "ios"]},
+            {"name": "have", "description": ""}
+         ]"#,
+      )
+      .unwrap();
+      let names: Vec<&str> = available(&listed, &HashSet::from(["have", "own"]))
+         .map(|item| item.name.as_str())
+         .collect();
+      assert_eq!(names, ["everywhere", "here"]);
+   }
 }

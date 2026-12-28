@@ -323,7 +323,7 @@ pub fn installed() -> Option<String> {
    }
    let bundle: Bundle = serde_json::from_slice(&output.stdout).ok()?;
    // Package 2.0.2 and later carry the whole version in the build number
-   // (2.0.100825 in both), as `sunbird-macos.sh` reads it too.
+   // (2.0.100825 in both), as `dorocord-macos.sh` reads it too.
    Some(if bundle.build.contains('.') {
       bundle.build
    } else {
