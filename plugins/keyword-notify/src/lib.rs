@@ -3,7 +3,7 @@
 //! same European Union Public Licence 1.2 as this repository.
 //!
 //! Changed from the upstream copy: the settings say that matches are kept on
-//! disk.
+//! disk, and the servers READY names are listed without waiting for the cache.
 
 use std::{
    cell::RefCell,
@@ -82,6 +82,7 @@ const API_RETRY_MS: u32 = 2_000;
 #[derive(Clone, Copy, sunbird_sdk::Tag)]
 enum Hook {
    MessageCreate,
+   Ready,
    ReadySupplemental,
    CatchUp,
    GuildCreate,
@@ -528,10 +529,9 @@ async fn guild_name(id: &str) -> String {
    }
 }
 
-/// The id and name a GUILD_CREATE carries, from its `properties` when Discord
-/// sends the guild in that shape.
-fn created_guild(payload: &Payload) -> Option<(String, String)> {
-   let json = payload.json();
+/// The id and name of a guild in READY or GUILD_CREATE, from its `properties`
+/// when Discord sends the guild in that shape.
+fn named_guild(json: &Value) -> Option<(String, String)> {
    let properties = json.get("properties");
    let field = |key: &str| {
       properties
@@ -539,10 +539,7 @@ fn created_guild(payload: &Payload) -> Option<(String, String)> {
          .and_then(|props| props.get(key))
          .or_else(|| json.get(key))
    };
-   let id = payload
-      .id()
-      .or_else(|| field("id")?.unsigned())?
-      .to_string();
+   let id = field("id")?.unsigned()?.to_string();
    let name = field("name")?.text().filter(|name| !name.is_empty())?;
    Some((id, name))
 }
@@ -772,7 +769,7 @@ struct KeywordNotify;
    tags: Hook,
    grants: [gateway, discord_read],
    description: "Notifies you when someone says one of your keywords or regexes in the servers you pick",
-   version: "1.0.2",
+   version: "1.0.3",
    author: "faukah, amaanq",
 )]
 impl Plugin for KeywordNotify {
@@ -788,6 +785,7 @@ impl Plugin for KeywordNotify {
          all,
       )?];
       for (tag, event) in [
+         (Hook::Ready, Event::Ready),
          (Hook::ReadySupplemental, Event::ReadySupplemental),
          (Hook::GuildCreate, Event::GuildCreate),
          (Hook::GuildDelete, Event::GuildDelete),
@@ -833,12 +831,29 @@ impl Plugin for KeywordNotify {
                define_settings();
             }
          },
+         Hook::Ready => {
+            let json = payload.json();
+            // Desktop keeps every account connected, and a catch-up can only
+            // search the servers of the one in front.
+            let user = json.get("user").and_then(|user| user.get("id")?.unsigned());
+            if current_user().is_some_and(|front| user != Some(front)) {
+               return;
+            }
+            let names = json
+               .get("guilds")
+               .into_iter()
+               .flat_map(|guilds| guilds.items())
+               .filter_map(|guild| named_guild(&guild))
+               .collect::<Vec<_>>();
+            STATE.with_borrow_mut(|state| state.guild_names.extend(names));
+            define_settings();
+         },
          Hook::ReadySupplemental => {
             reload_guilds().await;
             define_settings();
          },
          Hook::GuildCreate => {
-            let Some((id, name)) = created_guild(payload) else {
+            let Some((id, name)) = named_guild(&payload.json()) else {
                return;
             };
             let changed = STATE.with_borrow_mut(|state| {
