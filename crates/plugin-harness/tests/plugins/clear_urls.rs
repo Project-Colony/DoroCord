@@ -1,6 +1,8 @@
 use plugin_harness::{
    Event,
    Message,
+   Read,
+   Received,
    scenario,
 };
 
@@ -81,6 +83,37 @@ scenario!(strips_trackers_from_an_edited_message, |app| {
       .expect("Discord takes the message");
 
    assert_eq!(shown.content(), "https://example.com/post?id=3");
+});
+
+scenario!(strips_trackers_from_the_history_a_channel_loads, |app| {
+   let history: Vec<Received> = app.reads(Read::Messages { channel: 1 }, &[
+      Message::new(900).saying("https://example.com/post?utm_source=mail&id=3"),
+      Message::new(901).saying("https://example.com/post?id=3"),
+   ]);
+
+   assert_eq!(history[0].content(), "https://example.com/post?id=3");
+   assert_eq!(history[1].content(), "https://example.com/post?id=3");
+});
+
+scenario!(cleans_the_history_around_a_link_in_a_spoiler, |app| {
+   let history: Vec<Received> = app.reads(Read::Messages { channel: 1 }, &[
+      Message::new(900).saying("||https://example.com/a?gclid=3|| https://example.com/b?gclid=3"),
+      Message::new(901).saying("https://example.com/post?utm_source=mail&id=3"),
+   ]);
+
+   assert_eq!(
+      history[0].content(),
+      "||https://example.com/a?gclid=3|| https://example.com/b"
+   );
+   assert_eq!(history[1].content(), "https://example.com/post?id=3");
+});
+
+scenario!(keeps_the_text_after_a_wide_space, |app| {
+   assert_eq!(
+      app.send("https://example.com/a?gclid=3\u{3000}text")
+         .as_deref(),
+      Some("https://example.com/a\u{3000}text")
+   );
 });
 
 scenario!(cuts_the_ref_segment_off_an_amazon_link, |app| {
