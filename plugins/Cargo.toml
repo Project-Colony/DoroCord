@@ -74,6 +74,7 @@ members  = [
   "quick-mention",
   "read-all",
   "reverse-image-search",
+  "role-color-everywhere",
   "scroll-speed-fix",
   "send-and-forget",
   "send-timestamps",
