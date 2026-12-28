@@ -31,6 +31,7 @@ members  = [
   "emoji-spam",
   "example",
   "fake-profile-themes",
+  "fakenitro",
   "favorite-anything",
   "fix-embeds",
   "font-changer",

@@ -250,6 +250,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fakenitro"
+version = "0.7.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "favorite-anything"
 version = "0.4.2"
 dependencies = [
