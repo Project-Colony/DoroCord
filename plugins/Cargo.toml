@@ -26,6 +26,7 @@ members  = [
   "custom-sounds",
   "custom-timestamps",
   "dearrow",
+  "decor",
   "desktop-themes",
   "disable-call-idle",
   "double-click-voice-channel",

@@ -31,6 +31,7 @@ mod custom_idle;
 mod custom_sounds;
 mod custom_timestamps;
 mod dearrow;
+mod decor;
 mod desktop_themes;
 mod disable_call_idle;
 mod double_click_voice_channel;

@@ -674,6 +674,15 @@ pub const LOCATORS: &[Locator] = &[
       families: DESKTOP,
       run:      |ix| media_fetch(ix).map(|func| format!("{func:?}")),
    },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "picture fetch",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = picture_fetch(ix).and_then(|func| hookable(ix, func));
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
    Locator {
       name:     "spotify auto pause",
       families: DESKTOP,
@@ -4006,6 +4015,24 @@ fn recovery_flags(steps: &[Step]) -> Vec<isize> {
 pub fn media_fetch<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
    ix.tracing("libdiscord_media::fetch")
       .one("libdiscord_media::fetch")
+}
+
+/// [`media_fetch`] when a hook passing on seven words, `(this, url, url_len,
+/// max_bytes, ..)`, hands it all it reads.
+#[cfg(desktop_locators)]
+pub fn picture_fetch(ix: &Index<'_>) -> Found<usize> {
+   use abi::{
+      Abi,
+      Arg,
+   };
+   const FETCH: Abi = Abi::plain(&[Arg::Ptr, Arg::Ptr, Arg::Scalar, Arg::Scalar]);
+
+   let func = media_fetch(ix)?;
+   FETCH.check(ix, "libdiscord_media::fetch", func.start)?;
+   match args_read(ix, &func) {
+      0..=7 => Ok(func.start),
+      reads => Err(format!("libdiscord_media::fetch takes {reads} arguments, not 7 at most")),
+   }
 }
 
 /// The release Desktop Phoenix names in its crash reports, kept beside its

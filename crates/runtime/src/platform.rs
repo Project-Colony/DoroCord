@@ -1206,8 +1206,8 @@ pub struct ThemeInfo {
    pub author:      Option<String>,
 }
 
-/// Colors, fonts, message timestamps or loading lines a wasm plugin sets, taken back by the
-/// id it set them with.
+/// Colors, fonts, message timestamps, loading lines or decorations a wasm
+/// plugin sets, taken back by the id it set them with.
 #[derive(Clone, Debug)]
 pub enum Look {
    ThemeFile(String),
@@ -1217,6 +1217,8 @@ pub enum Look {
    /// The loading screen shows one of `lines`, or with `keep` Discord's own
    /// half the time.
    LoadingLines { lines: Vec<String>, keep: bool },
+   /// Avatar decorations whose asset starts with `prefix` load from `base`.
+   DecorationSource { prefix: String, base: String },
 }
 
 /// A picker under the message box whose presses plugins take.

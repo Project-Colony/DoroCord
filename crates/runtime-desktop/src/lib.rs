@@ -29,6 +29,7 @@ mod cursor;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod ctrl_enter;
 mod custom_sounds;
+mod decoration_source;
 mod delete_confirm;
 mod discord;
 mod discord_pins;
@@ -712,6 +713,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("char_count", || char_count::install(&image, &ix));
    feature("layer_fade", || layer_fade::install(&image, &ix));
    feature("loading_lines", || loading_lines::install(&image, &ix));
+   feature("decoration_source", || decoration_source::install(&image, &ix));
    #[cfg(all(x86_desktop, not(target_os = "macos")))]
    feature("reaction_pills", || reaction_pills::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
@@ -1750,6 +1752,11 @@ impl Platform for Desktop {
                .then_some(())
                .ok_or_else(|| LookError::Failed("the loading screen isn't found".to_owned()))
          },
+         Look::DecorationSource { prefix, base } => {
+            decoration_source::set(id, prefix, base)
+               .then_some(())
+               .ok_or_else(|| LookError::Failed("Discord's picture fetch isn't found".to_owned()))
+         },
       }
    }
 
@@ -1757,6 +1764,7 @@ impl Platform for Desktop {
       looks::release(&looks::Owner::Wasm(id));
       timestamps::release(id);
       loading_lines::release(id);
+      decoration_source::release(id);
    }
 
    fn open_themes_folder(&self) -> Result<(), LookError> {

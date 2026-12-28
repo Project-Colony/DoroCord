@@ -213,7 +213,7 @@ DoroCord contacts:
 - the sites of the themes, icon packs and plugins you import from a link, when you import them. Themes are fetched again at each start if "Auto-update themes" is on.
 - the plugin repositories you add, when you open Plugin Catalog, install from them or check for updates. DoroCord's signature does not cover their plugins.
 
-Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address.
+Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address. `decor` sends the Discord IDs of the people whose messages, member lists and profiles you see, and your own, to decor.fieryflames.dev, and loads their avatar decorations from ugc.decor.fieryflames.dev. Both see your IP address.
 
 The Linux and macOS launchers make no network request when they start Discord. No file in a release names a Sunbird server: the release build fails when one does (`colony/guard.sh`).
 
@@ -264,5 +264,7 @@ sh ../DoroCord/colony/guard.sh *
 DoroCord and Sunbird are both under the European Union Public Licence 1.2, in [LICENSE](../LICENSE). The mod, its runtime and most of its plugins are the work of [Sunbird](https://github.com/sunbird-tools/sunbird)'s contributors. DoroCord started from Sunbird v0.8.1 and merges its later versions.
 
 The background drawer in `crates/shader-background` comes from the `shader-background` plugin in [sunbird-tools/plugins](https://github.com/sunbird-tools/plugins) v0.3.0, written by acasamit and mantikafasi under the same licence.
+
+The ideas for `better-gif-picker`, `better-upload-button`, `loading-quotes` and `decor`, for the embed volume in `spotify-tweaks` and for the settings fade in `no-animations` come from [Vencord](https://github.com/Vendicated/Vencord)'s plugins. They were written for DoroCord without Vencord's code. The decorations `decor` shows belong to [Decor](https://decor.fieryflames.dev/) and the people who made them.
 
 Doro and GODDESS OF VICTORY: NIKKE belong to SHIFT UP. DoroCord is a fan project, unaffiliated with SHIFT UP, Discord or Sunbird.

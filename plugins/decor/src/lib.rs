@@ -1,0 +1,587 @@
+//! Shows the avatar decorations of Decor, which Discord then draws like its
+//! own: the plugin names one on a person's user object, and the host loads
+//! names of its own from Decor's picture site.
+
+use std::{
+   cell::RefCell,
+   collections::{
+      BTreeMap,
+      BTreeSet,
+   },
+};
+
+use exports::sunbird::plugin::rewrite_handler::Verdict;
+use sunbird::plugin::{
+   appearance::{
+      Look,
+      LookError,
+      set_decoration_source,
+   },
+   commands::{
+      Command,
+      Outcome,
+      register,
+   },
+   discord::{
+      Interceptor,
+      Request as DiscordRequest,
+      Response,
+      Route,
+   },
+   discord_write::intercept_responses,
+   entities::Body,
+   gateway::{
+      Filter,
+      Payload,
+      Subscription,
+   },
+   host::{
+      current_user,
+      defer,
+      now,
+      sleep,
+   },
+   http::{
+      Method,
+      Request,
+      fetch,
+      open_url,
+   },
+   json::{
+      Kind,
+      Value,
+   },
+   log::{
+      Level,
+      write,
+   },
+   rewrite::{
+      enqueue_update,
+      intercept,
+   },
+   storage,
+   stores::{
+      Cell,
+      find_message,
+      sql,
+   },
+   types::Place,
+};
+use sunbird_sdk::{
+   Api,
+   Event,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
+enum Hook {
+   /// A payload with people on screen, whom Decor is asked about.
+   Seen,
+   /// One with people who may not be, who only get what is known already.
+   Known,
+   Ask,
+   Site,
+}
+
+const SITE: &str = "https://decor.fieryflames.dev/";
+const USERS: &str = "https://decor.fieryflames.dev/api/users?ids=";
+const PICTURES: &str = "https://ugc.decor.fieryflames.dev/";
+/// What tells Decor's decorations from Discord's on a user object.
+const PREFIX: &str = "decor_";
+const ANIMATED: &str = "a_";
+
+const STORE_KEY: &str = "people";
+/// How long an answer about someone counts, in seconds.
+const FRESH: u64 = 4 * 3600;
+/// How long Decor is left alone after it did not answer, in seconds.
+const REST: u64 = 5 * 60;
+/// How long ids are gathered into one request, in milliseconds.
+const GATHER: u32 = 1500;
+/// People per request, which keeps its address under 1500 characters.
+const BATCH: usize = 50;
+/// Deep enough for a member list update's `ops[].items[].member.user`.
+const DEPTH_MAX: u8 = 8;
+
+/// Read on every object walked: its id, whether it is a user, whether that is
+/// a bot, and the keys under which Discord nests people in the payloads hooked
+/// below.
+const KEYS: [&str; 21] = [
+   "id",
+   "username",
+   "bot",
+   "author",
+   "user",
+   "users",
+   "mentions",
+   "referenced_message",
+   "message_snapshots",
+   "message",
+   "messages",
+   "members",
+   "member",
+   "guild_member",
+   "recipients",
+   "relationships",
+   "private_channels",
+   "ops",
+   "items",
+   "item",
+   "added_members",
+];
+
+const EVENTS: [(Hook, &str); 14] = [
+   (Hook::Seen, Event::MessageCreate.name()),
+   (Hook::Seen, Event::MessageUpdate.name()),
+   (Hook::Seen, "GUILD_MEMBER_LIST_UPDATE"),
+   (Hook::Known, Event::Ready.name()),
+   (Hook::Known, "INITIAL_GUILD"),
+   (Hook::Known, Event::GuildCreate.name()),
+   (Hook::Known, "GUILD_MEMBER_ADD"),
+   (Hook::Known, Event::GuildMemberUpdate.name()),
+   (Hook::Known, "GUILD_MEMBERS_CHUNK"),
+   (Hook::Known, "PRESENCE_UPDATE"),
+   (Hook::Known, "THREAD_MEMBERS_UPDATE"),
+   (Hook::Known, Event::ChannelCreate.name()),
+   (Hook::Known, Event::RelationshipAdd.name()),
+   (Hook::Known, Event::RelationshipUpdate.name()),
+];
+
+const RESPONSES: [(Hook, Api); 6] = [
+   (Hook::Seen, Api::Messages),
+   (Hook::Seen, Api::Message),
+   (Hook::Seen, Api::Search),
+   (Hook::Seen, Api::Pins),
+   (Hook::Seen, Api::Profile),
+   (Hook::Known, Api::Relationships),
+];
+
+/// What Decor said about someone.
+#[derive(Clone, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
+struct Answer {
+   /// The name of their decoration, `None` when they wear none.
+   asset: Option<String>,
+   /// When to ask again, in seconds since the Unix epoch.
+   until: i64,
+}
+
+/// A user object's `avatar_decoration_data`. Discord loads a decoration with a
+/// product number by that number, so there is none here.
+#[derive(sunbird_sdk::ToJson)]
+struct Decoration {
+   asset:  String,
+   sku_id: Option<String>,
+}
+
+#[derive(Default)]
+struct State {
+   people:       BTreeMap<u64, Answer>,
+   /// People seen whom Decor was not asked about yet.
+   wanted:       BTreeSet<u64>,
+   asking:       bool,
+   /// Decor is not asked before this second.
+   rest:         u64,
+   hooks:        Vec<Subscription>,
+   interceptors: Vec<Interceptor>,
+   _source:      Option<Look>,
+   _site:        Option<Command>,
+}
+
+thread_local! {
+   static STATE: RefCell<State> = RefCell::default();
+}
+
+fn seconds() -> u64 {
+   now() / 1000
+}
+
+/// Whether `asset` is a file name of Decor's, as the host takes it.
+fn is_asset(asset: &str) -> bool {
+   let name = asset.strip_prefix(ANIMATED).unwrap_or(asset);
+   !name.is_empty()
+      && name.len() <= 128
+      && name
+         .bytes()
+         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// The name Discord gets for Decor's `asset`, with the mark of an animated one
+/// where Discord looks for it.
+fn stand_in(asset: &str) -> String {
+   asset.strip_prefix(ANIMATED).map_or_else(
+      || format!("{PREFIX}{asset}"),
+      |name| format!("{ANIMATED}{PREFIX}{name}"),
+   )
+}
+
+fn dress(user: &Value, asset: &str) {
+   let decoration = Decoration {
+      asset:  stand_in(asset),
+      sku_id: None,
+   };
+   user.set("avatar_decoration_data", &decoration.to_json());
+}
+
+/// Takes the decoration someone wears in one server off their `member` object,
+/// which Discord draws over the one on their user object.
+fn undress(member: &Value) {
+   if member
+      .get("avatar_decoration_data")
+      .is_some_and(|worn| worn.kind() == Kind::Object)
+   {
+      member.set("avatar_decoration_data", "null");
+   }
+}
+
+impl State {
+   fn load() -> BTreeMap<u64, Answer> {
+      let time = seconds();
+      storage::get(STORE_KEY)
+         .and_then(|text| BTreeMap::<String, Answer>::parse(&text))
+         .unwrap_or_default()
+         .into_iter()
+         .filter(|(_, answer)| u64::try_from(answer.until).is_ok_and(|until| until > time))
+         .filter_map(|(id, answer)| Some((id.parse().ok()?, answer)))
+         .collect()
+   }
+
+   fn save(&self) {
+      let people = self
+         .people
+         .iter()
+         .map(|(id, answer)| (id.to_string(), answer))
+         .collect::<BTreeMap<_, _>>();
+      if let Err(err) = storage::set(STORE_KEY, &people.to_json()) {
+         write(Level::Warn, &format!("saving decorations: {err:?}"));
+      }
+   }
+
+   /// Notes that `user` is on screen, for the next request.
+   fn want(&mut self, user: u64) {
+      let time = seconds();
+      let known = self
+         .people
+         .get(&user)
+         .is_some_and(|answer| u64::try_from(answer.until).is_ok_and(|until| until > time));
+      if !known && time >= self.rest {
+         self.wanted.insert(user);
+      }
+   }
+
+   /// Starts asking Decor about the people wanted, unless it is being asked.
+   fn ask(&mut self) {
+      if !self.wanted.is_empty() && !self.asking {
+         self.asking = true;
+         defer(Hook::Ask.into(), 0);
+      }
+   }
+
+   /// Puts the decorations known on every user object in `value`, following
+   /// only the keys that hold people. Returns who the object itself is, or
+   /// whose message or membership, and whether they were dressed.
+   fn walk(&mut self, value: &Value, hook: Hook, depth: u8) -> Option<bool> {
+      if depth > DEPTH_MAX {
+         return None;
+      }
+      match value.kind() {
+         Kind::Array => {
+            for item in value.items() {
+               self.walk(&item, hook, depth + 1);
+            }
+            None
+         },
+         Kind::Object => {
+            let fields = value.fields(&KEYS.map(str::to_owned));
+            let mut person = None;
+            if let [Some(id), Some(_), bot, ..] = &fields[..]
+               && let Some(id) = id.unsigned()
+            {
+               // Bots, and webhooks among them, have no account with Decor.
+               let bot = bot.as_ref().and_then(Value::boolean) == Some(true);
+               if hook == Hook::Seen && !bot {
+                  self.want(id);
+               }
+               let asset = self
+                  .people
+                  .get(&id)
+                  .and_then(|answer| answer.asset.as_deref());
+               if let Some(asset) = asset {
+                  dress(value, asset);
+               }
+               person = Some(asset.is_some());
+            }
+            let mut member = None;
+            let mut whose = None;
+            for (key, child) in KEYS.iter().zip(fields).skip(3) {
+               let Some(child) = child else { continue };
+               let found = self.walk(&child, hook, depth + 1);
+               match *key {
+                  "author" | "user" => whose = found,
+                  "member" | "guild_member" => member = Some(child),
+                  _ => {},
+               }
+            }
+            if person.or(whose) == Some(true) {
+               // A membership holds its user, a message its author beside their
+               // membership, and a mention the membership inside the user.
+               if person.is_none() {
+                  undress(value);
+               }
+               if let Some(member) = member {
+                  undress(&member);
+               }
+            }
+            person
+         },
+         _ => None,
+      }
+   }
+
+   /// Takes Decor's answer about `asked` and returns whose decoration changed.
+   fn learn(&mut self, asked: &[u64], mut found: BTreeMap<u64, String>) -> Vec<u64> {
+      let until = i64::try_from(seconds() + FRESH).unwrap_or(i64::MAX);
+      let mut changed = Vec::new();
+      for &user in asked {
+         let asset = found.remove(&user);
+         let answer = Answer {
+            asset: asset.clone(),
+            until,
+         };
+         let before = self.people.insert(user, answer);
+         if before.and_then(|answer| answer.asset) != asset {
+            changed.push(user);
+         }
+      }
+      self.save();
+      changed
+   }
+}
+
+/// Asks Decor which of `users` wear one of its decorations.
+async fn wearers(users: &[u64]) -> Result<BTreeMap<u64, String>, String> {
+   let ids = users
+      .iter()
+      .map(|id| format!("%22{id}%22"))
+      .collect::<Vec<_>>()
+      .join("%2C");
+   let response = fetch(Request {
+      method:  Method::Get,
+      url:     format!("{USERS}%5B{ids}%5D"),
+      headers: Vec::new(),
+      body:    None,
+   })
+   .await?;
+   if response.status != 200 {
+      return Err(format!("it answered {}", response.status));
+   }
+   let answer = String::from_utf8(response.body)
+      .ok()
+      .and_then(|text| Value::parse(&text))
+      .filter(|answer| answer.kind() == Kind::Object)
+      .ok_or("its answer is no list of people")?;
+   Ok(answer
+      .entries()
+      .into_iter()
+      .filter_map(|(id, asset)| Some((id.parse().ok()?, asset.text().filter(|it| is_asset(it))?)))
+      .collect())
+}
+
+/// Hands the client one of `user`'s newest cached messages again with what they
+/// wear now on its author, so it is drawn without waiting for their next event.
+async fn refresh(user: u64) {
+   let rows = sql(
+      "SELECT substr(k, -20) FROM messages WHERE json_extract(CAST(v AS TEXT), '$.author.id') = ? \
+       ORDER BY substr(k, -20) DESC LIMIT 8"
+         .to_owned(),
+      vec![user.to_string()],
+   )
+   .await;
+   let Ok(rows) = rows else {
+      return;
+   };
+   for row in rows.rows {
+      let Some(Cell::Text(id)) = row.into_iter().next() else {
+         continue;
+      };
+      let Ok(id) = id.parse() else {
+         continue;
+      };
+      let Some(copy) = find_message(id)
+         .await
+         .and_then(|message| message.detach().ok())
+      else {
+         continue;
+      };
+      let json = copy.json();
+      let Some(author) = json.get("author") else {
+         continue;
+      };
+      let asset = STATE.with_borrow(|state| state.people.get(&user)?.asset.clone());
+      match asset {
+         Some(asset) => dress(&author, &asset),
+         None => {
+            author.set("avatar_decoration_data", "null");
+         },
+      }
+      if enqueue_update(&copy).is_ok() {
+         return;
+      }
+   }
+}
+
+/// Asks about everyone wanted, a batch at a time, until no one is left.
+async fn ask_all() {
+   loop {
+      sleep(GATHER).await;
+      let batch = STATE.with_borrow_mut(|state| {
+         let batch = state.wanted.iter().copied().take(BATCH).collect::<Vec<_>>();
+         for user in &batch {
+            state.wanted.remove(user);
+         }
+         state.asking = !batch.is_empty();
+         batch
+      });
+      if batch.is_empty() {
+         return;
+      }
+      match wearers(&batch).await {
+         Ok(found) => {
+            let changed = STATE.with_borrow_mut(|state| state.learn(&batch, found));
+            for user in changed {
+               refresh(user).await;
+            }
+         },
+         Err(why) => {
+            write(
+               Level::Warn,
+               &format!("Decor did not say who wears what: {why}"),
+            );
+            STATE.with_borrow_mut(|state| {
+               state.wanted.clear();
+               state.asking = false;
+               state.rest = seconds() + REST;
+            });
+            return;
+         },
+      }
+   }
+}
+
+fn want_me() {
+   STATE.with_borrow_mut(|state| {
+      if let Some(me) = current_user() {
+         state.want(me);
+      }
+      state.ask();
+   });
+}
+
+struct Decor;
+
+#[sunbird_sdk::plugin(
+   platform: "desktop",
+   grants: [rewrite, discord_write, http],
+   description: "Shows the avatar decorations people picked on Decor, in place of the ones they wear \
+                 on Discord. Someone new gets theirs a few seconds after their first message, member \
+                 list or profile shows. Picking your own needs a sign-in with Decor, which this \
+                 plugin leaves out: /decor opens Decor's site. Made for Linux x64, may do nothing on \
+                 other systems",
+   version: "0.1.0",
+   min_sunbird: "2026.12.28.1300",
+   author: "MotherSphere, after Vencord's Decor",
+   warning: "Sends the Discord ids of the people you see, and your own, to decor.fieryflames.dev, and loads pictures from ugc.decor.fieryflames.dev. Both also get your IP address.",
+   tags: Hook,
+)]
+impl Plugin for Decor {
+   async fn init() -> Result<(), String> {
+      let source = set_decoration_source(PREFIX, PICTURES).map_err(|err| {
+         match err {
+            LookError::NotOnThisPlatform => "Discord can't take other decorations here".to_owned(),
+            LookError::Failed(why) => why,
+         }
+      })?;
+      let all = Filter {
+         channel: None,
+         guild:   None,
+         author:  None,
+      };
+      let mut hooks = Vec::new();
+      for (hook, event) in EVENTS {
+         match intercept(hook.into(), event, all) {
+            Ok(subscription) => hooks.push(subscription),
+            Err(err) => {
+               write(
+                  Level::Warn,
+                  &format!("no decorations from {event}: {err:?}"),
+               )
+            },
+         }
+      }
+      let interceptors = RESPONSES
+         .into_iter()
+         .map(|(hook, api)| {
+            intercept_responses(hook.into(), &Route {
+               method:   None,
+               endpoint: api.into(),
+            })
+         })
+         .collect();
+      let site = register(
+         Hook::Site.into(),
+         "decor",
+         "Opens Decor's site, where avatar decorations are picked and made",
+         None,
+      )
+      .inspect_err(|err| write(Level::Warn, &format!("no /decor: {err:?}")))
+      .ok();
+      STATE.with_borrow_mut(|state| {
+         state.people = State::load();
+         state.hooks = hooks;
+         state.interceptors = interceptors;
+         state._source = Some(source);
+         state._site = site;
+      });
+      want_me();
+      Ok(())
+   }
+
+   async fn account_switched(_user: u64) {
+      want_me();
+   }
+
+   fn rewrite(tag: Hook, payload: &Payload) -> Verdict {
+      STATE.with_borrow_mut(|state| {
+         if tag == Hook::Seen || !state.people.is_empty() {
+            state.walk(&payload.json(), tag, 0);
+            state.ask();
+         }
+      });
+      Verdict::Keep
+   }
+
+   async fn discord_rewrite_response(
+      tag: Hook,
+      _request: DiscordRequest,
+      status: u16,
+      body: &Body,
+   ) -> Option<Response> {
+      if (200..300).contains(&status)
+         && let Some(json) = body.json()
+      {
+         STATE.with_borrow_mut(|state| {
+            state.walk(&json, tag, 0);
+            state.ask();
+         });
+      }
+      None
+   }
+
+   async fn deferred(_tag: Hook, _id: u64) {
+      ask_all().await;
+   }
+
+   async fn command(_tag: Hook, _args: String, _place: Place) -> Outcome {
+      match open_url(SITE) {
+         Ok(()) => Outcome::None,
+         Err(err) => Outcome::Reply(format!("{SITE} did not open: {}", err.name())),
+      }
+   }
+}

@@ -38,7 +38,7 @@ interface appearance {
       tooltip: option<string>,
    }
 
-   /// Colors, fonts, timestamps or loading lines a plugin set. Dropping it brings Discord's back, unless
+   /// Colors, fonts, timestamps, loading lines or decorations a plugin set. Dropping it brings Discord's back, unless
    /// something newer replaced them first.
    resource look;
 
@@ -59,6 +59,13 @@ interface appearance {
    /// place of its own. With `keep-discords` about half the screens keep Discord's. `failed` when
    /// this build's screen was not found.
    set-loading-lines: func(lines: list<string>, keep-discords: bool) -> result<look, look-error>;
+   /// Desktop only, and needs the `http` grant. Avatar decorations from the plugin's own address:
+   /// a user object whose `avatar_decoration_data` has the asset `<prefix><name>` and no
+   /// `sku_id` gets the picture `<base><name>.png` in place of one of Discord's. The asset
+   /// `a_<prefix><name>` is an animated one at `<base>a_<name>.png`, whose still picture is
+   /// `<base><name>.png`. A `name` holds letters, digits and `_`, and a `prefix` those in lower
+   /// case. `base` is an `https` address that ends in `/`. The last source set wins.
+   set-decoration-source: func(prefix: string, base: string) -> result<look, look-error>;
    /// Asks the user for a TTF or OTF file. False when they cancel.
    import-font: async func() -> result<bool, look-error>;
    /// Text already on screen keeps its face until Discord restarts.
