@@ -41,3 +41,20 @@ scenario!(keeps_the_counts_it_read_for_five_minutes, |app| {
 
    assert_eq!(tooltip(app, recounted.id()), ["678  12,345"]);
 });
+
+scenario!(says_when_invites_are_paused, |app| {
+   // Send Messages, then Manage Server, whose holders Discord tells itself.
+   let server = app
+      .server()
+      .population(5, 1)
+      .invites_paused()
+      .allowing(1 << 11);
+   let managed = app
+      .server()
+      .population(5, 1)
+      .invites_paused()
+      .allowing(1 << 5);
+
+   assert_eq!(tooltip(app, server.id()), ["1  5  Invites paused"]);
+   assert_eq!(tooltip(app, managed.id()), ["1  5"]);
+});

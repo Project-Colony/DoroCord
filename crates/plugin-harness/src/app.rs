@@ -2624,6 +2624,20 @@ impl Server {
       self
    }
 
+   /// With its invites paused.
+   #[must_use]
+   pub fn invites_paused(self) -> Self {
+      RECORDER.discord(|discord| discord.pause_invites(self.0));
+      self
+   }
+
+   /// Where the account holds `permissions`, as Discord numbers them.
+   #[must_use]
+   pub fn allowing(self, permissions: u64) -> Self {
+      RECORDER.discord(|discord| discord.allow(self.0, permissions));
+      self
+   }
+
    #[must_use]
    pub const fn id(self) -> u64 {
       self.0
