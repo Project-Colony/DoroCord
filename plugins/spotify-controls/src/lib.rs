@@ -143,7 +143,10 @@ struct State {
    turn:     u32,
    /// The last slider step, so an earlier one of the same drag is dropped.
    drag:     u32,
-   dialog:   Option<(Mounted, Track)>,
+   /// Whether a slider was dragged and Spotify has yet to answer.
+   sliding:  bool,
+   /// The More dialog, the song it is about and its position slider.
+   dialog:   Option<(Mounted, Track, Option<Node>)>,
    /// What `deferred` has yet to send.
    shares:   VecDeque<Share>,
 }
@@ -254,6 +257,13 @@ fn draw() {
                .is_none_or(|since| now().saturating_sub(since) < PAUSED_MS)
       });
       panel.update(shown.map(drawn).as_ref());
+      // The song must not pull the slider out of a hand.
+      if !state.sliding
+         && let (Some((_, track, Some(slider))), Some(player)) = (&state.dialog, &state.player)
+         && player.track == *track
+      {
+         let _ = slider.update_slider(&position(player));
+      }
    });
 }
 
@@ -347,17 +357,22 @@ async fn restart(after: u32) {
 
 /// Sends `order`, and on success shows `change` before Spotify confirms it.
 async fn tell(order: Order, change: impl FnOnce(&mut Player)) {
-   if let Err(trouble) = spotify::order(order).await {
-      toast(&trouble.text());
-      return;
-   }
+   let drag = STATE.with_borrow(|state| state.drag);
+   let told = spotify::order(order).await;
    STATE.with_borrow_mut(|state| {
-      if let Some(player) = &mut state.player {
+      // A drag that went on meanwhile has yet to be told.
+      state.sliding &= state.drag != drag;
+      if told.is_ok()
+         && let Some(player) = &mut state.player
+      {
          change(player);
       }
    });
    draw();
-   restart(SETTLE_MS).await;
+   match told {
+      Ok(()) => restart(SETTLE_MS).await,
+      Err(trouble) => toast(&trouble.text()),
+   }
 }
 
 fn text(value: &str, style: TextStyle) -> Result<Node, UiError> {
@@ -371,23 +386,29 @@ fn text(value: &str, style: TextStyle) -> Result<Node, UiError> {
    )
 }
 
-fn slider(tag: Hook, max: f32, value: f32) -> Result<Node, UiError> {
-   Node::create_slider(tag.into(), &Slider {
+const fn slider(max: f32, value: f32) -> Slider {
+   Slider {
       min: 0.0,
       max,
       step: 1.0,
       value,
       marks: Vec::new(),
-   })
+   }
 }
 
-/// What the panel has no room for: the sliders, the links and the cover.
-#[expect(
-   clippy::cast_precision_loss,
-   clippy::cast_possible_truncation,
-   reason = "seconds of a song and percents fit an f32"
-)]
-fn details(player: &Player) -> Result<Mounted, UiError> {
+/// How far `player` is, in seconds.
+#[expect(clippy::cast_precision_loss, reason = "seconds of a song fit an f32")]
+fn position(player: &Player) -> Slider {
+   slider(
+      (player.track.length / 1000).max(1) as f32,
+      (player.position() / 1000) as f32,
+   )
+}
+
+/// What the panel has no room for: the sliders, the links and the cover. Comes
+/// with the position slider, to move along.
+#[expect(clippy::cast_possible_truncation, reason = "percents fit an f32")]
+fn details(player: &Player) -> Result<(Mounted, Option<Node>), UiError> {
    let track = &player.track;
    let root = Node::create(
       Hook::Dialog.into(),
@@ -407,18 +428,14 @@ fn details(player: &Player) -> Result<Mounted, UiError> {
    }
    root.insert(&text(&credits(track), TextStyle::Body)?, None);
    // A build without Discord's slider goes without.
-   let position = slider(
-      Hook::Position,
-      (track.length / 1000).max(1) as f32,
-      (player.position() / 1000) as f32,
-   );
-   let volume = player
-      .volume
-      .map(|volume| slider(Hook::Volume, 100.0, volume as f32));
-   for (label, slider) in [("Position in seconds", Some(position)), ("Volume", volume)] {
-      if let Some(Ok(slider)) = slider {
+   let position = Node::create_slider(Hook::Position.into(), &position(player)).ok();
+   let volume = player.volume.and_then(|volume| {
+      Node::create_slider(Hook::Volume.into(), &slider(100.0, volume as f32)).ok()
+   });
+   for (label, slider) in [("Position in seconds", &position), ("Volume", &volume)] {
+      if let Some(slider) = slider {
          root.insert(&text(label, TextStyle::Label)?, None);
-         root.insert(&slider, None);
+         root.insert(slider, None);
       }
    }
    let has_url = |linked: &spotify::Linked| linked.url.is_some();
@@ -461,7 +478,7 @@ fn details(player: &Player) -> Result<Mounted, UiError> {
       }
    }
    root.insert(&row, None);
-   open_dialog(
+   let dialog = open_dialog(
       &Dialog {
          title:    track.song.name.clone(),
          subtitle: None,
@@ -469,7 +486,8 @@ fn details(player: &Player) -> Result<Mounted, UiError> {
       },
       &root,
       None,
-   )
+   )?;
+   Ok((dialog, position))
 }
 
 fn copy_link(link: Option<String>) {
@@ -519,6 +537,7 @@ async fn dragged(tag: Hook, value: &str, track: Track) {
    };
    let drag = STATE.with_borrow_mut(|state| {
       state.drag = state.drag.wrapping_add(1);
+      state.sliding = true;
       state.drag
    });
    sleep(DRAG_MS).await;
@@ -542,6 +561,7 @@ async fn dragged(tag: Hook, value: &str, track: Track) {
       let to = value as u64 * 1000;
       tell(Order::Seek(to), |player| player.seek(to)).await;
    } else {
+      STATE.with_borrow_mut(|state| state.sliding = false);
       toast("Spotify plays another song by now");
    }
 }
@@ -668,7 +688,8 @@ impl Plugin for SpotifyControls {
    }
 
    async fn ui_event(tag: Hook, event: Event, _place: Place) {
-      let shown = STATE.with_borrow(|state| state.dialog.as_ref().map(|(_, track)| track.clone()));
+      let shown =
+         STATE.with_borrow(|state| state.dialog.as_ref().map(|(_, track, _)| track.clone()));
       match (event, shown) {
          (Event::Dismissed, _) => STATE.with_borrow_mut(|state| state.dialog = None),
          (Event::Input(value), Some(track)) => dragged(tag, &value, track).await,
@@ -746,8 +767,10 @@ async fn pressed(tag: Hook, shown: Option<Track>) {
       },
       Hook::More => {
          match details(&player) {
-            Ok(dialog) => {
-               STATE.with_borrow_mut(|state| state.dialog = Some((dialog, player.track)));
+            Ok((dialog, position)) => {
+               STATE.with_borrow_mut(|state| {
+                  state.dialog = Some((dialog, player.track, position));
+               });
             },
             Err(err) => toast(&format!("Could not open the player: {}", err.name())),
          }

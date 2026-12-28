@@ -5872,7 +5872,9 @@ impl Tree<'_> {
          return None;
       }
       let [min, max, step, value] = set;
-      if slider.set.map(f32::to_bits) == set.map(f32::to_bits) {
+      // Also when the plugin moves it in this frame, or the click before that
+      // would be lost. A new slider holds no value of the user's.
+      if !slider.set[0].is_nan() {
          // SAFETY: `state` is the live `SliderState`, whose value sits at
          // `layout.value` behind a `u32` tag, 0 for a single value.
          let dragged = unsafe {
@@ -5887,7 +5889,8 @@ impl Tree<'_> {
             let key = node.key;
             page_work(move || on_event(PageEvent::Typed(key, dragged.to_string())));
          }
-      } else {
+      }
+      if slider.set.map(f32::to_bits) != set.map(f32::to_bits) {
          // SAFETY: as above; these are the state's `f32` fields.
          unsafe {
             state.add(layout.min).cast::<f32>().write_unaligned(min);

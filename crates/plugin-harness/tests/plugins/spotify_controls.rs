@@ -376,3 +376,52 @@ scenario!(keeps_the_dialogs_links_after_spotify_closes, |app| {
    ]);
    assert_eq!(app.opened(), ["https://open.spotify.com/track/1"]);
 });
+
+scenario!(moves_the_position_slider_with_the_song, |app| {
+   let position = |app: &App| app.page().sliders()[0];
+   link(app, &song(true));
+   app.press_panel("More");
+   let opened = position(app);
+   app.wait_until("the slider follows", |app| position(app) >= opened + 2.0);
+
+   // Not while it is dragged, which takes longer than a second here.
+   let held = position(app);
+   for at in 100_u8..130 {
+      app.page().slide(0, at.into());
+      app.elapse(Duration::from_millis(50));
+   }
+   assert_eq!((position(app), orders(app)), (held, Vec::new()));
+   app.wait_until("Spotify is told", |app| !orders(app).is_empty());
+   assert_eq!(orders(app), ["PUT /seek?position_ms=129000"]);
+   app.wait_until("the slider follows from there", |app| {
+      position(app) >= 129.0
+   });
+
+   // Another song is not this dialog's.
+   let mut next = song(true);
+   next["item"]["name"] = json!("Another Song");
+   app.web(PLAYER, 200, &next);
+   app.press_panel("Next");
+   app.elapse(SETTLED);
+   let left = position(app);
+   app.elapse(SETTLED);
+   assert_eq!((position(app), app.page().title()), (left, "A Song"));
+});
+
+scenario!(leaves_the_position_slider_to_a_drag_that_goes_on, |app| {
+   link(app, &song(true));
+   app.press_panel("More");
+   // The hand rests, which sends the first place, and moves on before
+   // Spotify has answered.
+   app.page().slide(0, 100.0);
+   app.page().slide_on_fetch(0, 150.0);
+   app.wait_until("Spotify is told", |app| !orders(app).is_empty());
+   app.elapse(Duration::from_millis(100));
+   let shown = app.page().sliders()[0];
+   assert!(shown < 100.0, "{shown}");
+   app.wait_until("Spotify is told again", |app| orders(app).len() == 2);
+   assert_eq!(orders(app), [
+      "PUT /seek?position_ms=100000",
+      "PUT /seek?position_ms=150000"
+   ]);
+});
