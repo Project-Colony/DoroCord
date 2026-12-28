@@ -95,3 +95,27 @@ scenario!(shows_the_username_once_someone_gets_a_nickname, |app| {
 
    assert_eq!(after_name(app, user), [user.username()]);
 });
+
+scenario!(drops_the_username_once_the_nickname_is_taken_away, |app| {
+   let user = app.user();
+   let (server, other) = (app.server(), app.server());
+   server.member(user).nickname("Nick");
+   other.member(user).nickname("Other");
+   assert_eq!(after_name(app, user), [user.username()]);
+
+   // Discord's cache still holds the nickname when the event comes.
+   let taken = |server: u64| {
+      app.gateway_json(
+         Event::GuildMemberUpdate,
+         &format!(
+            r#"{{"guild_id":"{server}","nick":null,"user":{{"id":"{}"}}}}"#,
+            user.id()
+         ),
+      );
+   };
+   taken(server.id());
+   assert_eq!(after_name(app, user), [user.username()], "one is left");
+   taken(other.id());
+
+   assert!(after_name(app, user).is_empty());
+});

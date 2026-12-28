@@ -427,7 +427,7 @@ names! {
       /// mixed by its own alpha.
       MessageText = "message-text",
       /// After a name in the member and DM lists, and after the display name on phone
-      /// profiles. The id is the user's.
+      /// profiles. Desktop profiles show its icons but no text. The id is the user's.
       MemberName = "member-name",
       /// After the author's name in message headers. The id is the user's.
       AuthorName = "author-name",

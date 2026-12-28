@@ -144,9 +144,9 @@ struct State {
    headers: Option<Decorator>,
    users:   HashMap<u64, Known>,
    loading: HashSet<u64>,
-   /// People an event gave a server nickname, which the cache holds only a
-   /// moment later.
-   nicked:  HashSet<u64>,
+   /// Whether an event left a person a nickname, in each server it told of.
+   /// The cache holds that only a moment later.
+   nicked:  HashMap<u64, HashMap<u64, bool>>,
    style:   Style,
    argb:    u32,
    always:  bool,
@@ -200,6 +200,24 @@ impl State {
       self.invalidate(None);
    }
 
+   /// Notes what an event says of `user`'s nickname in `guild`.
+   fn nick(&mut self, user: u64, guild: u64, nicked: bool) {
+      if self.nicked.len() >= MAX_USERS {
+         self.nicked.clear();
+      }
+      self.nicked.entry(user).or_default().insert(guild, nicked);
+   }
+
+   /// Whether `user` has a nickname in any server, where the cache holds one
+   /// in `stored`.
+   fn nicknamed(&self, user: u64, stored: &[u64]) -> bool {
+      let told = self.nicked.get(&user);
+      told.is_some_and(|told| told.values().any(|&nicked| nicked))
+         || stored
+            .iter()
+            .any(|guild| !told.is_some_and(|told| told.contains_key(guild)))
+   }
+
    /// Looks `user` up again, since a new name or nickname changes what to show.
    fn forget(&mut self, user: u64) {
       if self.users.remove(&user).is_some() {
@@ -230,8 +248,8 @@ async fn cached(user: u64) -> Option<Known> {
    let rows = sql(
       "SELECT json_extract(CAST(v AS TEXT), '$.username') AS username, \
        json_extract(CAST(v AS TEXT), '$.global_name') AS global_name, \
-       (SELECT json_extract(CAST(m.v AS TEXT), '$.nick') AS nick FROM guilds g \
-       JOIN members m ON m.k = g.k || ':' || u.k WHERE nick IS NOT NULL LIMIT 1) AS nick \
+       (SELECT group_concat(g.k) FROM guilds g JOIN members m ON m.k = g.k || ':' || u.k \
+       WHERE json_extract(CAST(m.v AS TEXT), '$.nick') IS NOT NULL) AS nicked \
        FROM users u WHERE k = ? LIMIT 1"
          .to_owned(),
       vec![format!("{user:020}")],
@@ -239,10 +257,14 @@ async fn cached(user: u64) -> Option<Known> {
    .await
    .ok()?;
    let username = column(&rows, 0, "username")?;
+   let stored = column(&rows, 0, "nicked")
+      .unwrap_or_default()
+      .split(',')
+      .filter_map(|guild| guild.parse().ok())
+      .collect::<Vec<u64>>();
    let differs = column(&rows, 0, "global_name")
       .is_some_and(|name| !name.eq_ignore_ascii_case(&username))
-      || column(&rows, 0, "nick").is_some()
-      || STATE.with_borrow(|state| state.nicked.contains(&user));
+      || STATE.with_borrow(|state| state.nicknamed(user, &stored));
    Some(Known { username, differs })
 }
 
@@ -322,10 +344,14 @@ impl Plugin for ShowMeYourName {
          return;
       };
       let nick = matches!(tag, Hook::MemberUpdate)
-         && json.get("nick").and_then(|nick| nick.text()).is_some();
+         .then(|| {
+            let guild = json.get("guild_id")?.unsigned()?;
+            Some((guild, json.get("nick")?.text().is_some()))
+         })
+         .flatten();
       STATE.with_borrow_mut(|state| {
-         if nick {
-            state.nicked.insert(user);
+         if let Some((guild, nicked)) = nick {
+            state.nick(user, guild, nicked);
          }
          state.forget(user);
       });
