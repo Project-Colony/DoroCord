@@ -87,6 +87,7 @@ enum Hook {
    /// known already.
    Known,
    Ask,
+   Save,
    Site,
 }
 
@@ -115,6 +116,8 @@ const FRESH: u64 = 4 * 3600;
 const REST: u64 = 5 * 60;
 /// How long ids are gathered into one request, in milliseconds.
 const GATHER: u32 = 1500;
+/// How long answers are gathered into one save, in milliseconds.
+const SAVE_PAUSE: u32 = 2 * 60 * 1000;
 /// Messages of a channel that was read whose authors count as on screen.
 const SCREENFUL: usize = 50;
 /// People per request, which keeps its address under 1500 characters.
@@ -196,6 +199,10 @@ struct Decoration {
 #[derive(Default)]
 struct State {
    people:       BTreeMap<u64, Answer>,
+   /// Whether `people` holds answers that are not saved, and whether a save is
+   /// on its way.
+   unsaved:      bool,
+   saving:       bool,
    /// People seen whom Decor was not asked about yet.
    wanted:       BTreeSet<u64>,
    /// The channel and people of messages that came in, and the channel read
@@ -269,7 +276,8 @@ impl State {
          .collect()
    }
 
-   fn save(&self) {
+   fn save(&mut self) {
+      self.unsaved = false;
       let people = self
          .people
          .iter()
@@ -386,7 +394,14 @@ impl State {
             changed.push(user);
          }
       }
-      self.save();
+      // An answer that ran out still dresses its person until the next one.
+      let old = i64::try_from(seconds().saturating_sub(FRESH)).unwrap_or(0);
+      self.people.retain(|_, answer| answer.until > old);
+      self.unsaved = true;
+      if !self.saving {
+         self.saving = true;
+         defer(Hook::Save.into(), 0);
+      }
       changed
    }
 }
@@ -510,6 +525,21 @@ async fn look() {
          state.want(user, Screen::Shown);
       }
    });
+}
+
+/// Saves the answers, and again after a pause for as long as new ones come.
+async fn save_all() {
+   loop {
+      STATE.with_borrow_mut(State::save);
+      sleep(SAVE_PAUSE).await;
+      let again = STATE.with_borrow_mut(|state| {
+         state.saving = state.unsaved;
+         state.saving
+      });
+      if !again {
+         return;
+      }
+   }
 }
 
 /// Asks about everyone wanted, a batch at a time, until no one is left.
@@ -680,8 +710,12 @@ impl Plugin for Decor {
       None
    }
 
-   async fn deferred(_tag: Hook, _id: u64) {
-      ask_all().await;
+   async fn deferred(tag: Hook, _id: u64) {
+      if tag == Hook::Save {
+         save_all().await;
+      } else {
+         ask_all().await;
+      }
    }
 
    async fn command(_tag: Hook, _args: String, _place: Place) -> Outcome {
