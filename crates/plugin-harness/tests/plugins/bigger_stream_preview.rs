@@ -54,6 +54,22 @@ scenario!(opens_the_frame_discord_keeps_of_the_stream, |app| {
    assert_eq!(page.images(), [user.stream_frame()]);
 });
 
+scenario!(shows_the_whole_frame_in_its_page, |app| {
+   let user = app.user();
+   streams(app, user);
+   app.reply(preview(user), 200);
+
+   app.user_action().press(user);
+
+   let page = app.page();
+   let [(width, height)] = page.image_sizes()[..] else {
+      panic!("one picture");
+   };
+   // Measured on Linux: a page's Close button fills its inside, 910 pixels.
+   assert!(width <= 910, "a page cuts off a picture {width} pixels wide");
+   assert_eq!(width * 9, height * 16, "a stream is 16:9");
+});
+
 scenario!(reads_a_call_without_a_server, |app| {
    let user = app.user();
    app.change(Change::Streaming {

@@ -146,8 +146,9 @@ async fn show(user: u64) {
    };
    let image = Component::Image(Image {
       url,
-      width: 960,
-      height: 540,
+      // A page holds 910 pixels across and cuts off the rest.
+      width: 896,
+      height: 504,
    });
    let page = Node::create(Hook::Page.into(), &image)
       .ok()
