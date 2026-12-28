@@ -452,6 +452,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "message-logger"
+version = "0.6.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "message-tags"
 version = "0.1.0"
 dependencies = [
