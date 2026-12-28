@@ -999,6 +999,13 @@ impl Received {
          .collect()
    }
 
+   /// The asset of the decoration around its author's avatar.
+   #[must_use]
+   pub fn decoration(&self) -> Option<&str> {
+      let worn = self.author.avatar_decoration_data.as_ref()?;
+      Some(&worn.asset)
+   }
+
    /// Its author's avatar still has its decoration.
    #[must_use]
    pub const fn decorated(&self) -> bool {

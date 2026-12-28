@@ -137,6 +137,20 @@ pub fn feature(name: &'static str, install: impl FnOnce()) {
    record(name, Kind::Feature, outcome);
 }
 
+/// Linux x86-64, whose Discord builds the newer locators were checked on.
+pub const LINUX_X64: bool = cfg!(all(target_os = "linux", target_arch = "x86_64"));
+
+/// Logs `why` a feature stays off. Only where its locator was `checked` is that
+/// a warning, which [`feature`] counts as a failed patch: elsewhere a miss is
+/// expected, and the plugin that wants the feature says so when it is on.
+pub fn missed(checked: bool, why: &str) {
+   if checked {
+      log::warn!("{why}");
+   } else {
+      log::info!("{why}");
+   }
+}
+
 #[must_use]
 pub fn snapshot() -> PatchHealth {
    health().clone()

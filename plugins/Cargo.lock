@@ -75,6 +75,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "better-gif-picker"
+version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "better-upload-button"
+version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "better-youtube-embeds"
 version = "1.0.0"
 dependencies = [
@@ -243,6 +257,13 @@ dependencies = [
 [[package]]
 name = "dearrow"
 version = "0.3.1"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
+name = "decor"
+version = "0.1.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -531,6 +552,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
+name = "loading-quotes"
+version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -671,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "no-animations"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1062,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "spotify-tweaks"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "sunbird-sdk",
 ]

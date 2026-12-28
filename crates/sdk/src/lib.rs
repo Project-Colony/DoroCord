@@ -198,6 +198,9 @@ names! {
       NoAnimationMessageFade = "no-animation-message-fade",
       /// Keep the native typing dots still. Windows x86-64 only.
       NoAnimationTypingDots = "no-animation-typing-dots",
+      /// The settings, and any other layer over the whole window, open and close without
+      /// fading. Desktop.
+      NoAnimationLayerFade = "no-animation-layer-fade",
       /// User mentions in messages take the member's role color, text and pill, as
       /// Discord's own mentions of a role do. x86-64 and macOS.
       RoleColorMentions = "role-color-mentions",
@@ -219,6 +222,12 @@ names! {
       /// A GIF chosen in the picker goes into the message box as its link instead of being
       /// sent. Desktop.
       GifPaste = "gif-paste",
+      /// The GIF picker opens on the favorites, with its back arrow leading to the categories.
+      /// Desktop.
+      GifFavoritesFirst = "gif-favorites-first",
+      /// A press on the message box's + button opens the file picker, and a right press the
+      /// button's menu. Desktop.
+      UploadOnClick = "upload-on-click",
       /// Use the Shift layout for hovered messages. Windows x64 only.
       ExpandedMessageToolbar = "expanded-message-toolbar",
       /// Limit the taskbar badge to the active account. Windows x64 only.
@@ -290,6 +299,14 @@ pub fn quick_reactions(count: u8) -> String {
 #[must_use]
 pub fn sound_volume(percent: u8) -> String {
    format!("sound-volume-{percent}")
+}
+
+/// The `tweaks.take` name that plays Spotify embeds at `percent` (0 to 100) of
+/// their volume on Desktop, from the next embed that opens. The lowest any
+/// plugin holds wins.
+#[must_use]
+pub fn spotify_embed_volume(percent: u8) -> String {
+   format!("spotify-embed-volume-{percent}")
 }
 
 /// Suppress a message's desktop alert on Windows x86-64.

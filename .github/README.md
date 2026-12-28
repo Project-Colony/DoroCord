@@ -221,7 +221,7 @@ DoroCord contacts:
 - the sites of the themes, icon packs and plugins you import from a link, when you import them. Themes are fetched again at each start if "Auto-update themes" is on.
 - the plugin repositories you add, when you open Plugin Catalog, install from them or check for updates. DoroCord's signature does not cover their plugins.
 
-Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address. `spotify-controls` asks api.spotify.com what you are playing, every 15 seconds during a song and every 30 seconds otherwise, and once more after each press or `/track`, `/album` or `/artist`, with the Spotify token Discord holds for your linked account. It keeps that token in memory only. Discord loads the cover pictures from Spotify's image server, i.scdn.co. `petpet` downloads the picture a link you give it points to, so that site sees your IP address.
+Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address. `spotify-controls` asks api.spotify.com what you are playing, every 15 seconds during a song and every 30 seconds otherwise, and once more after each press or `/track`, `/album` or `/artist`, with the Spotify token Discord holds for your linked account. It keeps that token in memory only. Discord loads the cover pictures from Spotify's image server, i.scdn.co. `petpet` downloads the picture a link you give it points to, so that site sees your IP address. `decor` sends the Discord IDs of the people in the channels, member lists, profiles and search results you open, and your own, to decor.fieryflames.dev, and loads their avatar decorations from ugc.decor.fieryflames.dev. Both see your IP address.
 
 `gif-provider-switcher` contacts Tenor or Giphy, whichever you pick, when you open the GIF picker and while you type in it. They get your IP address, Discord's language and what you type, and host the GIFs you see. Discord gets the searches too, as it does without the plugin. Tenor is the default, and picking Klipy leaves Discord's own results in place.
 
@@ -299,6 +299,8 @@ Ten plugins come from commit [fe0ac3d](https://github.com/sunbird-tools/plugins/
 | `reviewdb` | mantikafasi |
 | `role-color-everywhere` | 403Denied, nrmu, KingFish, lewisakura, AutumnVN, Kyuuhachi, jamesbt365 (Vencord) |
 | `server-details` | TheKingOppaiDragon, after DevilBro's ServerDetails for BetterDiscord |
+
+The ideas for `better-gif-picker`, `better-upload-button`, `clone-emojis`, `decor`, `loading-quotes`, `petpet`, `quick-reply` and `spotify-controls`, for the embed volume in `spotify-tweaks` and for the settings fade in `no-animations` come from [Vencord](https://github.com/Vendicated/Vencord)'s plugins. They were written for DoroCord without Vencord's code. The decorations `decor` shows belong to [Decor](https://decor.fieryflames.dev/) and the people who made them.
 
 The Colony themes put the palettes of [Colony](https://github.com/Project-Colony/colony), another Project Colony app, on Discord. They started as other people's colour themes:
 

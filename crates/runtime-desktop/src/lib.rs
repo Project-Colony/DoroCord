@@ -29,6 +29,7 @@ mod cursor;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod ctrl_enter;
 mod custom_sounds;
+mod decoration_source;
 mod delete_confirm;
 mod discord;
 mod discord_pins;
@@ -45,7 +46,6 @@ mod elements;
 mod doro_files;
 mod double_click;
 mod edits;
-#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
 mod embed_script;
 mod emoji;
 #[cfg(x86_desktop)]
@@ -93,6 +93,8 @@ mod js;
 mod jump_gate;
 #[cfg(target_os = "macos")]
 mod krisp;
+mod layer_fade;
+mod loading_lines;
 mod located;
 mod looks;
 pub mod mana_theme;
@@ -152,6 +154,8 @@ mod titlebar;
 mod toolbar;
 #[cfg(all(windows, x86_desktop))] mod typing_dots;
 mod unread_badge;
+#[cfg(any(x86_desktop, arm64_desktop))]
+mod upload_button;
 mod user_link;
 mod user_panel;
 mod user_settings;
@@ -613,7 +617,6 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("context_menu", || context_menu::install(&image, &ix));
    feature("gif_menu", || gif_menu::install(&image, &ix));
    feature("completions", || completions::install(&image, &ix));
-   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    feature("embed_script", || embed_script::install(&image, &ix));
    feature("double_click", || double_click::pane::install(&ix));
    feature("clients", || clients::install(&image, &ix));
@@ -687,6 +690,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(target_os = "linux")]
    feature("titlebar", || titlebar::install(&image, &ix));
    feature("toolbar", || toolbar::install(&image, &ix));
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   feature("upload_button", || upload_button::install(&ix));
    feature("emoji", || emoji::install(&image, &ix));
    feature("sticker", || sticker::install(&image, &ix));
    #[cfg(any(x86_desktop, arm64_desktop))]
@@ -707,6 +712,9 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("typing_dots", || typing_dots::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("char_count", || char_count::install(&image, &ix));
+   feature("layer_fade", || layer_fade::install(&image, &ix));
+   feature("loading_lines", || loading_lines::install(&image, &ix));
+   feature("decoration_source", || decoration_source::install(&image, &ix));
    #[cfg(all(x86_desktop, not(target_os = "macos")))]
    feature("reaction_pills", || reaction_pills::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
@@ -1520,10 +1528,13 @@ impl Platform for Desktop {
          Tweak::MiddleClickAutoscroll => Hold::Autoscroll,
          Tweak::NoAnimationMessageFade => Hold::NoMessageFade,
          Tweak::NoAnimationTypingDots => Hold::StillTypingDots,
+         Tweak::NoAnimationLayerFade => Hold::NoLayerFade,
          Tweak::RoleColors(place) => Hold::RoleColors(place),
          Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
          Tweak::CtrlEnterSend => Hold::CtrlEnterSend,
          Tweak::GifPaste => Hold::GifPaste,
+         Tweak::GifFavoritesFirst => Hold::GifFavoritesFirst,
+         Tweak::UploadOnClick => Hold::UploadOnClick,
          Tweak::ActiveAccountBadge => Hold::ActiveAccountBadge,
          Tweak::ExpandedMessageToolbar => Hold::ExpandedMessageToolbar,
          Tweak::PlainFolderIcons => Hold::PlainFolders,
@@ -1539,6 +1550,7 @@ impl Platform for Desktop {
          Tweak::NoF1 => Hold::NoF1,
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
+         Tweak::SpotifyEmbedVolume(percent) => Hold::SpotifyEmbedVolume(percent),
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)
@@ -1747,12 +1759,24 @@ impl Platform for Desktop {
                .then_some(())
                .ok_or_else(|| LookError::Failed("message timestamps aren't found".to_owned()))
          },
+         Look::LoadingLines { lines, keep } => {
+            loading_lines::set(id, lines, *keep)
+               .then_some(())
+               .ok_or_else(|| LookError::Failed("the loading screen isn't found".to_owned()))
+         },
+         Look::DecorationSource { prefix, base } => {
+            decoration_source::set(id, prefix, base)
+               .then_some(())
+               .ok_or_else(|| LookError::Failed("Discord's picture fetch isn't found".to_owned()))
+         },
       }
    }
 
    fn drop_look(&self, id: u64) {
       looks::release(&looks::Owner::Wasm(id));
       timestamps::release(id);
+      loading_lines::release(id);
+      decoration_source::release(id);
    }
 
    fn open_themes_folder(&self) -> Result<(), LookError> {

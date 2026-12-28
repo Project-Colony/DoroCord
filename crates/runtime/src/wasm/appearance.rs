@@ -124,10 +124,54 @@ impl appearance::Host for Guest {
       }))
    }
 
+   fn set_loading_lines(
+      &mut self,
+      lines: Vec<String>,
+      keep: bool,
+   ) -> Result<Resource<Look>, appearance::LookError> {
+      self.look(&crate::Look::LoadingLines { lines, keep })
+   }
+
+   fn set_decoration_source(
+      &mut self,
+      prefix: String,
+      base: String,
+   ) -> Result<Resource<Look>, appearance::LookError> {
+      if !decoration_prefix(&prefix) {
+         return Err(appearance::LookError::Failed(
+            "the prefix needs lower case letters, digits and _".to_owned(),
+         ));
+      }
+      if !decoration_base(&base) || !self.plugin.permissions.fetch(&base) {
+         return Err(appearance::LookError::Failed(
+            "the address needs the http grant, https and a / at its end".to_owned(),
+         ));
+      }
+      self.look(&crate::Look::DecorationSource { prefix, base })
+   }
+
    fn restart(&mut self) -> Result<(), appearance::LookError> {
       flush(Duration::from_secs(2));
       Ok(platform()?.restart()?)
    }
+}
+
+/// Whether `prefix` tells a plugin's decorations from Discord's, whose assets
+/// are hashes with or without `a_`.
+fn decoration_prefix(prefix: &str) -> bool {
+   let lower = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
+   (2..=32).contains(&prefix.len())
+      && prefix.bytes().all(lower)
+      && prefix.ends_with('_')
+      && prefix != "a_"
+}
+
+/// Whether a file name behind `base` makes an address of a file under it.
+fn decoration_base(base: &str) -> bool {
+   base.starts_with("https://")
+      && base.ends_with('/')
+      && !base.contains(['?', '#', '@', '\\'])
+      && base.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 impl appearance::HostLook for Guest {
@@ -160,5 +204,23 @@ impl<T: Send> appearance::HostWithStore<T> for HasSelf<Guest> {
       off_thread(&plugin, move || Ok(platform()?.set_face(&name, face)?))
          .await
          .ok_or_else(|| appearance::LookError::Failed("no thread".to_owned()))?
+   }
+}
+
+#[test]
+fn a_decoration_source_is_one_folder_of_one_host() {
+   assert!(decoration_prefix("decor_"));
+   for prefix in ["", "_", "a_", "decor", "Decor_", "de/cor_"] {
+      assert!(!decoration_prefix(prefix), "{prefix}");
+   }
+   assert!(decoration_base("https://pictures.example/"));
+   for base in [
+      "http://pictures.example/",
+      "https://pictures.example",
+      "https://pictures.example/?x=/",
+      "https://a@pictures.example/",
+      "https://pictures.example/ /",
+   ] {
+      assert!(!decoration_base(base), "{base}");
    }
 }

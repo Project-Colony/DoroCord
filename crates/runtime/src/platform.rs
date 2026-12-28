@@ -230,6 +230,8 @@ pub enum Tweak {
    NoAnimationMessageFade,
    /// Draw the native typing dots in their still state on Windows x86-64.
    NoAnimationTypingDots,
+   /// Full window layers, like the settings, open and close without fading.
+   NoAnimationLayerFade,
    /// Use a member or role's color in an otherwise plain label.
    RoleColors(RoleColorPlace),
    /// Jump goes straight to a blocked or ignored person's message without
@@ -240,6 +242,11 @@ pub enum Tweak {
    /// A GIF chosen in the picker goes into the message box instead of being
    /// sent.
    GifPaste,
+   /// The GIF picker opens on the favorites in place of its categories.
+   GifFavoritesFirst,
+   /// A press on the message box's + button opens the file picker, and a right
+   /// press its menu.
+   UploadOnClick,
    /// Build the expanded Shift toolbar on message hover. Windows x64 only.
    ExpandedMessageToolbar,
    /// Only include the foreground account in the Windows taskbar badge.
@@ -263,6 +270,9 @@ pub enum Tweak {
    /// A `YouTube` embed the video's owner keeps off other sites reopens on
    /// `youtube-nocookie.com`. x86-64 Windows and Linux only.
    YoutubeEmbedUnblock,
+   /// Spotify embeds play at this percentage of their volume. Reaches the next
+   /// embed that opens.
+   SpotifyEmbedVolume(u8),
    /// Away this many minutes without input, Discord goes idle; 0 never.
    IdleTimeout(u16),
    /// The bars of a voice message that plays are as tall as each pitch is loud.
@@ -349,6 +359,7 @@ pub enum RoleColorPlace {
 /// `quick-reactions-5`.
 const QUICK_REACTIONS: &str = "quick-reactions-";
 const SOUND_VOLUME: &str = "sound-volume-";
+const SPOTIFY_EMBED_VOLUME: &str = "spotify-embed-volume-";
 /// The name of [`Tweak::SilenceAlert`] before its message's id.
 const SILENCE_ALERT: &str = "silence-alert-";
 const IDLE_TIMEOUT: &str = "idle-timeout-";
@@ -385,6 +396,7 @@ impl FromStr for Tweak {
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
          "no-animation-typing-dots" => Self::NoAnimationTypingDots,
+         "no-animation-layer-fade" => Self::NoAnimationLayerFade,
          "role-color-mentions" => Self::RoleColors(RoleColorPlace::Mentions),
          "role-color-member-list" => Self::RoleColors(RoleColorPlace::MemberList),
          "role-color-voice-users" => Self::RoleColors(RoleColorPlace::VoiceUsers),
@@ -393,6 +405,8 @@ impl FromStr for Tweak {
          "no-unblock-to-jump" => Self::NoUnblockToJump,
          "ctrl-enter-send" => Self::CtrlEnterSend,
          "gif-paste" => Self::GifPaste,
+         "gif-favorites-first" => Self::GifFavoritesFirst,
+         "upload-on-click" => Self::UploadOnClick,
          "expanded-message-toolbar" => Self::ExpandedMessageToolbar,
          "active-account-badge" => Self::ActiveAccountBadge,
          "plain-folder-icons" => Self::PlainFolderIcons,
@@ -412,6 +426,12 @@ impl FromStr for Tweak {
             }
             if let Some(percent) = name.strip_prefix(SOUND_VOLUME) {
                return percent.parse().map(Self::SoundVolume).map_err(drop);
+            }
+            if let Some(percent) = name.strip_prefix(SPOTIFY_EMBED_VOLUME) {
+               return percent
+                  .parse()
+                  .map(Self::SpotifyEmbedVolume)
+                  .map_err(drop);
             }
             if let Some(message) = name.strip_prefix(SILENCE_ALERT) {
                return message.parse().map(Self::SilenceAlert).map_err(drop);
@@ -1186,14 +1206,19 @@ pub struct ThemeInfo {
    pub author:      Option<String>,
 }
 
-/// Colors, fonts or message timestamps a wasm plugin sets, taken back by the
-/// id it set them with.
+/// Colors, fonts, message timestamps, loading lines or decorations a wasm
+/// plugin sets, taken back by the id it set them with.
 #[derive(Clone, Debug)]
 pub enum Look {
    ThemeFile(String),
    ThemeCss(String),
    Fonts { main: String, mono: String },
    Timestamps(crate::timestamps::Timestamps),
+   /// The loading screen shows one of `lines`, or with `keep` Discord's own
+   /// half the time.
+   LoadingLines { lines: Vec<String>, keep: bool },
+   /// Avatar decorations whose asset starts with `prefix` load from `base`.
+   DecorationSource { prefix: String, base: String },
 }
 
 /// A picker under the message box whose presses plugins take.

@@ -1,18 +1,26 @@
 //! Lets plugins add to the script Phoenix runs in its embeds' web views, for
-//! the `youtube-embed-ads` and `youtube-embed-unblock` tweaks.
+//! the `youtube-embed-ads`, `youtube-embed-unblock` and
+//! `spotify-embed-volume-<n>` tweaks.
 //!
 //! Phoenix plays `YouTube` embeds in a `WebView2` on Windows and in CEF on
 //! Linux, and both run its own script before each page's
 //! ([`phoenix_sigs::locate::embed_script`]). The one call that adds it is
 //! pointed here, which passes Discord's script with ours after it while a tweak
-//! is held. The builder keeps the `&'static str`, so each combination is leaked
-//! once. A change reaches the next embed that opens.
+//! is held. arm64 calls can't be pointed elsewhere, so there the builder method
+//! itself is hooked, and any other script goes through as it came. The builder
+//! keeps the `&'static str`, so each combination is leaked once. A change
+//! reaches the next embed that opens.
 
-use std::sync::{
-   OnceLock,
-   atomic::{
-      AtomicU8,
-      Ordering,
+use std::{
+   collections::BTreeMap,
+   sync::{
+      Mutex,
+      OnceLock,
+      PoisonError,
+      atomic::{
+         AtomicU8,
+         Ordering,
+      },
    },
 };
 
@@ -29,11 +37,14 @@ static FOUND: OnceLock<EmbedScript> = OnceLock::new();
 static ORIG: OnceLock<AddFn> = OnceLock::new();
 /// The tweaks held, [`ADS`] and [`UNBLOCK`].
 static HELD: AtomicU8 = AtomicU8::new(0);
-/// Discord's script with ours after it, by [`HELD`].
-static SCRIPTS: [OnceLock<&'static str>; 4] = [const { OnceLock::new() }; 4];
+/// The percentage of their volume Spotify embeds play at.
+static SPOTIFY: AtomicU8 = AtomicU8::new(FULL);
+/// Discord's script with ours after it, by [`HELD`] and [`SPOTIFY`].
+static SCRIPTS: Mutex<BTreeMap<(u8, u8), &'static str>> = Mutex::new(BTreeMap::new());
 
 const ADS: u8 = 1;
 const UNBLOCK: u8 = 2;
+const FULL: u8 = 100;
 
 /// Strips the ad fields from the player's responses in `YouTube`'s embed
 /// frames before the player reads them: the player response parsed from
@@ -95,28 +106,76 @@ const UNBLOCK_SCRIPT: &str = r"
   });
 })();";
 
-/// Points the call adding the embed script here. x86-64 only, where the
-/// locator reads the script's arguments.
+/// Turns Spotify's embed player down: every media element of the page plays at
+/// `GAIN` of the volume the page asks for, and reads back what it asked, so the
+/// page can't tell and its own changes still count.
+const SPOTIFY_SCRIPT: &str = r"
+(function () {
+  if (location.hostname !== 'open.spotify.com') return;
+  if (location.pathname.indexOf('/embed') !== 0) return;
+  var media = HTMLMediaElement.prototype;
+  var real = Object.getOwnPropertyDescriptor(media, 'volume');
+  if (!real || !real.get || !real.set) return;
+  var asked = new WeakMap();
+  Object.defineProperty(media, 'volume', {
+    configurable: true,
+    enumerable: real.enumerable,
+    get: function () { return asked.has(this) ? asked.get(this) : real.get.call(this); },
+    set: function (volume) {
+      real.set.call(this, volume * GAIN);
+      asked.set(this, volume);
+    }
+  });
+  var play = media.play;
+  media.play = function () {
+    if (!asked.has(this)) this.volume = real.get.call(this);
+    return play.apply(this, arguments);
+  };
+})();";
+
+/// `discord`'s script with those of the tweaks `held` after it, and Spotify
+/// turned down to `spotify` percent.
+fn combined(discord: &str, held: u8, spotify: u8) -> String {
+   let mut combined = discord.to_owned();
+   if held & ADS != 0 {
+      combined.push_str(ADS_SCRIPT);
+   }
+   if held & UNBLOCK != 0 {
+      combined.push_str(UNBLOCK_SCRIPT);
+   }
+   if spotify < FULL {
+      let gain = format!("{:.2}", f32::from(spotify) / f32::from(FULL));
+      combined.push_str(&SPOTIFY_SCRIPT.replace("GAIN", &gain));
+   }
+   combined
+}
+
+/// Points the call adding the embed script here, or on arm64 the builder
+/// method it calls.
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let found = match crate::located::get("embed_script::embed_script", || {
       embed_script::embed_script(ix)
    }) {
       Ok(found) => found,
       Err(err) => {
-         log::warn!("embed script: {err}, YouTube embeds keep Discord's script");
+         crate::health::missed(
+            cfg!(all(x86_desktop, any(windows, target_os = "linux"))),
+            &format!("embed script: {err}, YouTube and Spotify embeds keep Discord's script"),
+         );
          return;
       },
    };
+   let detour = add as *const () as usize;
+   let failed = "embed script: hook failed";
    // SAFETY: runs from `prepare` before Discord's threads, and the locator
-   // checked that the call at `site` takes the builder method's four
-   // arguments, with the script's pointer and length last.
+   // checked that the call at `site` passes `add` its return slot, the builder
+   // and the script's pointer and length.
    let Some(orig) = (unsafe {
-      crate::hook_call::<AddFn>(
-         image,
-         found.site,
-         add as *const () as usize,
-         "embed script: hook failed",
-      )
+      if crate::X86_CODE {
+         crate::hook_call::<AddFn>(image, found.site, detour, failed)
+      } else {
+         crate::hook_sret::<AddFn>(image, found.add, detour, failed)
+      }
    }) else {
       return;
    };
@@ -130,37 +189,58 @@ pub fn hooked() -> bool {
    FOUND.get().is_some()
 }
 
-/// Which tweaks are held, for the next embed that opens.
-pub fn set(ads: bool, unblock: bool) {
+/// Which tweaks are held and the lowest Spotify volume of `volumes`, for the
+/// next embed that opens.
+pub fn set(ads: bool, unblock: bool, volumes: impl Iterator<Item = u8>) {
    HELD.store(
       (u8::from(ads) * ADS) | (u8::from(unblock) * UNBLOCK),
       Ordering::Release,
    );
+   SPOTIFY.store(volumes.min().unwrap_or(FULL), Ordering::Release);
 }
 
 unsafe extern "C" fn add(out: usize, builder: usize, script: *const u8, len: usize) -> usize {
    let orig = *ORIG.wait();
-   let held = HELD.load(Ordering::Acquire);
+   let key = (
+      HELD.load(Ordering::Acquire),
+      SPOTIFY.load(Ordering::Acquire),
+   );
    let ours = FOUND
       .get()
-      .filter(|found| held != 0 && script.addr() == found.script && len == found.len)
+      .filter(|found| key != (0, FULL) && script.addr() == found.script && len == found.len)
       .and_then(|_| {
          // SAFETY: the located script's text, `len` bytes in the image.
          let discord = unsafe { std::slice::from_raw_parts(script, len) };
          let discord = std::str::from_utf8(discord).ok()?;
-         Some(*SCRIPTS[usize::from(held)].get_or_init(|| {
-            let mut combined = discord.to_owned();
-            if held & ADS != 0 {
-               combined.push_str(ADS_SCRIPT);
-            }
-            if held & UNBLOCK != 0 {
-               combined.push_str(UNBLOCK_SCRIPT);
-            }
-            Box::leak(combined.into_boxed_str())
-         }))
+         let mut scripts = SCRIPTS.lock().unwrap_or_else(PoisonError::into_inner);
+         Some(
+            *scripts
+               .entry(key)
+               .or_insert_with(|| Box::leak(combined(discord, key.0, key.1).into_boxed_str())),
+         )
       });
    let (script, len) = ours.map_or((script, len), |ours| (ours.as_ptr(), ours.len()));
    // SAFETY: Discord's own arguments, or ours in place of its script, which
    // is leaked, so the builder can borrow it for good.
    unsafe { orig(out, builder, script, len) }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::{
+      ADS,
+      FULL,
+      combined,
+   };
+
+   #[test]
+   fn spotify_is_turned_down_only_below_full() {
+      let script = combined("discord();", 0, 7);
+      assert!(script.starts_with("discord();\n(function () {"));
+      assert!(script.contains("volume * 0.07"));
+      assert!(!script.contains("GAIN"));
+
+      assert_eq!(combined("discord();", 0, FULL), "discord();");
+      assert!(!combined("discord();", ADS, FULL).contains("spotify"));
+   }
 }
