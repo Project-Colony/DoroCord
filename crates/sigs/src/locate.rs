@@ -1281,6 +1281,19 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "open voice recorder",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa != (Isa::X86_64 { win64: false })
+            || ix.image.format != phoenix_hook::image::Format::Elf
+         {
+            return Ok("Linux x86-64 only".to_owned());
+         }
+         chat::voice_recorder(ix, chat::record_voice(ix)?).map(|found| format!("{found:#x}"))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "clickable",
       families: DESKTOP,
       run:      |ix| clickable::clickable(ix).map(|found| format!("{found:x?}")),

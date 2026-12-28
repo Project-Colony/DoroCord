@@ -459,6 +459,10 @@ pub static PANE_COMMANDS: Locator<PaneCommands> =
 #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
 pub static RECORD_VOICE: Locator<usize> =
    Locator::new("chat::record_voice", |ix| chat::record_voice(ix));
+#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+pub static VOICE_RECORDER: Locator<usize> = Locator::new("chat::voice_recorder", |ix| {
+   chat::voice_recorder(ix, RECORD_VOICE.get(ix)?)
+});
 pub static AVATAR_VIEWER: Locator<AvatarViewer> =
    Locator::new("media_viewer::avatar_viewer", |ix| {
       media_viewer::avatar_viewer(ix)
@@ -675,6 +679,8 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       &PANE_COMMANDS,
       #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
       &RECORD_VOICE,
+      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+      &VOICE_RECORDER,
       &SCENE_DRAW,
       #[cfg(all(windows, x86_desktop))]
       &PICTURE_DRAW,

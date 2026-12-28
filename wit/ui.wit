@@ -586,7 +586,7 @@ interface ui {
    /// the message box's `+` button does. It runs on the next input like `start-gesture`. Windows and
    /// Linux only, since phones have a button for it, and `failed` for a channel Discord has drawn
    /// neither a message nor the message box of. Discord records nothing for an account it offers no
-   /// recorder to.
+   /// recorder to, which a toast then says on Linux.
    record-voice-message: func(channel: snowflake) -> result<_, ui-error>;
    /// Sends `press` to `tag` when `shortcut` is pressed while Discord is focused, which Discord then
    /// never sees. Desktop only.
