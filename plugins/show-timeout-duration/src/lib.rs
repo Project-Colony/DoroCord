@@ -59,7 +59,9 @@ struct Options {
    #[setting(
       key = "displayStyle",
       title = "Show the time left",
-      description = "Phones always show it next to the name",
+      description = "Next to the name, it shows on everyone's timeouts whether or not you are a \
+                     moderator. The icon is Discord's own, which may show it only to moderators. \
+                     Phones always show the time next to the name",
       default = Style::Tooltip
    )]
    style: Style,
@@ -374,8 +376,9 @@ struct ShowTimeoutDuration;
    settings: Options,
    tags: Hook,
    grants: [gateway],
-   description: "Shows how much longer a timeout lasts when hovering its icon",
-   version: "0.3.0",
+   description: "Shows how much longer a timeout lasts, when hovering its icon or next to the name. \
+                 Next to the name works without moderator rights",
+   version: "0.3.1",
    min_sunbird: "2026.12.24.1500",
    author: "hakuxyz, port of Valenced \"Show Timeout Duration\" by Palm",
 )]
