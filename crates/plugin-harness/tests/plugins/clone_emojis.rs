@@ -92,6 +92,18 @@ scenario!(creates_nothing_before_the_second_press, |app| {
    );
 });
 
+scenario!(adds_nothing_when_enter_ends_a_name, |app| {
+   joined(app);
+   app.action().press(&Message::new(1).saying(WAVE));
+   app.page().pick(0, "12");
+   app.page().press(0);
+   app.page().type_text(1, "party");
+   assert_eq!(app.page().buttons(), ["Add to Artists", "Clone"]);
+
+   assert!(!app.page().enter());
+   assert!(created(app).is_empty());
+});
+
 scenario!(adds_one_emoji_to_several_servers, |app| {
    joined(app);
    app.action().press(&Message::new(1).saying(WAVE));

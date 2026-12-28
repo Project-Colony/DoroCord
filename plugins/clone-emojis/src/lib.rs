@@ -224,17 +224,19 @@ async fn servers() -> Result<Vec<Server>, String> {
 }
 
 fn button(step: Step, server: Option<&Server>) -> Component {
-   let (label, style) = match (step, server) {
-      (Step::Asked, Some(server)) => (format!("Add to {}", server.name), ButtonStyle::Primary),
-      (Step::Adding, _) => ("Adding".to_owned(), ButtonStyle::Secondary),
-      (Step::Added, _) => ("Added".to_owned(), ButtonStyle::Secondary),
-      _ => ("Clone".to_owned(), ButtonStyle::Secondary),
+   let label = match (step, server) {
+      (Step::Asked, Some(server)) => format!("Add to {}", server.name),
+      (Step::Adding, _) => "Adding".to_owned(),
+      (Step::Added, _) => "Added".to_owned(),
+      _ => "Clone".to_owned(),
    };
    Component::Button(Button {
       label,
       icon: None,
-      style,
-      active: false,
+      // Lit instead of primary: Enter in a name box presses a dialog's only
+      // primary button, whichever emoji it is for.
+      style: ButtonStyle::Secondary,
+      active: step == Step::Asked,
       disabled: matches!(step, Step::Adding | Step::Added),
    })
 }

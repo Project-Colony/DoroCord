@@ -3018,6 +3018,34 @@ impl Page<'_> {
       phoenix_runtime::wasm_page_event(self.id, PageEvent::Pressed(key));
       self.app.settle();
    }
+
+   /// Presses Enter, which Desktop takes as a press on a dialog's primary
+   /// button when it has exactly one, and tells whether it did.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   #[must_use]
+   pub fn enter(&self) -> bool {
+      let primary = self
+         .nodes()
+         .into_iter()
+         .filter(|node| {
+            matches!(node.kind, PageKind::Button {
+               style: ButtonStyle::Primary,
+               disabled: false,
+               ..
+            })
+         })
+         .map(|node| node.key)
+         .collect::<Vec<_>>();
+      let [key] = primary[..] else {
+         return false;
+      };
+      phoenix_runtime::wasm_page_event(self.id, PageEvent::Pressed(key));
+      self.app.settle();
+      true
+   }
 }
 
 /// One of a plugin's settings.
