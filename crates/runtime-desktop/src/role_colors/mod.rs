@@ -48,10 +48,11 @@ use mention_runs as mentions;
 static SHOWN: AtomicU8 = AtomicU8::new(0);
 
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
-   mentions::install(image, ix);
-   // Linux messages look their mentions up inline.
+   // Linux messages look their mentions up inline. First, since finding them
+   // reads the function `mentions` hooks.
    #[cfg(all(x86_desktop, target_os = "linux"))]
    mention_runs::install(image, ix);
+   mentions::install(image, ix);
    // Linux builds the pill inline without the separate Windows tooltip.
    #[cfg(windows)]
    composer::install(image, ix);
