@@ -443,7 +443,7 @@ struct ValidUser;
 
 #[sunbird_sdk::plugin(
    grants: [rewrite, discord_write],
-   description: "Fixes mentions of people Phoenix hasn't loaded showing up as @unknown-user",
+   description: "Fixes mentions of people Discord hasn't loaded showing up as @unknown-user",
    version: "1.1.2",
    author: "yuax",
    tags: Hook,

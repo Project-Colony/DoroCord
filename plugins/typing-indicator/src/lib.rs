@@ -93,8 +93,8 @@ struct TypingIndicator;
 #[sunbird_sdk::plugin(
    platform: "windows",
    grants: [gateway],
-   description: "Shows a typing icon at the end of a channel's row in the channel list while someone types in it (Desktop Phoenix on Windows)",
-   version: "1.0.0",
+   description: "Shows a typing icon at the end of a channel's row in the channel list while someone types in it (Discord for Windows)",
+   version: "1.0.1",
    author: "mantikafasi",
 )]
 impl Plugin for TypingIndicator {

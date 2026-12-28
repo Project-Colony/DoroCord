@@ -125,8 +125,8 @@ struct DesktopThemes;
 #[sunbird_sdk::plugin(
    platform: "desktop",
    grants: [],
-   description: "Live .theme.css themes on Desktop Phoenix",
-   version: "0.2.0",
+   description: "Live .theme.css themes on Discord for desktop",
+   version: "0.2.1",
    author: "sh-ayu",
 )]
 impl Plugin for DesktopThemes {
