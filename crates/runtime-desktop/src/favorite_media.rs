@@ -372,6 +372,13 @@ impl<'a> Favorite<'a> {
    fn of_src(src: &'a [u8], width: u32, height: u32, video: bool) -> Self {
       const PROXY: &[u8] = b"https://media.discordapp.net/attachments/";
       const CDN: &[u8] = b"https://cdn.discordapp.com/attachments/";
+      // An unplayed video's item holds its still picture, the video's address
+      // with this added.
+      let src = src
+         .strip_suffix(b"format=webp")
+         .and_then(|url| url.strip_suffix(b"?").or_else(|| url.strip_suffix(b"&")))
+         .filter(|_| video)
+         .unwrap_or(src);
       let key = src
          .strip_prefix(PROXY)
          .map_or(Cow::Borrowed(src), |rest| Cow::Owned([CDN, rest].concat()));
@@ -1243,6 +1250,36 @@ mod tests {
       );
       let external = b"https://images-ext-1.discordapp.net/external/x/a.png";
       assert_eq!(&*Favorite::of_src(external, 1, 1, false).key, external);
+   }
+
+   #[test]
+   fn video_favorites_use_the_video_not_its_poster() {
+      let stars = |poster: &'static [u8], video: bool| {
+         let favorite = Favorite::of_src(poster, 1, 1, video);
+         [favorite.key, favorite.src].map(|url| String::from_utf8(url.into_owned()).unwrap())
+      };
+      assert_eq!(
+         stars(
+            b"https://media.discordapp.net/attachments/1/2/a.mp4?format=webp",
+            true
+         ),
+         [
+            "https://cdn.discordapp.com/attachments/1/2/a.mp4",
+            "https://media.discordapp.net/attachments/1/2/a.mp4"
+         ]
+      );
+      assert_eq!(
+         stars(
+            b"https://media.discordapp.net/attachments/1/2/a.mp4?ex=1&hm=2&&format=webp",
+            true
+         ),
+         [
+            "https://cdn.discordapp.com/attachments/1/2/a.mp4?ex=1&hm=2&",
+            "https://media.discordapp.net/attachments/1/2/a.mp4?ex=1&hm=2&"
+         ]
+      );
+      let picture = "https://example.com/a.png?format=webp";
+      assert_eq!(stars(picture.as_bytes(), false), [picture; 2]);
    }
 
    #[test]
