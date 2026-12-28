@@ -96,6 +96,10 @@ use crate::{
 /// The plugin turned on for a theme when no theme plugin is.
 const THEME_PLUGIN: &str = "desktop-themes";
 
+/// Said in safe mode, whose plugin switches are forgotten at the next start.
+const SAFE_MODE: &str =
+   "Plugins are off for this start, so no theme shows. Restart Discord to turn one on.";
+
 /// What the last action did, shown above the themes until the next one.
 enum Notice {
    Done(String),
@@ -143,10 +147,15 @@ pub(super) fn toggle(file: String, on: bool) {
 
 fn turn_on(file: &str) -> Result<String, String> {
    let start = !looks::themes_shown();
-   if start {
-      start_theme_plugin()?;
+   if start && phoenix_runtime::safe_mode() {
+      return Err(SAFE_MODE.to_owned());
    }
    theme_links::add_built_in(&looks::themes_dir(), file)?;
+   if start {
+      // A theme that can't show must not leave the plugin on.
+      mana_theme::check_file(file)?;
+      start_theme_plugin()?;
+   }
    looks::apply_file(Owner::Settings, file)?;
    Ok(if start {
       format!("Theme {file} on. The {THEME_PLUGIN} plugin, which shows themes, is now on too")
@@ -1050,6 +1059,8 @@ fn toolbar(b: &Builder, search: Option<PageField>, supported: bool) -> (RawDiv, 
    let mut row = b.h_row(10.0, true);
    let about = if looks::themes_shown() {
       "One theme shows at a time. Turning it off brings back Discord's colors."
+   } else if phoenix_runtime::safe_mode() {
+      SAFE_MODE
    } else {
       "One theme shows at a time. Turning one on also turns on the desktop-themes plugin, which \
        shows it."
