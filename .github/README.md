@@ -95,9 +95,9 @@ Other `.theme.css` files and ZIP themes can be imported from a link or a file. [
 
 </div>
 
-The Plugins page lists every plugin of the latest release that runs on your system: 89 on Linux x86-64, 93 on Windows x86-64 and about 80 elsewhere, as of 0.6.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
+The Plugins page lists every plugin of the latest release that runs on your system: 99 on Linux x86-64, 103 on Windows x86-64 and about 90 elsewhere, as of 0.8.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
 
-DoroCord's releases leave out two of Sunbird's plugins: `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for phones only.
+DoroCord's releases leave out four of Sunbird's plugins: `global-badges`, which contacts badges.equicord.org when it starts, `no-haptics`, which is for phones only, and `mention-avatars` and `show-all-message-buttons`, which need native libraries that DoroCord does not build.
 
 ## Installation
 
@@ -215,6 +215,10 @@ DoroCord contacts:
 
 Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address.
 
+`gif-provider-switcher` sends your GIF searches and Discord's language to Tenor or Giphy, whichever you pick, and shows the GIFs they host. Discord gets the searches too, as it does without the plugin. Tenor is the default, and picking Klipy leaves Discord's own results in place. `platform-indicators` loads the icons of its profile badges from this repository on GitHub.
+
+`reviewdb` asks manti.vendicated.dev for the reviews of the people whose reviews you open, by their Discord ID, and loads the pictures those reviews link to from the sites that host them. If you log in to ReviewDB with your Discord account, that site knows who you are, gets the reviews, votes, reports and blocks you make, and is asked for new reviews each time Discord starts. "New review notices" in the plugin's settings turns that last request off.
+
 The Linux and macOS launchers make no network request when they start Discord. No file in a release names a Sunbird server: the release build fails when one does (`colony/guard.sh`).
 
 ## Code signing policy
@@ -264,5 +268,20 @@ sh ../DoroCord/colony/guard.sh *
 DoroCord and Sunbird are both under the European Union Public Licence 1.2, in [LICENSE](../LICENSE). The mod, its runtime and most of its plugins are the work of [Sunbird](https://github.com/sunbird-tools/sunbird)'s contributors. DoroCord started from Sunbird v0.8.1 and merges its later versions.
 
 The background drawer in `crates/shader-background` comes from the `shader-background` plugin in [sunbird-tools/plugins](https://github.com/sunbird-tools/plugins) v0.3.0, written by acasamit and mantikafasi under the same licence.
+
+Ten plugins come from commit [fe0ac3d](https://github.com/sunbird-tools/plugins/tree/fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417) of that repository, also under the same licence:
+
+| Plugin | Authors |
+|---|---|
+| `fakenitro` | mantikafasi |
+| `gif-provider-switcher` | MLB-11, Lunascape, V |
+| `keyword-notify` | faukah, amaanq |
+| `message-logger` | amaanq |
+| `permissions-viewer` | yuax |
+| `platform-indicators` | yuax |
+| `relationship-notifier` | acasamit |
+| `reviewdb` | mantikafasi |
+| `role-color-everywhere` | 403Denied, nrmu, KingFish, lewisakura, AutumnVN, Kyuuhachi, jamesbt365 (Vencord) |
+| `server-details` | TheKingOppaiDragon, after DevilBro's ServerDetails for BetterDiscord |
 
 Doro and GODDESS OF VICTORY: NIKKE belong to SHIFT UP. DoroCord is a fan project, unaffiliated with SHIFT UP, Discord or Sunbird.
