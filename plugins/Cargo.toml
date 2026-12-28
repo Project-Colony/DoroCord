@@ -80,6 +80,7 @@ members  = [
   "scroll-speed-fix",
   "send-and-forget",
   "send-timestamps",
+  "server-details",
   "server-list-indicators",
   "session-notifier",
   "shortcut-screenshare",
