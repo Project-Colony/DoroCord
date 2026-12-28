@@ -2,6 +2,7 @@ use plugin_harness::{
    Api,
    App,
    Change,
+   Event,
    User,
    scenario,
 };
@@ -78,4 +79,23 @@ scenario!(says_when_a_stream_has_no_preview_yet, |app| {
    app.user_action().press(user);
 
    assert_eq!(app.toasts(), ["This stream has no preview yet"]);
+});
+
+scenario!(reads_starts_and_ends_told_in_a_batch, |app| {
+   let user = app.user();
+   let batch = |streams: bool| {
+      let id = user.id();
+      app.gateway_json(
+         Event::VoiceStateUpdateBatch,
+         &format!(
+            r#"[{{"user_id":"{id}","guild_id":"{SERVER}","channel_id":"{STAGE}","self_stream":{streams}}}]"#
+         ),
+      );
+   };
+
+   batch(true);
+   assert!(app.user_action().shown_on(user));
+
+   batch(false);
+   assert!(!app.user_action().shown_on(user));
 });
