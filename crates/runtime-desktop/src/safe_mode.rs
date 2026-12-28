@@ -130,6 +130,60 @@ pub extern "C" fn clean_exit() {
    write_streak(0);
 }
 
+/// Has [`clean_exit`] run on Linux too, where Discord quits through `_exit`,
+/// which skips the `atexit` handlers. Runs before Discord's own code.
+#[cfg(target_os = "linux")]
+pub fn watch_exit() {
+   use std::{
+      ffi::{
+         c_int,
+         c_void,
+      },
+      ptr::{
+         self,
+         NonNull,
+      },
+      sync::atomic::{
+         AtomicPtr,
+         AtomicU32,
+         Ordering,
+      },
+   };
+
+   static EXIT: AtomicPtr<c_void> = AtomicPtr::new(ptr::null_mut());
+   static OWN: AtomicU32 = AtomicU32::new(0);
+
+   /// A failed exit is no clean one, nor is that of a child between fork and
+   /// exec.
+   unsafe extern "C" fn detour(status: c_int) -> ! {
+      if status == 0 && std::process::id() == OWN.load(Ordering::Acquire) {
+         clean_exit();
+      }
+      // SAFETY: sunhook stores the original before the jump goes in.
+      unsafe {
+         std::mem::transmute::<*mut c_void, unsafe extern "C" fn(c_int) -> !>(
+            EXIT.load(Ordering::Acquire),
+         )(status)
+      }
+   }
+
+   OWN.store(std::process::id(), Ordering::Release);
+   // SAFETY: a NUL-terminated name.
+   let target = NonNull::new(unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"_exit".as_ptr()) });
+   let hooked = target
+      .zip(NonNull::new((detour as *const ()).cast_mut().cast()))
+      .ok_or_else(|| "no _exit".to_owned())
+      .and_then(|(target, detour)| {
+         // SAFETY: before Discord's `main`; the detour has `_exit`'s signature
+         // and reads the original from the slot sunhook fills first.
+         unsafe { phoenix_hook::Inline::attach_into(target, detour, &EXIT) }
+            .map_err(|err| err.to_string())
+      });
+   if let Err(err) = hooked {
+      log::warn!("safe mode: {err}, a quick quit counts as a crash");
+   }
+}
+
 unsafe extern "C" {
    fn atexit(callback: extern "C" fn()) -> i32;
 }

@@ -188,6 +188,9 @@ fn spawn_after_exit(launcher: &Path, pid: u32) -> std::io::Result<()> {
       // `LD_PRELOAD` stays: the loader already took itself out, so what is left
       // is the user's own, which the launcher keeps as on the first start.
       .env_remove("DYLD_INSERT_LIBRARIES")
+      // An `AppImage` sets it. The launcher quits a Discord it finds by it,
+      // and would find itself.
+      .env_remove("APPIMAGE")
       .stdin(Stdio::null())
       .stdout(Stdio::null())
       .stderr(Stdio::null())

@@ -157,6 +157,10 @@
     --backdrop-image: "background.webp";
 }
 
+/* The channel and conversation lists have no token of their own, so their
+   card is an element rule. */
+#sidebar-nav { background: #ffffffd9; }
+
 @shader background {
     // Cream paper with small pink polka dots, under the picture in the stickers folder.
     const PAPER = vec3f(1.0, 0.965, 0.937);

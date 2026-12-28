@@ -67,7 +67,9 @@ pub fn list(dir: &Path) -> Vec<ThemeFile> {
 }
 
 /// Opens the file at `path` in the system's text editor (`open -t` on macOS,
-/// the `.css` handler elsewhere), waiting like [`open_dir`].
+/// the `.css` handler elsewhere), waiting like [`open_dir`]. Without Discord's
+/// `APPIMAGE`, by which the launcher would take the editor for Discord and
+/// quit it.
 pub fn edit_file(path: &Path) {
    let mut opener = if cfg!(windows) {
       std::process::Command::new("explorer")
@@ -78,7 +80,7 @@ pub fn edit_file(path: &Path) {
    } else {
       std::process::Command::new("xdg-open")
    };
-   let _ = opener.arg(path).status();
+   let _ = opener.arg(path).env_remove("APPIMAGE").status();
 }
 
 /// Opens `dir` in the file manager. It waits for the opener, which exits once
@@ -97,7 +99,10 @@ pub fn show_dir(dir: &Path) -> std::io::Result<()> {
    } else {
       "xdg-open"
    };
-   let status = std::process::Command::new(opener).arg(dir).status()?;
+   let status = std::process::Command::new(opener)
+      .arg(dir)
+      .env_remove("APPIMAGE")
+      .status()?;
    // Explorer can exit with 1 after handing the folder to a running instance.
    if cfg!(windows) || status.success() {
       Ok(())
