@@ -244,6 +244,9 @@ pub enum Tweak {
    GifPaste,
    /// The GIF picker opens on the favorites in place of its categories.
    GifFavoritesFirst,
+   /// A press on the message box's + button opens the file picker, and a right
+   /// press its menu. x86-64 and macOS.
+   UploadOnClick,
    /// Build the expanded Shift toolbar on message hover. Windows x64 only.
    ExpandedMessageToolbar,
    /// Only include the foreground account in the Windows taskbar badge.
@@ -403,6 +406,7 @@ impl FromStr for Tweak {
          "ctrl-enter-send" => Self::CtrlEnterSend,
          "gif-paste" => Self::GifPaste,
          "gif-favorites-first" => Self::GifFavoritesFirst,
+         "upload-on-click" => Self::UploadOnClick,
          "expanded-message-toolbar" => Self::ExpandedMessageToolbar,
          "active-account-badge" => Self::ActiveAccountBadge,
          "plain-folder-icons" => Self::PlainFolderIcons,

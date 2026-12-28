@@ -117,6 +117,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::CtrlEnterSend
          | Tweak::GifPaste
          | Tweak::GifFavoritesFirst
+         | Tweak::UploadOnClick
          | Tweak::ExpandedMessageToolbar
          | Tweak::ActiveAccountBadge
          | Tweak::FolderColumn
@@ -173,7 +174,9 @@ impl Tweak {
             Err(UiRefusal::NotOnThisPlatform)
          },
          Self::NoAnimationMessageFade if arch != "x86_64" => Err(UiRefusal::NotOnThisPlatform),
-         Self::MiddleClickAutoscroll | Self::CtrlEnterSend if arch != "x86_64" && os != "macos" => {
+         Self::MiddleClickAutoscroll | Self::CtrlEnterSend | Self::UploadOnClick
+            if arch != "x86_64" && os != "macos" =>
+         {
             Err(UiRefusal::NotOnThisPlatform)
          },
          Self::NoHaptics => Err(UiRefusal::NotOnThisPlatform),
@@ -275,6 +278,18 @@ mod tests {
          ));
       }
       assert!(MobileTweak::try_from(volume(10)).is_err());
+   }
+
+   #[test]
+   fn upload_on_click_needs_discords_actions() {
+      let tweak = "upload-on-click".parse::<Tweak>().unwrap();
+      for host in [("linux", "x86_64"), ("windows", "x86_64"), ("macos", "aarch64")] {
+         assert!(tweak.check_desktop(host).is_ok());
+      }
+      for os in ["linux", "windows"] {
+         assert!(tweak.check_desktop((os, "aarch64")).is_err());
+      }
+      assert!(MobileTweak::try_from(tweak).is_err());
    }
 
    #[test]

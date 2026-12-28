@@ -84,6 +84,7 @@ pub enum Hold {
    CtrlEnterSend,
    GifPaste,
    GifFavoritesFirst,
+   UploadOnClick,
    ExpandedMessageToolbar,
    ActiveAccountBadge,
    PlainFolders,
@@ -148,6 +149,7 @@ impl Hold {
          Self::NoUnblockToJump => "jump prompt",
          Self::CtrlEnterSend => "message box keys",
          Self::GifPaste | Self::GifFavoritesFirst => "GIF picker",
+         Self::UploadOnClick => "upload button",
          Self::ActiveAccountBadge => "active account badge",
          Self::ExpandedMessageToolbar => "expanded message toolbar",
          Self::PlainFolders => "server folders",
@@ -225,6 +227,7 @@ pub fn silent_alert(ids: [u64; 2]) -> bool {
 }
 
 /// Takes `hold` for plugin `owner`, or `None` where this build lacks it.
+#[expect(clippy::too_many_lines, reason = "one arm per hold")]
 pub fn take(owner: &str, hold: Hold) -> Option<u64> {
    let taken = match hold {
       Hold::CollapsedChannels => sidebar::collapse(true),
@@ -276,6 +279,10 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::ActiveAccountBadge | Hold::ExpandedMessageToolbar | Hold::StillTypingDots => false,
       Hold::NoLayerFade => crate::layer_fade::ready(),
       Hold::GifFavoritesFirst => crate::gif_picker::favorites_ready(),
+      #[cfg(any(x86_desktop, target_os = "macos"))]
+      Hold::UploadOnClick => crate::upload_button::ready(),
+      #[cfg(not(any(x86_desktop, target_os = "macos")))]
+      Hold::UploadOnClick => false,
       Hold::PlainFolders => folder_icons::plain_ready(),
       Hold::Folders(_) => crate::folder_toggle::ready(),
       #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
@@ -383,6 +390,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::CtrlEnterSend
          | Hold::GifPaste
          | Hold::GifFavoritesFirst
+         | Hold::UploadOnClick
          | Hold::ActiveAccountBadge
          | Hold::ExpandedMessageToolbar
          | Hold::PlainFolders
@@ -459,6 +467,8 @@ fn apply(held: &[Held]) {
    crate::layer_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoLayerFade));
    #[cfg(all(windows, x86_desktop))]
    crate::typing_dots::enable(held.iter().any(|entry| entry.hold == Hold::StillTypingDots));
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   crate::upload_button::enable(held.iter().any(|entry| entry.hold == Hold::UploadOnClick));
    #[cfg(any(x86_desktop, target_os = "macos"))]
    crate::ctrl_enter::enable(held.iter().any(|entry| entry.hold == Hold::CtrlEnterSend));
    #[cfg(any(x86_desktop, arm64_desktop))]

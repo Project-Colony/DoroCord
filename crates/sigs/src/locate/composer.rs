@@ -54,6 +54,34 @@ pub fn composer_buttons(ix: &Index<'_>) -> Found<usize> {
       .map(|func| func.start)
 }
 
+/// The id of the + button beside the message box, `attach`, which its builder
+/// takes as a borrowed `&str`: the text's address and length.
+///
+/// The functions naming the button for screen readers build it right after,
+/// for the message box and for forum posts.
+pub fn attach_id(ix: &Index<'_>) -> Found<(usize, usize)> {
+   const LABEL: &[u8] = b"CHAT_ATTACH_PLUS_BUTTON_A11Y";
+   const ID: &[u8] = b"attach";
+
+   let id = ix.isa.slot_arg(0).ok_or("no id argument register")?;
+   let length = ix.isa.slot_arg(1).ok_or("no id length register")?;
+   let label = one("attach button label", &ix.text(LABEL))?;
+   let mut found = Vec::new();
+   for func in ix.flat_loaders(label..label + 1) {
+      let steps = func.flat_steps();
+      walk(ix.isa, &steps, |_, step, regs| {
+         if let Op::Call(_) = step.op
+            && let Val::Addr(text) = regs[usize::from(id)]
+            && regs[usize::from(length)] == Val::Imm(ID.len() as u64)
+            && ix.image.read(text, ID.len()) == Some(ID)
+         {
+            found.push(text);
+         }
+      });
+   }
+   crate::only(found, "attach button id").map(|text| (text, ID.len()))
+}
+
 /// The emoji button's render when it is its own component, as from build
 /// 101321, with the bar's signature. `None` while `bar` names the emoji
 /// button's wrapper itself.

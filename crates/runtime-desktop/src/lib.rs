@@ -152,6 +152,8 @@ mod titlebar;
 mod toolbar;
 #[cfg(all(windows, x86_desktop))] mod typing_dots;
 mod unread_badge;
+#[cfg(any(x86_desktop, target_os = "macos"))]
+mod upload_button;
 mod user_link;
 mod user_panel;
 mod user_settings;
@@ -686,6 +688,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(target_os = "linux")]
    feature("titlebar", || titlebar::install(&image, &ix));
    feature("toolbar", || toolbar::install(&image, &ix));
+   #[cfg(any(x86_desktop, target_os = "macos"))]
+   feature("upload_button", || upload_button::install(&ix));
    feature("emoji", || emoji::install(&image, &ix));
    feature("sticker", || sticker::install(&image, &ix));
    #[cfg(any(x86_desktop, arm64_desktop))]
@@ -1516,6 +1520,7 @@ impl Platform for Desktop {
          Tweak::CtrlEnterSend => Hold::CtrlEnterSend,
          Tweak::GifPaste => Hold::GifPaste,
          Tweak::GifFavoritesFirst => Hold::GifFavoritesFirst,
+         Tweak::UploadOnClick => Hold::UploadOnClick,
          Tweak::ActiveAccountBadge => Hold::ActiveAccountBadge,
          Tweak::ExpandedMessageToolbar => Hold::ExpandedMessageToolbar,
          Tweak::PlainFolderIcons => Hold::PlainFolders,

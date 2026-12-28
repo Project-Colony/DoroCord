@@ -1565,6 +1565,20 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "attach button",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = composer::attach_id(ix).and_then(|(id, _)| {
+            gpui_action::actions(ix)?
+               .unit("nav::UploadFile")
+               .map(|upload| format!("id {id:#x}, upload action {:#x}", upload.vtable))
+               .ok_or_else(|| "Discord registers no nav::UploadFile".to_owned())
+         });
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "message fade",
       families: DESKTOP,
       run:      |ix| {

@@ -823,7 +823,7 @@ pub mod buttons {
       let in_bar = IN_BAR.get();
       let in_panel = crate::user_panel::inside();
       #[cfg(any(x86_desktop, arm64_desktop))]
-      let in_box = in_bar || super::input::in_field();
+      let in_box = in_box();
       #[cfg(any(x86_desktop, arm64_desktop))]
       if in_box && matches!(id, b"composer-field" | b"composer-area") {
          let field = id == b"composer-field";
@@ -847,6 +847,13 @@ pub mod buttons {
          crate::user_panel::clear_under(id, out);
       }
       out
+   }
+
+   /// Whether the message box is being drawn: by its own render, or by the
+   /// button row's on builds that draw it there.
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   pub fn in_box() -> bool {
+      IN_BAR.get() || super::input::in_field()
    }
 
    /// Whether plugins have buttons in the message box's row.

@@ -117,6 +117,39 @@ pub fn dispatch(name: &str) -> Result<(), DiscordError> {
    })
 }
 
+/// Whether Discord registers the unit action `name`.
+pub fn has(name: &str) -> bool {
+   ACTIONS
+      .get()
+      .is_some_and(|(actions, _)| actions.unit(name).is_some())
+}
+
+/// Hands `window` the unit action `name` from a listener it called. Its
+/// handlers run when the window's update ends. False when there is none.
+///
+/// # Safety
+///
+/// `window` and `app` are the live `&mut Window` and `&mut App` a GPUI listener
+/// was lent, on GPUI's UI thread.
+pub unsafe fn run(name: &str, window: *mut c_void, app: *mut c_void) -> bool {
+   let Some((actions, dispatch)) = ACTIONS.get() else {
+      return false;
+   };
+   let Some(unit) = actions.unit(name) else {
+      return false;
+   };
+   // SAFETY: the caller's Window and App, and a unit's box, as in [`dispatch`].
+   unsafe {
+      dispatch(
+         window,
+         NonNull::<u8>::dangling().as_ptr().cast(),
+         ptr::with_exposed_provenance(unit.vtable),
+         app,
+      );
+   }
+   true
+}
+
 /// Runs one action in the main window's next overlay render.
 pub fn with_window(
    task: impl FnOnce(*mut c_void, *mut c_void) -> Result<(), DiscordError> + Send + 'static,

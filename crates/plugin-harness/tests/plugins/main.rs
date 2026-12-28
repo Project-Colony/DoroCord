@@ -12,6 +12,7 @@ mod anonymise_file_names;
 mod audio_spectrum;
 mod better_folders;
 mod better_gif_picker;
+mod better_upload_button;
 mod better_youtube_embeds;
 mod bigger_stream_preview;
 mod block_keywords;
