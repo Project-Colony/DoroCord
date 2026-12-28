@@ -629,9 +629,29 @@ pub mod pane {
          .unwrap_or_else(PoisonError::into_inner)
          .get(&message)
          .copied();
-      let Some(pane) = pane else {
+      if let Some(pane) = pane {
+         show(channel, pane);
+      }
+   }
+
+   /// Notes that the pane whose live Context is at `cx` draws the message box
+   /// of `channel`, which a channel without any message has too.
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   pub fn note_box(channel: u64, cx: usize) {
+      let (Some(commands), Some(_)) = (COMMANDS.get(), RECORD_VOICE.get()) else {
          return;
       };
+      // GPUI's `Context` is the App, then the view's own handle.
+      let pane = phoenix_hook::x86::read_memory(cx + size_of::<usize>(), HANDLE)
+         .and_then(|bytes| Handle::try_from(bytes).ok())
+         .filter(|handle| handle[TYPE_AT..] == commands.pane_type);
+      if let Some(pane) = pane {
+         show(channel, pane);
+      }
+   }
+
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   fn show(channel: u64, pane: Handle) {
       let mut shown = SHOWN.lock().unwrap_or_else(PoisonError::into_inner);
       if shown.len() >= MAX_CHANNELS
          && !shown.contains_key(&channel)
@@ -642,7 +662,7 @@ pub mod pane {
       shown.insert(channel, pane);
    }
 
-   /// The pane that last drew a message of `channel`.
+   /// The pane that last drew a message or the message box of `channel`.
    #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    fn pane_of(channel: u64) -> Option<Handle> {
       SHOWN
@@ -718,6 +738,48 @@ pub mod pane {
             &raw const id,
             window,
          );
+      }
+   }
+
+   #[cfg(all(test, x86_desktop, any(windows, target_os = "linux")))]
+   mod tests {
+      use super::{
+         COMMANDS,
+         HANDLE,
+         PaneCommands,
+         RECORD_VOICE,
+         note_box,
+         pane_of,
+      };
+
+      #[test]
+      fn a_channel_without_messages_is_in_the_pane_that_draws_its_box() {
+         let _ = RECORD_VOICE.set(0);
+         let pane_type = COMMANDS
+            .get_or_init(|| {
+               PaneCommands {
+                  reply:     0,
+                  edit:      0,
+                  pane_type: *b"ChatPaneViewType",
+               }
+            })
+            .pane_type;
+         // The App, then the handle: its id, ref counts and type.
+         let context = |pane_type: [u8; 16]| {
+            let mut bytes = [[1; 8], [2; 8], [3; 8]].concat();
+            bytes.extend(pane_type);
+            bytes
+         };
+         let (pane, other) = (context(pane_type), context([9; 16]));
+
+         note_box(7, pane.as_ptr() as usize);
+         note_box(8, other.as_ptr() as usize);
+
+         assert_eq!(
+            pane_of(7).as_ref().map(<[u8; HANDLE]>::as_slice),
+            Some(&pane[8..])
+         );
+         assert_eq!(pane_of(8), None, "another view's Context");
       }
    }
 }

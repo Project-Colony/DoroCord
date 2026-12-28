@@ -381,6 +381,8 @@ pub(super) unsafe fn apply(pane: usize, channel: usize, window: usize, cx: usize
       crate::unread_badge::active::pane_drawn(pane);
    }
    PANE.store(pane, Ordering::Relaxed);
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   crate::double_click::pane::note_box(channel as u64, cx);
    let pane = ptr::with_exposed_provenance::<u8>(pane);
    #[cfg(any(x86_desktop, target_os = "macos"))]
    crate::ctrl_enter::message_box_drawn(
