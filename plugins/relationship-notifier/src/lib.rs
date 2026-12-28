@@ -5,9 +5,9 @@
 //! Changed from the upstream copy: friends are read from cache rows without a
 //! `user_id` too, names past the 10,000 rows a query returns are found, another
 //! signed-in account's friends and servers stay out of the front one's list,
-//! that list is saved only while "While Discord was closed" is on, and the
-//! check at start compares with what READY lists and asks Discord until it
-//! answers.
+//! that list is saved only while "While Discord was closed" is on, the check
+//! at start compares with what READY lists and asks Discord until it answers,
+//! and a group's CHANNEL_DELETE is told.
 
 use std::{
    cell::RefCell,
@@ -265,6 +265,16 @@ fn user_name(user: &Value, id: &str) -> String {
    person_name(username.as_deref(), display.as_deref(), id)
 }
 
+/// Up to three of a group's people, for one without a name of its own.
+fn group_with(names: impl Iterator<Item = String>) -> String {
+   let names = names.take(3).collect::<Vec<_>>();
+   if names.is_empty() {
+      "a group".to_owned()
+   } else {
+      format!("group with {}", names.join(", "))
+   }
+}
+
 fn json_extract(path: &str) -> String {
    format!("json_extract(CAST(v AS TEXT), '$.{path}')")
 }
@@ -397,18 +407,12 @@ async fn load_cache() -> Result<(), String> {
          name = recipients_text
             .and_then(|text| Value::parse(&text))
             .map(|ids| {
-               let names: Vec<String> = ids
-                  .items()
-                  .iter()
-                  .take(3)
-                  .map(|id| {
-                     let plain_id = snowflake_str(id).unwrap_or_default();
-                     let (username, global) =
-                        user_names.get(&plain_id).cloned().unwrap_or((None, None));
-                     person_name(username.as_deref(), global.as_deref(), &plain_id)
-                  })
-                  .collect();
-               format!("group with {}", names.join(", "))
+               group_with(ids.items().iter().map(|id| {
+                  let plain_id = snowflake_str(id).unwrap_or_default();
+                  let (username, global) =
+                     user_names.get(&plain_id).cloned().unwrap_or((None, None));
+                  person_name(username.as_deref(), global.as_deref(), &plain_id)
+               }))
             })
             .unwrap_or_else(|| "a group".to_owned());
       }
@@ -488,6 +492,18 @@ fn take_listed(listed: Listed) {
             (id, name)
          })
          .collect();
+   });
+}
+
+/// Adds what READY listed, which is newer than the cache.
+fn add_listed(listed: Listed) {
+   STATE.with_borrow_mut(|state| {
+      let people = listed.people.into_iter();
+      state
+         .people
+         .extend(people.filter_map(|(id, (typ, name))| Some((id, Person { typ, name: name? }))));
+      let servers = listed.servers.into_iter();
+      state.servers.extend(servers.filter_map(|(id, name)| Some((id, name?))));
    });
 }
 
@@ -644,6 +660,8 @@ fn self_target(tag: Hook, path: &str) -> Option<(&'static str, String)> {
       Hook::ChannelDeletePath => {
          let id = path
             .strip_prefix("/channels/")
+            // The request to leave can carry a query.
+            .and_then(|rest| rest.split('?').next())
             .filter(|rest| !rest.contains('/'))
             .and_then(plain)?;
          Some(("group", id))
@@ -716,6 +734,24 @@ fn forget(kind: Kind, id: &str) {
          Kind::Request => {},
       }
    });
+}
+
+/// Takes group `id` off the list, and tells it unless you left it.
+fn lost_group(id: &str, name: String) {
+   forget(Kind::Group, id);
+   save_snapshot();
+   if self_removal("group", id, Kind::Group, &name) {
+      return;
+   }
+   // Discord can send two events about one removal, and this one is told.
+   STATE.with_borrow_mut(|state| {
+      state.self_actions.insert(format!("group:{id}"), SelfAction {
+         at:   now(),
+         done: true,
+         held: None,
+      });
+   });
+   report(Kind::Group, id, name, false);
 }
 
 struct Current {
@@ -942,8 +978,10 @@ async fn refresh(check: bool) -> Result<(), String> {
       let seen = early || STATE.with_borrow(|state| state.checked.contains(&me));
       // A READY after a reconnect is not compared, so who it lacks stays in the
       // saved list for the next start, from the cache Discord writes later.
-      if !seen && let Some(listed) = listed {
-         take_listed(listed);
+      match listed {
+         Some(listed) if seen => add_listed(listed),
+         Some(listed) => take_listed(listed),
+         None => {},
       }
       let previous = STATE.with_borrow(|state| state.previous.get(&me).cloned().unwrap_or(None));
       if offline_enabled() && !seen {
@@ -1241,21 +1279,39 @@ impl Plugin for RelationshipNotifier {
                .with_borrow(|state| state.groups.get(&id).cloned())
                .or_else(|| saved_name("groups", &id))
                .unwrap_or_else(|| "a group".to_owned());
-            STATE.with_borrow_mut(|state| {
-               state.groups.remove(&id);
-            });
-            save_snapshot();
-            if !self_removal("group", &id, Kind::Group, &name) {
-               report(Kind::Group, &id, name, false);
-            }
+            lost_group(&id, name);
          },
          Hook::ChannelDelete => {
             let Some(id) = string_id(&json, "id") else {
                return;
             };
-            let removed = STATE.with_borrow_mut(|state| state.groups.remove(&id));
-            if removed.is_some() {
-               save_snapshot();
+            let several = discord::signed_in().len() > 1;
+            let people = json.get("recipients").map(|list| list.items()).unwrap_or_default();
+            let (me, known) =
+               STATE.with_borrow(|state| (state.me.clone(), state.groups.get(&id).cloned()));
+            // Yours is still in the group another of your accounts lost.
+            if several && people.iter().any(|user| string_id(user, "id") == me) {
+               return;
+            }
+            // The list has the front account's groups of the last start. With
+            // more accounts, one it lacks can be another's.
+            let new = || {
+               let group = json.get("type").and_then(|v| v.unsigned()) == Some(GROUP_DM);
+               (group && !several).then(|| {
+                  json
+                     .get("name")
+                     .and_then(|name| name.text())
+                     .filter(|name| !name.is_empty())
+                     .unwrap_or_else(|| {
+                        group_with(people.iter().map(|user| {
+                           let id = string_id(user, "id").unwrap_or_default();
+                           user_name(user, &id)
+                        }))
+                     })
+               })
+            };
+            if let Some(name) = known.or_else(new) {
+               lost_group(&id, name);
             }
          },
          Hook::Ready => {
