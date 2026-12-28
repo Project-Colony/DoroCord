@@ -991,6 +991,10 @@ fn dialog_name(ix: &Index<'_>, poll: bool) -> Found<DialogName> {
       })
    };
    let found = row(if poll { voter } else { reactor })?;
+   // The Windows row was not read for its call of the member's avatar.
+   if poll && matches!(ix.isa, Isa::X86_64 { win64: false }) {
+      return member_avatar(ix, &voter.flat_steps(), &found);
+   }
    if ix.isa == Isa::Aarch64 {
       arm64::hookable_call(ix, found.site, line)?;
       if poll {
@@ -999,6 +1003,55 @@ fn dialog_name(ix: &Index<'_>, poll: bool) -> Found<DialogName> {
       arm64::hookable_call(ix, found.avatar, avatar)?;
    }
    Ok(found)
+}
+
+/// The voter row's call for the avatar of a server's member on Linux x86-64,
+/// as [`arm64::member_avatar`]. It is the last call before the one both
+/// dialogs share, which the row makes only when this one finds no member. It
+/// takes the same server, and the user's id itself.
+fn member_avatar(ix: &Index<'_>, steps: &[Step], shared: &DialogName) -> Found<DialogName> {
+   let arg = |index| ix.isa.arg(index).ok_or("no such argument register");
+   let [out, user, some, guild, sixth] = [arg(0)?, arg(1)?, arg(2)?, arg(3)?, arg(5)?];
+   let regs = regs_of(ix, steps);
+   let holds = |at: usize, reg: Reg| regs[at][usize::from(reg)];
+   let calls = (0..steps.len())
+      .filter(|&at| flow::calls(&steps[at]))
+      .collect::<Vec<_>>();
+   let avatars = calls
+      .windows(3)
+      .filter_map(|made| {
+         let &[before, member, fallback] = made else {
+            return None;
+         };
+         let equal = |reg| {
+            matches!(holds(member, reg), Val::Spilled { .. })
+               && holds(member, reg) == holds(fallback, reg)
+         };
+         let falls_back = (member + 1..fallback).any(|at| {
+            matches!(
+               (steps[at].op, steps[at + 1].op),
+               (
+                  Op::CmpMem { base, offset, size: 8, value: u64::MAX },
+                  Op::Branch(to),
+               ) if matches!(holds(at, base), Val::Stack(slot) if holds(member, out) == Val::Stack(slot + offset))
+                  && (steps[at].at..steps[fallback].at).contains(&to)
+            )
+         });
+         (steps[fallback].at == shared.avatar
+            && falls_back
+            && equal(some)
+            && equal(guild)
+            && arm64::loads_id(&steps[..member], user)
+            // The detour hands five arguments on.
+            && steps[before + 1..member].iter().all(|step| step.writes >> sixth & 1 == 0))
+         .then_some(steps[member].at)
+      })
+      .collect();
+   Ok(DialogName {
+      avatar: only(avatars, "the voter's server avatar")?,
+      user: None,
+      ..*shared
+   })
 }
 
 fn first_word(ix: &Index<'_>, func: &Func<'_>, arg: Reg) -> Option<isize> {
@@ -1067,5 +1120,57 @@ mod tests {
       let moved = [&[0x48, 0x89, 0xFE][..], &SPILL].concat();
       assert_eq!(looked_up(&moved, 40, 12), None, "another argument");
       assert_eq!(looked_up(&[0x48, 0x89, 0x54, 0x24, 24], 40, 12), None);
+   }
+
+   #[test]
+   fn the_voters_member_is_asked_for_before_the_shared_avatar() {
+      const ID: &[u8] = &[0x4D, 0x8B, 0x37]; // mov r14, [r15]
+      // The voter row of the Linux build of 11 December 2026.
+      let found = |id: &[u8], sixth: &[u8], tested: u8, guild: u8| {
+         let mut code = vec![0xE8, 0, 0, 0, 0]; // call
+         code.extend(id); // r14 = the user's id
+         code.extend(sixth);
+         code.extend([
+            0x48, 0x8D, 0x7C, 0x24, 0x40, // lea rdi, [rsp + 0x40]
+            0x4C, 0x89, 0xF6, // mov rsi, r14
+            0x48, 0x8B, 0x54, 0x24, 0x10, // mov rdx, [rsp + 0x10]
+            0x48, 0x8B, 0x4C, 0x24, 0x20, // mov rcx, [rsp + 0x20]
+            0x4D, 0x8D, 0x44, 0x24, 0x20, // lea r8, [r12 + 0x20]
+         ]);
+         let member = BASE + code.len();
+         code.extend([
+            0xE8, 0, 0, 0, 0, // call
+            0x48, 0x83, 0x7C, 0x24, tested, 0xFF, // cmp qword [rsp + tested], -1
+            0x74, 0x02, // je past the jump
+            0xEB, 0x1C, // jmp past the shared call
+            0x48, 0x8D, 0x7C, 0x24, 0x60, // lea rdi, [rsp + 0x60]
+            0x48, 0x89, 0xDE, // mov rsi, rbx
+            0x48, 0x8B, 0x54, 0x24, 0x10, // mov rdx, [rsp + 0x10]
+            0x48, 0x8B, 0x4C, 0x24, guild, // mov rcx, [rsp + guild]
+            0x4D, 0x8D, 0x44, 0x24, 0x20, // lea r8, [r12 + 0x20]
+         ]);
+         let shared = DialogName {
+            avatar: BASE + code.len(),
+            user:   Some(16),
+            site:   BASE,
+         };
+         code.extend([0xE8, 0, 0, 0, 0, 0xC3]); // call, ret
+         let end = BASE + code.len();
+         let image = image(Format::Elf, code);
+         let isa = Isa::X86_64 { win64: false };
+         let steps = op::decode(&image, isa, BASE, end);
+         member_avatar(&Index::new(&image, isa), &steps, &shared)
+            .map(|found| (found.avatar - member, found.user))
+      };
+      assert_eq!(found(ID, &[], 0x40, 0x20), Ok((0, None)));
+      // mov r14d, [r15], half of the id.
+      assert!(found(&[0x45, 0x8B, 0x37], &[], 0x40, 0x20).is_err());
+      // mov r9, r14, an argument the detour does not hand on.
+      assert!(found(ID, &[0x4D, 0x89, 0xF1], 0x40, 0x20).is_err());
+      assert!(
+         found(ID, &[], 0x48, 0x20).is_err(),
+         "another result decides"
+      );
+      assert!(found(ID, &[], 0x40, 0x28).is_err(), "another server");
    }
 }

@@ -630,7 +630,7 @@ pub fn member_avatar(ix: &Index<'_>, row: &Func<'_>, shared: &DialogName) -> Fou
    };
    let calls = (0..fallback)
       .filter(|&call| {
-         matches!(steps[call].op, Op::Call(_)) && loads_id(&steps[..call]) && same_voter(call)
+         matches!(steps[call].op, Op::Call(_)) && loads_id(&steps[..call], 0) && same_voter(call)
       })
       .filter_map(|call| Some((steps[call].at, row.callee(&steps[call])?)))
       .collect();
@@ -643,10 +643,9 @@ pub fn member_avatar(ix: &Index<'_>, row: &Func<'_>, shared: &DialogName) -> Fou
    })
 }
 
-/// Whether the first argument after `steps` is a whole user id out of memory.
+/// Whether `reg` holds a whole user id out of memory after `steps`.
 /// [`Val`] does not tell how much of it a load or a move carries.
-fn loads_id(steps: &[Step]) -> bool {
-   let mut reg = 0;
+pub fn loads_id(steps: &[Step], mut reg: Reg) -> bool {
    for step in steps.iter().rev() {
       if step.writes >> reg & 1 == 0 {
          continue;
