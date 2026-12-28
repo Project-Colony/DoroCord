@@ -147,27 +147,72 @@ pub struct Tooltip {
 /// What gives the server list's entries their tooltips.
 ///
 /// A server's takes its name as a `&str`, which is two arguments, the others'
-/// a `&SharedString`. The entry drawer calls each with `RIGHT`, as its other
-/// callers do.
+/// a `&SharedString`. The entry drawer, or what it alone calls, calls each with
+/// `RIGHT`, as its other callers do.
 pub fn tooltips(ix: &Index<'_>) -> Found<Vec<Tooltip>> {
-   let item = ix.func(item(ix)?)?;
+   let found = opened_right(ix, &ix.func(item(ix)?)?);
+   if found.is_empty() {
+      return Err("nothing gives the server list's entries tooltips".to_owned());
+   }
+   for tooltip in &found {
+      crate::locate::entry_hookable(ix, tooltip.entry)?;
+   }
+   Ok(found)
+}
+
+/// What `item` calls with `RIGHT`, or a function only `item` calls does.
+///
+/// Build 101652 draws a server in a function the list calls too, which gives
+/// it its tooltip in a closure. What draws an unread direct message, called by
+/// the entry drawer alone, gives it the same one.
+fn opened_right(ix: &Index<'_>, item: &Func<'_>) -> Vec<Tooltip> {
+   let mut found = tooltips_of(ix, item);
+   // They are one generic function, so they call the same ones to set a
+   // tooltip. Any other can have a 3 for that argument.
+   let Some(shared) = found
+      .iter()
+      .filter_map(|tooltip| ix.func(tooltip.entry).ok())
+      .map(|func| func.calls())
+      .reduce(|shared, calls| shared.into_iter().filter(|to| calls.contains(to)).collect())
+      .filter(|shared| !shared.is_empty())
+   else {
+      return found;
+   };
+   let drawers = ix.funcs(item.calls()).filter(|func| {
+      func
+         .callers()
+         .iter()
+         .all(|caller| caller.start == item.start)
+   });
+   for tooltip in drawers.iter().flat_map(|drawer| tooltips_of(ix, drawer)) {
+      if found.iter().all(|known| known.entry != tooltip.entry)
+         && ix.func(tooltip.entry).is_ok_and(|func| {
+            let calls = func.calls();
+            shared.iter().all(|to| calls.contains(to))
+         })
+      {
+         found.push(tooltip);
+      }
+   }
+   found
+}
+
+/// What `func` calls with `RIGHT` as every other caller does.
+fn tooltips_of(ix: &Index<'_>, func: &Func<'_>) -> Vec<Tooltip> {
    let mut found = Vec::new();
    for placement in [3, 4] {
-      for entry in placed_right(ix, &item, placement) {
-         let callers = ix.func(entry)?.callers();
-         if callers
-            .iter()
-            .all(|caller| placed_right(ix, caller, placement).contains(&entry))
-         {
-            crate::locate::entry_hookable(ix, entry)?;
+      for entry in placed_right(ix, func, placement) {
+         if ix.func(entry).is_ok_and(|called| {
+            called
+               .callers()
+               .iter()
+               .all(|caller| placed_right(ix, caller, placement).contains(&entry))
+         }) {
             found.push(Tooltip { entry, placement });
          }
       }
    }
-   if found.is_empty() {
-      return Err("nothing gives the server list's entries tooltips".to_owned());
-   }
-   Ok(found)
+   found
 }
 
 /// What `func` calls with `RIGHT` as the argument `placement`, counted past
@@ -1384,7 +1429,7 @@ pub(crate) fn loader(ix: &Index<'_>, key: &[u8]) -> Found<usize> {
 #[cfg(test)]
 mod tests {
    use super::*;
-   use crate::index::{op, test_image::{BASE, image}};
+   use crate::index::{op, test_image::{BASE, image, macho}};
    use phoenix_hook::image::Format;
 
    fn check<T>(code: Vec<u8>, read: impl FnOnce(&Index<'_>, &[Step]) -> T) -> T {
@@ -1422,5 +1467,41 @@ mod tests {
       };
       assert!(matches(16));
       assert!(!matches(24));
+   }
+
+   #[test]
+   fn the_servers_tooltip_is_found_through_a_drawer_of_the_entry_drawer() {
+      const SIZE: usize = 48;
+      let function = |at: usize, calls: &[(u8, u8, usize)]| {
+         let mut code = Vec::new();
+         for &(register, value, callee) in calls {
+            // mov r8d or r9d, value; call callee
+            code.extend([0x41, 0xB0 + register, value, 0, 0, 0, 0xE8]);
+            let next = at * SIZE + code.len() + 4;
+            code.extend(&(callee * SIZE).wrapping_sub(next).to_le_bytes()[..4]);
+         }
+         code.resize(SIZE, 0xC3);
+         code
+      };
+      let (name, servers, elsewhere, other, set) = (3, 4, 5, 6, 7);
+      let code = [
+         function(0, &[(8, 3, name), (8, 0, 1)]),
+         // What draws an unread direct message, then a server.
+         function(1, &[(9, 3, servers), (9, 3, elsewhere), (9, 3, other)]),
+         function(2, &[(9, 3, servers), (9, 1, elsewhere)]),
+         function(name, &[(8, 0, set)]),
+         function(servers, &[(8, 0, set)]),
+         function(elsewhere, &[(8, 0, set)]),
+         function(other, &[]),
+         function(set, &[]),
+      ]
+      .concat();
+      let image = macho(code, &[1, 48, 48, 48, 48, 48, 48, 48]);
+      let ix = Index::new(&image, Isa::X86_64 { win64: false });
+      let found = opened_right(&ix, &ix.func(BASE).unwrap())
+         .iter()
+         .map(|found| ((found.entry - BASE) / SIZE, found.placement))
+         .collect::<Vec<_>>();
+      assert_eq!(found, [(name, 3), (servers, 4)]);
    }
 }

@@ -152,6 +152,8 @@ thread_local! {
 type TooltipFn =
    unsafe extern "C" fn(*mut u8, usize, usize, usize, usize, usize, usize, usize, usize) -> *mut u8;
 
+/// Which argument the placement of a server's tooltip is, whose name takes two.
+const SERVER_PLACEMENT: usize = 4;
 /// The hooked functions and which argument their placement is.
 static TOOLTIPS: [OnceLock<(TooltipFn, usize)>; 4] = [const { OnceLock::new() }; 4];
 /// GPUI's `Placement::Top`.
@@ -170,6 +172,12 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          return;
       },
    };
+   if found
+      .iter()
+      .all(|found| found.placement != SERVER_PLACEMENT)
+   {
+      log::warn!("server row: nothing gives a server its tooltip, it covers the next ones");
+   }
    let detours: [TooltipFn; 4] = [tooltip::<0>, tooltip::<1>, tooltip::<2>, tooltip::<3>];
    for ((found, detour), hooked) in found.iter().zip(detours).zip(&TOOLTIPS) {
       let detour = detour as usize;

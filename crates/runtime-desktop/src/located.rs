@@ -718,6 +718,7 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       #[cfg(x86_desktop)]
       &ZOOM,
       // Reads the server list entry's body, which `server_list` hooks.
+      &RAIL_TOOLTIPS,
       &FOLDER_GRID,
       &FOLDER_OPEN,
       &FOLDER_TOGGLE,
