@@ -68,6 +68,7 @@ members  = [
   "notification-volume",
   "one-ping-per-dm",
   "pin-dms",
+  "platform-indicators",
   "preview-message",
   "questify",
   "quick-delete",
