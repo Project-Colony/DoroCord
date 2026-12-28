@@ -35,7 +35,6 @@ use sunbird::plugin::{
    types::Place,
    ui::{
       Action,
-      Align,
       Choice,
       Component,
       Decorator,
@@ -49,8 +48,7 @@ use sunbird::plugin::{
       Node,
       Piece,
       Rendered,
-      Space,
-      Stack,
+      Scroll,
       Text,
       TextStyle,
       UiError,
@@ -148,6 +146,9 @@ struct Call {
 struct State {
    hooks:   Vec<Subscription>,
    calls:   HashMap<u64, Call>,
+   /// What the people in `calls` go by, where the event that put them there
+   /// said.
+   names:   HashMap<u64, String>,
    members: Option<Decorator>,
    headers: Option<Decorator>,
    row:     Option<Action>,
@@ -170,12 +171,35 @@ impl State {
    }
 
    fn track(&mut self, user: u64, call: Option<Call>) {
-      let before = match call {
-         Some(call) => self.calls.insert(user, call),
-         None => self.calls.remove(&user),
+      let before = if let Some(call) = call {
+         self.calls.insert(user, call)
+      } else {
+         self.names.remove(&user);
+         self.calls.remove(&user)
       };
       if before != call {
          self.invalidate(Some(user));
+      }
+   }
+
+   /// Keeps the name of `member` while they are in a call, since Discord's
+   /// cache lacks people the account never saw in chat.
+   fn learn(&mut self, member: &Value) {
+      let Some(user) = member.get("user") else {
+         return;
+      };
+      let Some(id) = id(&user, "id").filter(|id| self.calls.contains_key(id)) else {
+         return;
+      };
+      let name = [
+         member.get("nick"),
+         user.get("global_name"),
+         user.get("username"),
+      ]
+      .into_iter()
+      .find_map(|name| name?.text());
+      if let Some(name) = name {
+         self.names.insert(id, name);
       }
    }
 
@@ -204,6 +228,9 @@ impl State {
             let guild = id(json, "guild_id").or_else(|| id(json, "id")).or(guild);
             if let Some(user) = id(json, "user_id") {
                self.track(user, call(json, guild));
+            }
+            if let Some(member) = json.get("member") {
+               self.learn(&member);
             }
             if let Some(states) = json.get("voice_states") {
                self.read(&states, guild);
@@ -305,56 +332,119 @@ async fn shown_channels(guild: u64) -> Result<HashSet<u64>, String> {
       .collect())
 }
 
-/// The dialog that lists the people `calls` has in each hidden channel.
-fn hidden_channels_dialog(calls: &BTreeMap<u64, Vec<u64>>) -> Result<Mounted, UiError> {
+/// The names Discord's cache has for `people`.
+async fn cached_names(people: &[u64]) -> Result<HashMap<u64, String>, String> {
+   let marks = vec!["?"; people.len()].join(",");
+   let query = format!(
+      "SELECT k, coalesce(json_extract(CAST(v AS TEXT), '$.global_name'), json_extract(CAST(v AS \
+       TEXT), '$.username')) FROM users WHERE k IN ({marks})"
+   );
+   let keys = people.iter().map(|user| format!("{user:020}")).collect();
+   Ok(sql(query, keys)
+      .await?
+      .rows
+      .into_iter()
+      .filter_map(|row| {
+         match row.as_slice() {
+            [Cell::Text(user), Cell::Text(name)] => Some((user.parse().ok()?, name.clone())),
+            _ => None,
+         }
+      })
+      .collect())
+}
+
+/// `name` with nothing in it for Discord's markup to read.
+fn escaped(name: &str) -> String {
+   let mut text = String::with_capacity(name.len());
+   for letter in name.chars() {
+      if letter.is_ascii_punctuation() {
+         text.push('\\');
+      }
+      text.push(letter);
+   }
+   text
+}
+
+/// Each channel of `calls` between two of `mark`, over the people in it as
+/// `person` writes them.
+fn listed(calls: &BTreeMap<u64, Vec<u64>>, mark: &str, person: impl Fn(&u64) -> String) -> String {
+   calls
+      .iter()
+      .enumerate()
+      .map(|(index, (channel, people))| {
+         let people = people.iter().map(&person).collect::<Vec<_>>().join(", ");
+         format!(
+            "{mark}Hidden channel {} (ID {channel}){mark}\n{people}",
+            index + 1
+         )
+      })
+      .collect::<Vec<_>>()
+      .join("\n\n")
+}
+
+/// The dialog that lists the people `calls` has in each hidden channel, by what
+/// Discord's cache calls them, else by what an event `told`.
+fn hidden_channels_dialog(
+   calls: &BTreeMap<u64, Vec<u64>>,
+   cached: &HashMap<u64, String>,
+   told: &HashMap<u64, String>,
+) -> Result<Mounted, UiError> {
    let tag = Hook::HiddenChannels.into();
-   let text = |value: String, style| {
+   let text = |value: String| {
       Node::create(
          tag,
          &Component::Text(Text {
             value,
-            style,
+            style: TextStyle::Body,
             color: None,
          }),
       )
    };
+   let list = if calls.is_empty() {
+      text(
+         "Discord has sent nobody in a voice channel you can't see. They may be empty, or Discord \
+          may have left out who is in them."
+            .to_owned(),
+      )?
+   } else {
+      // One node for the whole list: Discord's thread reads the cache for the
+      // names in each.
+      let mut markup = listed(calls, "**", |user| {
+         match told.get(user) {
+            _ if cached.contains_key(user) => format!("<@{user}>"),
+            Some(name) => format!("{} <@{user}>", escaped(name)),
+            None => format!("ID {user} <@{user}>"),
+         }
+      });
+      if calls
+         .values()
+         .flatten()
+         .any(|user| !cached.contains_key(user))
+      {
+         markup.push_str(
+            "\n\n-# Discord shows people it hasn't loaded as @unknown-user. Press that to open \
+             their profile.",
+         );
+      }
+      // A build without Discord's markup still shows the names.
+      Node::create_markup(tag, &markup).or_else(|_| {
+         text(listed(calls, "", |user| {
+            cached
+               .get(user)
+               .or_else(|| told.get(user))
+               .cloned()
+               .unwrap_or_else(|| format!("ID {user}"))
+         }))
+      })?
+   };
    let root = Node::create(
       tag,
-      &Component::Column(Stack {
-         gap:   Space::Sm,
-         align: Align::Stretch,
-         wrap:  false,
+      &Component::Scroll(Scroll {
+         max_height: Some(480),
+         columns:    1,
       }),
    )?;
-   if calls.is_empty() {
-      root.insert(
-         &text(
-            "Discord has sent nobody in a voice channel you can't see. They may be empty, or \
-             Discord may have left out who is in them."
-               .to_owned(),
-            TextStyle::Body,
-         )?,
-         None,
-      );
-   }
-   for (index, (channel, people)) in calls.iter().enumerate() {
-      root.insert(
-         &text(
-            format!("Hidden channel {} (ID {channel})", index + 1),
-            TextStyle::Label,
-         )?,
-         None,
-      );
-      let mentions = people
-         .iter()
-         .map(|user| format!("<@{user}>"))
-         .collect::<Vec<_>>()
-         .join(" ");
-      // A build without Discord's markup still shows the ids.
-      let people =
-         Node::create_markup(tag, &mentions).or_else(|_| text(mentions, TextStyle::Body))?;
-      root.insert(&people, None);
-   }
+   root.insert(&list, None);
    open_dialog(
       &Dialog {
          title:    "Hidden Voice Channels".to_owned(),
@@ -443,6 +533,9 @@ impl Plugin for VoiceIndicator {
                      state.track(user, call(&voice, Some(guild)));
                   }
                }
+               for member in items(&json, "updated_members") {
+                  state.learn(&member);
+               }
                for user in items(&json, "removed_voice_states") {
                   if let Some(user) = user.unsigned()
                      && state
@@ -503,17 +596,24 @@ impl Plugin for VoiceIndicator {
             return;
          },
       };
-      STATE.with_borrow_mut(|state| {
-         let mut hidden = BTreeMap::<u64, Vec<u64>>::new();
+      let mut hidden = BTreeMap::<u64, Vec<u64>>::new();
+      STATE.with_borrow(|state| {
          for (&user, call) in &state.calls {
             if call.guild == Some(guild) && !shown.contains(&call.channel) {
                hidden.entry(call.channel).or_default().push(user);
             }
          }
-         for people in hidden.values_mut() {
-            people.sort_unstable();
-         }
-         match hidden_channels_dialog(&hidden) {
+      });
+      for people in hidden.values_mut() {
+         people.sort_unstable();
+      }
+      let people = hidden.values().flatten().copied().collect::<Vec<_>>();
+      let cached = cached_names(&people).await.unwrap_or_else(|err| {
+         write(Level::Warn, &format!("names: {err}"));
+         HashMap::new()
+      });
+      STATE.with_borrow_mut(|state| {
+         match hidden_channels_dialog(&hidden, &cached, &state.names) {
             Ok(dialog) => state.dialog = Some(dialog),
             Err(err) => toast(&format!("Could not open the list: {}", err.name())),
          }

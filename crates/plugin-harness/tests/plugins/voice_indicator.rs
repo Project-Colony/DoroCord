@@ -141,14 +141,56 @@ scenario!(lists_who_is_in_hidden_voice_channels, |app| {
    app.server_actions()[0].press(server);
 
    let title = format!("Hidden channel 1 (ID {})", hidden.id());
-   let people = format!("<@{}> <@{}>", users[1].id(), users[2].id());
    let page = app.page();
-   // Phones draw no markup, so they get the same line as text.
+   // Phones draw no markup, so they get the names as text.
    if matches!(app.host(), Host::Android | Host::Ios) {
-      assert_eq!(page.texts(), [title, people]);
+      let names = format!("{}, {}", users[1].username(), users[2].username());
+      assert_eq!(page.texts(), [format!("{title}\n{names}")]);
    } else {
-      assert_eq!(page.texts(), [title]);
-      assert_eq!(page.markup(), [people]);
+      let mentions = format!("<@{}>, <@{}>", users[1].id(), users[2].id());
+      assert_eq!(page.markup(), [format!("**{title}**\n{mentions}")]);
+   }
+});
+
+scenario!(names_people_discord_has_not_loaded, |app| {
+   let server = app.server();
+   let hidden = [server.channel().hidden(), server.channel().hidden()];
+   // Nobody the cache knows: one named by the event, one not.
+   app.gateway_json(
+      Event::VoiceStateUpdate,
+      &format!(
+         r#"{{"guild_id":"{}","channel_id":"{}","user_id":"70","member":{{"nick":null,
+            "user":{{"id":"70","username":"ada","global_name":"*Ada*"}}}}}}"#,
+         server.id(),
+         hidden[0].id()
+      ),
+   );
+   app.gateway_json(
+      Event::VoiceStateUpdate,
+      &format!(
+         r#"{{"guild_id":"{}","channel_id":"{}","user_id":"71"}}"#,
+         server.id(),
+         hidden[1].id()
+      ),
+   );
+
+   app.server_actions()[0].press(server);
+
+   let page = app.page();
+   let [first, second] = hidden.map(Channel::id);
+   if matches!(app.host(), Host::Android | Host::Ios) {
+      assert_eq!(page.texts(), [format!(
+         "Hidden channel 1 (ID {first})\n*Ada*\n\nHidden channel 2 (ID {second})\nID 71"
+      )]);
+   } else {
+      // One text, since Discord reads its cache for each.
+      let [list] = page.markup()[..] else {
+         panic!("{:?}", page.markup());
+      };
+      assert!(list.starts_with(&format!(
+         "**Hidden channel 1 (ID {first})**\n\\*Ada\\* <@70>\n\n**Hidden channel 2 (ID \
+          {second})**\nID 71 <@71>\n\n-# "
+      )));
    }
 });
 
