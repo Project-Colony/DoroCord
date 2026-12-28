@@ -1167,10 +1167,11 @@ fn wrap_scale_fade(
 /// Main-thread-owned GPUI `Entity<FieldState>` handles, lazily created on first
 /// render when `window` and `app` are live.
 struct FieldEntities {
-   url:    Option<RawEntity>,
-   secret: Option<RawEntity>,
-   code:   Option<RawEntity>,
-   search: Option<RawEntity>,
+   url:          Option<RawEntity>,
+   secret:       Option<RawEntity>,
+   code:         Option<RawEntity>,
+   search:       Option<RawEntity>,
+   theme_search: Option<RawEntity>,
 }
 
 impl FieldEntities {
@@ -1180,16 +1181,18 @@ impl FieldEntities {
          FieldSlot::Url => &mut self.url,
          FieldSlot::Code => &mut self.code,
          FieldSlot::Search => &mut self.search,
+         FieldSlot::ThemeSearch => &mut self.theme_search,
       }
    }
 }
 
 static FIELD_ENTITIES: LazyLock<Mutex<FieldEntities>> = LazyLock::new(|| {
    Mutex::new(FieldEntities {
-      url:    None,
-      secret: None,
-      code:   None,
-      search: None,
+      url:          None,
+      secret:       None,
+      code:         None,
+      search:       None,
+      theme_search: None,
    })
 });
 
@@ -1792,13 +1795,14 @@ pub fn prime_page(spec: &PageModalSpec, app: *mut c_void, window: *mut c_void) {
 }
 
 /// Which kept field entity a field draws: the modals' one-line and multiline
-/// fields, or the Sunbird page's search box.
+/// fields, or one of the Sunbird page's search boxes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FieldSlot {
    Secret,
    Url,
    Code,
    Search,
+   ThemeSearch,
 }
 
 /// A text box drawn on a page, and what it holds.
@@ -1807,19 +1811,33 @@ pub struct PageField {
    pub text:    String,
 }
 
-/// The Sunbird page's search box, which keeps its text while the page is
+/// The search box of the plugin tabs, which keeps its text while the page is
 /// closed.
 pub fn search_field(app: *mut c_void, window: *mut c_void) -> Option<PageField> {
-   const PLACEHOLDER: &str = "Search for a plugin...";
+   search_box(app, window, FieldSlot::Search, "Search for a plugin...")
+}
+
+/// The Themes tab's search box, apart from the plugin tabs' so that what was
+/// typed there hides no theme.
+pub fn theme_search_field(app: *mut c_void, window: *mut c_void) -> Option<PageField> {
+   search_box(app, window, FieldSlot::ThemeSearch, "Search for a theme...")
+}
+
+fn search_box(
+   app: *mut c_void,
+   window: *mut c_void,
+   slot: FieldSlot,
+   placeholder: &'static str,
+) -> Option<PageField> {
    let tf = FIELD_SYM.get()?;
    // SAFETY: called from the settings section's render on the GPUI main
    // thread, with its live `app` and `window`.
-   let ent = unsafe { ensure_field_entity(app, window, FieldSlot::Search, PLACEHOLDER) }?;
+   let ent = unsafe { ensure_field_entity(app, window, slot, placeholder) }?;
    // SAFETY: as above, and the field's entity is not leased while the section
    // renders.
    let text = unsafe { read_field_text(app, &ent) }.unwrap_or_default();
    // SAFETY: `ent` is the live search field's entity.
-   let element = unsafe { field_element(tf, ent, None, PLACEHOLDER) };
+   let element = unsafe { field_element(tf, ent, None, placeholder) };
    Some(PageField { element, text })
 }
 
