@@ -55,7 +55,8 @@ scenario!(says_when_invites_are_paused, |app| {
       .invites_paused()
       .allowing(1 << 5);
 
-   assert_eq!(tooltip(app, server.id()), ["1  5  Invites paused"]);
+   // A row of its own: one too long for the tooltip breaks and leaves it wide.
+   assert_eq!(tooltip(app, server.id()), ["1  5", "Invites paused"]);
    assert_eq!(tooltip(app, managed.id()), ["1  5"]);
 });
 
@@ -68,9 +69,8 @@ scenario!(starts_the_line_about_paused_invites_without_a_gap, |app| {
 
    let drawn = app.decorations(Decoration::ServerTooltip, server.id());
 
-   // It has a line of its own in a tooltip too narrow for all of it.
-   let last = drawn[0].pieces.last().expect("the tooltip has pieces");
-   assert_eq!(last.text, "Invites paused");
+   let line = drawn.last().expect("the tooltip has rows");
+   assert_eq!(line.pieces[0].text, "Invites paused");
 });
 
 scenario!(asks_again_for_a_server_joined_since, |app| {

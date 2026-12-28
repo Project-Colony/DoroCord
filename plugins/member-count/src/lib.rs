@@ -36,6 +36,7 @@ use sunbird_sdk::{
 #[derive(Clone, Copy, sunbird_sdk::Tag)]
 enum Hook {
    Tooltip,
+   Paused,
 }
 
 const ONLINE: u32 = 0xFF23A55A;
@@ -95,7 +96,7 @@ struct State {
    /// Whether a fetch is running, so tooltips opening meanwhile start none.
    fetching:   bool,
    separator:  Option<char>,
-   tooltip:    Option<Decorator>,
+   tooltip:    Vec<Decorator>,
 }
 
 thread_local! {
@@ -104,7 +105,7 @@ thread_local! {
       fetched_at: 0,
       fetching:   false,
       separator:  None,
-      tooltip:    None,
+      tooltip:    Vec::new(),
    });
 }
 
@@ -151,31 +152,41 @@ fn tooltip_row(guild: u64) -> Option<Rendered> {
          icons: Vec::new(),
       }
    };
-   // A wider gap between the parts than within each.
-   let gap = || {
-      Piece {
-         text:  "  ".to_owned(),
-         color: None,
-         icons: Vec::new(),
-      }
-   };
    let mut pieces = Vec::new();
    if let Some(online) = counts.online {
       pieces.push(icon(DOT, ONLINE));
       pieces.push(number(online, ONLINE));
-      pieces.push(gap());
-   }
-   pieces.push(icon(RING, OFFLINE));
-   pieces.push(number(members, OFFLINE));
-   if counts.paused {
-      pieces.push(gap());
+      // A wider gap between the two counts than within each.
       pieces.push(Piece {
-         text:  "Invites paused".to_owned(),
-         color: Some(PAUSED),
+         text:  "  ".to_owned(),
+         color: None,
          icons: Vec::new(),
       });
    }
+   pieces.push(icon(RING, OFFLINE));
+   pieces.push(number(members, OFFLINE));
    Some(Rendered { pieces, tint: None })
+}
+
+/// A row of its own, since the counts and it are too wide for one line of the
+/// tooltip, which stays as wide as the line was before it broke.
+fn paused_row(guild: u64) -> Option<Rendered> {
+   let paused = STATE.with_borrow(|state| {
+      state
+         .counts
+         .get(&guild)
+         .is_some_and(|counts| counts.paused && counts.members.is_some())
+   });
+   paused.then(|| {
+      Rendered {
+         pieces: vec![Piece {
+            text:  "Invites paused".to_owned(),
+            color: Some(PAUSED),
+            icons: Vec::new(),
+         }],
+         tint:   None,
+      }
+   })
 }
 
 /// The account's language, for the thousands separator.
@@ -253,8 +264,8 @@ async fn fetch(hovered: u64) -> Result<(), String> {
    STATE.with_borrow_mut(|state| {
       state.counts = counts;
       state.fetched_at = now();
-      if let Some(tooltip) = &state.tooltip {
-         tooltip.invalidate(None);
+      for row in &state.tooltip {
+         row.invalidate(None);
       }
    });
    Ok(())
@@ -273,12 +284,17 @@ struct MemberCount;
 )]
 impl Plugin for MemberCount {
    async fn init() -> Result<(), String> {
-      let decorator = decorate(Hook::Tooltip.into(), Decoration::ServerTooltip.name(), 0)?;
-      STATE.with_borrow_mut(|state| state.tooltip = Some(decorator));
+      for row in [Hook::Tooltip, Hook::Paused] {
+         let decorator = decorate(row.into(), Decoration::ServerTooltip.name(), 0)?;
+         STATE.with_borrow_mut(|state| state.tooltip.push(decorator));
+      }
       Ok(())
    }
 
-   fn render(_tag: Hook, id: u64) -> Option<Rendered> {
+   fn render(tag: Hook, id: u64) -> Option<Rendered> {
+      if matches!(tag, Hook::Paused) {
+         return paused_row(id);
+      }
       let stale = STATE.with_borrow_mut(|state| {
          // A server joined since the last fetch has no entry yet.
          let stale = !state.fetching
