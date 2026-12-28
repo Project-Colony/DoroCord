@@ -312,6 +312,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gif-provider-switcher"
+version = "0.4.1"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "gif-shuffle"
 version = "0.1.0"
 dependencies = [

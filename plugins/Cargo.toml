@@ -39,6 +39,7 @@ members  = [
   "gif-links",
   "gif-names",
   "gif-paste",
+  "gif-provider-switcher",
   "gif-shuffle",
   "global-badges",
   "hide-composer-buttons",
