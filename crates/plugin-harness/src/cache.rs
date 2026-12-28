@@ -248,7 +248,8 @@ impl Row {
    }
 }
 
-/// Replaces the cache at `database` with `rows`.
+/// Replaces the cache at `database` with `rows`, the last of those that share a
+/// key.
 pub fn write(database: &Path, rows: &[Row]) -> rusqlite::Result<()> {
    let mut cache = Connection::open(database)?;
    let all = cache.transaction()?;
@@ -261,7 +262,10 @@ pub fn write(database: &Path, rows: &[Row]) -> rusqlite::Result<()> {
    }
    for Row(table, key, value) in rows {
       all.execute(
-         &format!("INSERT INTO {} (k, v) VALUES (?1, ?2)", table.name()),
+         &format!(
+            "INSERT OR REPLACE INTO {} (k, v) VALUES (?1, ?2)",
+            table.name()
+         ),
          (key, value),
       )?;
    }

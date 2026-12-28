@@ -729,6 +729,7 @@ pub enum Event {
    Ready,
    ReadySupplemental,
    ChannelCreate,
+   GuildCreate,
    VoiceStateUpdateBatch,
    StreamCreate,
    StreamDelete,
@@ -737,6 +738,7 @@ pub enum Event {
    MessageUpdate,
    MessageDelete,
    GuildMemberUpdate,
+   RelationshipRemove,
    VoiceStateUpdate,
 }
 
@@ -746,6 +748,7 @@ impl Event {
          Self::Ready => "READY",
          Self::ReadySupplemental => "READY_SUPPLEMENTAL",
          Self::ChannelCreate => "CHANNEL_CREATE",
+         Self::GuildCreate => "GUILD_CREATE",
          Self::VoiceStateUpdateBatch => "VOICE_STATE_UPDATE_BATCH",
          Self::StreamCreate => "STREAM_CREATE",
          Self::StreamDelete => "STREAM_DELETE",
@@ -754,6 +757,7 @@ impl Event {
          Self::MessageUpdate => "MESSAGE_UPDATE",
          Self::MessageDelete => "MESSAGE_DELETE",
          Self::GuildMemberUpdate => "GUILD_MEMBER_UPDATE",
+         Self::RelationshipRemove => "RELATIONSHIP_REMOVE",
          Self::VoiceStateUpdate => "VOICE_STATE_UPDATE",
       }
    }
@@ -2276,6 +2280,21 @@ impl App {
    pub fn cache_message(&self, message: &Message) {
       let (key, value) = message.cache_entry();
       RECORDER.discord(|discord| discord.cached.insert(key, value));
+   }
+
+   /// Puts `value` under `key` in `table` of the cache, over the row the
+   /// harness would write there, for fields it does not keep.
+   ///
+   /// # Panics
+   ///
+   /// When the harness writes no such table.
+   pub fn cache_row(&self, table: &str, key: &str, value: &serde_json::Value) {
+      let table = crate::cache::Table::ALL
+         .into_iter()
+         .find(|known| known.name() == table)
+         .unwrap_or_else(|| panic!("the harness has no table {table}"));
+      let row = (table, key.to_owned(), value.to_string().into_bytes());
+      RECORDER.discord(|discord| discord.written.push(row));
    }
 
    /// Simulates Discord saving a message just after the next message query.

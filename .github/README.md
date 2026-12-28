@@ -101,9 +101,9 @@ Other `.theme.css` files and ZIP themes can be imported from a link or a file. [
 
 </div>
 
-The Plugins page lists every plugin of the latest release that runs on your system: 89 on Linux x86-64, 93 on Windows x86-64 and about 80 elsewhere, as of 0.6.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
+The Plugins page lists every plugin of the latest release that runs on your system: 99 on Linux x86-64, 103 on Windows x86-64 and about 90 elsewhere, as of 0.8.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
 
-DoroCord's releases leave out two of Sunbird's plugins: `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for phones only.
+DoroCord's releases leave out four of Sunbird's plugins: `global-badges`, which contacts badges.equicord.org when it starts, `no-haptics`, which is for phones only, and `mention-avatars` and `show-all-message-buttons`, which need native libraries that DoroCord does not build. `platform-indicators` is there without its badges on profiles: they need a hook that could let an embed learn your IP address.
 
 ## Installation
 
@@ -119,7 +119,7 @@ The script lists Discord Phoenix builds, starting with the one DoroCord is teste
 
 Discord goes into `~/.local/opt/discord-phoenix` and the launcher into `~/.local/share/dorocord`. The app menu gets DoroCord, the one to open, and DoroCord (access gate only), which starts Discord without plugins or themes in case DoroCord crashes on a new Discord build. `~/.local/bin/dorocord` links to the launcher when nothing else has that name. Run the command again to switch builds.
 
-To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. It removes the Discord folder, removes the launcher if it starts that Discord, and keeps your Discord login.
+To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. It removes the Discord folder, removes the launcher if it starts that Discord, and keeps your Discord login. The settings and [what plugins saved](#privacy) stay as well.
 
 ### Windows
 
@@ -138,7 +138,7 @@ With no Discord Phoenix, it offers to install one into `%LOCALAPPDATA%\DiscordPh
 
 </details>
 
-To uninstall, quit Discord, press Win+R and run `"%LOCALAPPDATA%\DoroCord\dorocord.exe" --uninstall`. It removes DoroCord and its shortcuts and keeps Discord Phoenix. Then delete the `%LOCALAPPDATA%\DoroCord` folder, which still holds the launcher.
+To uninstall, quit Discord, press Win+R and run `"%LOCALAPPDATA%\DoroCord\dorocord.exe" --uninstall`. It removes DoroCord and its shortcuts and keeps Discord Phoenix. Then delete the `%LOCALAPPDATA%\DoroCord` folder, which still holds the launcher. The settings and [what plugins saved](#privacy) stay with Discord's data.
 
 ### macOS
 
@@ -150,7 +150,7 @@ curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/d
 
 It puts a DoroCord app in `/Applications`, or in `~/Applications` when you can't write there. The app starts a copy of Discord with DoroCord in it, since macOS lets nothing be added to an app Discord signed. Discord's own app stays as it is. The copy is not signed by Discord, so it may ask for your keychain password and for you to sign in once.
 
-To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`.
+To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. The settings and [what plugins saved](#privacy) stay with Discord's data.
 
 ### If you have Sunbird
 
@@ -223,6 +223,18 @@ DoroCord contacts:
 
 Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address.
 
+`gif-provider-switcher` contacts Tenor or Giphy, whichever you pick, when you open the GIF picker and while you type in it. They get your IP address, Discord's language and what you type, and host the GIFs you see. Discord gets the searches too, as it does without the plugin. Tenor is the default, and picking Klipy leaves Discord's own results in place.
+
+`reviewdb` asks manti.vendicated.dev for the reviews of the people whose reviews you open, by their Discord ID. Pictures in reviews load without a click from the sites that host them, which then see your IP address. If you log in to ReviewDB with your Discord account, that site knows who you are, gets the reviews, votes, reports and blocks you make, and is asked for new reviews each time Discord starts. "New review notices" in the plugin's settings turns that last request off. Press Log out before you remove the plugin, since the login otherwise stays on this device. To end ReviewDB's access to your account, remove it under Authorized Apps in Discord's settings.
+
+Some plugins keep messages or names on this device:
+
+- `message-logger` keeps deleted messages and earlier versions of edited ones, other people's included. "Keep history across restarts" is off by default, and the plugin then forgets them when Discord closes. The deleted messages stay in Discord's own cache all the same, also after a restart, unless you turn the plugin off before you close Discord. With the setting on, the plugin saves its history in a database for 30 days, counted only while it is on. You can change that number, and 0 means no limit. Turning the setting off or pressing "Clear saved history" erases it.
+- `keyword-notify` keeps the last 50 matches with the start of each message, until you press "Matches" in its settings.
+- `relationship-notifier` keeps the names of your friends, servers and group chats while "While Discord was closed" is on, as it is by default, and its last 50 alerts.
+
+Removing a plugin or uninstalling DoroCord deletes none of this. The files are in the `sunbird` folder: `storage/<plugin>.json` for each plugin, and `databases` for message-logger's history. Delete them while Discord is closed.
+
 The Linux and macOS launchers make no network request when they start Discord. No file in a release names a Sunbird server: the release build fails when one does (`colony/guard.sh`).
 
 ## Code signing policy
@@ -272,6 +284,21 @@ sh ../DoroCord/colony/guard.sh *
 DoroCord and Sunbird are both under the European Union Public Licence 1.2, in [LICENSE](../LICENSE). The mod, its runtime and most of its plugins are the work of [Sunbird](https://github.com/sunbird-tools/sunbird)'s contributors. DoroCord started from Sunbird v0.8.1 and merges its later versions.
 
 The background drawer in `crates/shader-background` comes from the `shader-background` plugin in [sunbird-tools/plugins](https://github.com/sunbird-tools/plugins) v0.3.0, written by acasamit and mantikafasi under the same licence.
+
+Ten plugins come from commit [fe0ac3d](https://github.com/sunbird-tools/plugins/tree/fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417) of that repository, also under the same licence. The top of each plugin's `src/lib.rs` says what DoroCord changed:
+
+| Plugin | Authors |
+|---|---|
+| `fakenitro` | mantikafasi |
+| `gif-provider-switcher` | MLB-11, Lunascape, V |
+| `keyword-notify` | faukah, amaanq |
+| `message-logger` | amaanq |
+| `permissions-viewer` | yuax |
+| `platform-indicators` | yuax |
+| `relationship-notifier` | acasamit |
+| `reviewdb` | mantikafasi |
+| `role-color-everywhere` | 403Denied, nrmu, KingFish, lewisakura, AutumnVN, Kyuuhachi, jamesbt365 (Vencord) |
+| `server-details` | TheKingOppaiDragon, after DevilBro's ServerDetails for BetterDiscord |
 
 The Colony themes put the palettes of [Colony](https://github.com/Project-Colony/colony), another Project Colony app, on Discord. They started as other people's colour themes:
 
