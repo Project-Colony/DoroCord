@@ -210,12 +210,13 @@ fn paused(guild: &Value) -> bool {
 
 /// Every server's counts from `/users/@me/guilds`, one request per
 /// [`PAGE`] servers, so the first tooltip draws both counts together and the
-/// rest draw at once.
-async fn fetch() -> Result<(), String> {
+/// rest draw at once. A `hovered` server Discord leaves out gets an entry with
+/// no counts, so its tooltip doesn't ask on every draw.
+async fn fetch(hovered: u64) -> Result<(), String> {
    if STATE.with_borrow(|state| state.separator.is_none()) {
       localize().await;
    }
-   let mut counts = HashMap::new();
+   let mut counts = HashMap::from([(hovered, Counts::default())]);
    let mut after = String::new();
    loop {
       let res = get(format!("/users/@me/guilds?with_counts=true&limit={PAGE}{after}"))
@@ -262,7 +263,7 @@ struct MemberCount;
    grants: [discord_read, gateway],
    description: "Shows how many members a server has, how many are online and whether its invites are \
                  paused, in its tooltip in the server list",
-   version: "1.2.0",
+   version: "1.2.1",
    author: "acasamit, MotherSphere, paused invites based on Vencord's ShowHiddenThings by Dolfies",
    tags: Hook,
 )]
@@ -275,7 +276,10 @@ impl Plugin for MemberCount {
 
    fn render(_tag: Hook, id: u64) -> Option<Rendered> {
       let stale = STATE.with_borrow_mut(|state| {
-         let stale = !state.fetching && now().saturating_sub(state.fetched_at) > FRESH_MS;
+         // A server joined since the last fetch has no entry yet.
+         let stale = !state.fetching
+            && (!state.counts.contains_key(&id)
+               || now().saturating_sub(state.fetched_at) > FRESH_MS);
          state.fetching |= stale;
          stale
       });
@@ -285,8 +289,8 @@ impl Plugin for MemberCount {
       tooltip_row(id)
    }
 
-   async fn deferred(_tag: Hook, _id: u64) {
-      if let Err(err) = fetch().await {
+   async fn deferred(_tag: Hook, id: u64) {
+      if let Err(err) = fetch(id).await {
          write(Level::Warn, &format!("member-count: {err}"));
       }
       STATE.with_borrow_mut(|state| state.fetching = false);

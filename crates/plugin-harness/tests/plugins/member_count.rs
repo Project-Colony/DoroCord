@@ -58,3 +58,19 @@ scenario!(says_when_invites_are_paused, |app| {
    assert_eq!(tooltip(app, server.id()), ["1  5  Invites paused"]);
    assert_eq!(tooltip(app, managed.id()), ["1  5"]);
 });
+
+scenario!(asks_again_for_a_server_joined_since, |app| {
+   let server = app.server().population(12_345, 678);
+   assert_eq!(tooltip(app, server.id()), ["678  12,345"]);
+
+   let joined = app.server().population(50, 5);
+
+   assert_eq!(tooltip(app, joined.id()), ["5  50"]);
+});
+
+scenario!(asks_once_for_a_server_discord_does_not_list, |app| {
+   assert!(tooltip(app, 70).is_empty());
+   assert!(tooltip(app, 70).is_empty());
+
+   assert_eq!(app.raw_requests().len(), 1);
+});
