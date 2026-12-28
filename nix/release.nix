@@ -203,7 +203,7 @@ let
     root = ../.;
     fileset = lib.fileset.unions [
       ../scripts/sunbird-linux.sh
-      ../scripts/sunbird-macos.sh
+      ../scripts/dorocord-macos.sh
       ../scripts/install-discord.sh
       (lib.fileset.fileFilter (file: lib.hasPrefix "frida-" file.name) ../web/plugins)
     ];

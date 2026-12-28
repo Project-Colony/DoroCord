@@ -40,9 +40,13 @@ pub fn start() {
    if RUNNING.swap(true, Ordering::AcqRel) {
       return;
    }
-   let _ = std::thread::Builder::new()
+   if let Err(err) = std::thread::Builder::new()
       .name("sunbird-recovery".to_owned())
-      .spawn(run);
+      .spawn(run)
+   {
+      RUNNING.store(false, Ordering::Release);
+      log::warn!("recovery: {err}");
+   }
 }
 
 fn run() {
@@ -140,6 +144,16 @@ pub fn restart() -> Result<(), String> {
    let launcher = phoenix_ui_desktop::launcher().ok_or("the DoroCord launcher is not installed")?;
    spawn_after_exit(&launcher, std::process::id())
       .map_err(|err| format!("{}: {err}", launcher.display()))?;
+   // `exit` runs every library's exit handlers while Discord's other threads
+   // still draw. NVIDIA's driver frees what they draw with, so Discord crashed
+   // and its window hung until the core was written.
+   #[cfg(target_os = "linux")]
+   {
+      crate::safe_mode::clean_exit();
+      // SAFETY: ends the process at once and touches none of its memory.
+      unsafe { libc::_exit(0) }
+   }
+   #[cfg(not(target_os = "linux"))]
    std::process::exit(0);
 }
 
@@ -171,7 +185,8 @@ fn spawn_after_exit(launcher: &Path, pid: u32) -> std::io::Result<()> {
       .args(["-c", script, "_"])
       .arg(pid.to_string())
       .arg(launcher)
-      .env_remove("LD_PRELOAD")
+      // `LD_PRELOAD` stays: the loader already took itself out, so what is left
+      // is the user's own, which the launcher keeps as on the first start.
       .env_remove("DYLD_INSERT_LIBRARIES")
       .stdin(Stdio::null())
       .stdout(Stdio::null())
@@ -218,7 +233,7 @@ const LAUNCHER: &str = "dorocord-windows-aarch64.exe";
 #[cfg(target_os = "linux")]
 const LAUNCHER: &str = "dorocord-linux.sh";
 #[cfg(target_os = "macos")]
-const LAUNCHER: &str = "sunbird-macos.sh";
+const LAUNCHER: &str = "dorocord-macos.sh";
 
 #[cfg(windows)]
 fn replace_launcher(_home: &Path, launcher: &Path, expected: u32) -> Result<bool, String> {
@@ -248,12 +263,12 @@ fn replace_launcher(home: &Path, launcher: &Path, expected: u32) -> Result<bool,
       return Ok(false);
    }
    let script = if cfg!(target_os = "macos") {
-      // Sunbird.app in /Applications belongs to the admin who installed it.
+      // DoroCord.app in /Applications belongs to the admin who installed it.
       let contents = launcher.join("Contents");
       if !writable(&contents) || !writable(&contents.join("MacOS")) {
          return Ok(false);
       }
-      contents.join("MacOS/sunbird")
+      contents.join("MacOS/dorocord")
    } else {
       // A distribution's package owns its launcher.
       if !launcher.parent().is_some_and(writable) {
@@ -301,7 +316,7 @@ fn writable(dir: &Path) -> bool {
    })
 }
 
-/// `key`'s value in a launcher `sunbird-{linux,macos}.sh` generated, where
+/// `key`'s value in a launcher `dorocord-{linux,macos}.sh` generated, where
 /// it is written single-quoted, with `'\''` for each quote inside.
 #[cfg(any(unix, test))]
 pub fn script_value(script: &str, key: &str) -> Option<String> {
@@ -405,7 +420,7 @@ fn swap(dest: &Path, bytes: &[u8]) -> Result<(), String> {
    swap_in(dest, bytes, |_| Ok(()))
 }
 
-/// Signed ad hoc like `sunbird-macos.sh` leaves it, or dyld refuses it.
+/// Signed ad hoc like `dorocord-macos.sh` leaves it, or dyld refuses it.
 #[cfg(target_os = "macos")]
 fn swap(dest: &Path, bytes: &[u8]) -> Result<(), String> {
    swap_in(dest, bytes, |tmp| {
@@ -470,8 +485,8 @@ mod tests {
          Some("https://assets.sunbird.tools")
       );
       let macos = "#!/bin/sh\nhome='/Users/a/Library/Application \
-                   Support/Sunbird'\ndiscord='/Applications/Discord \
-                   Phoenix.app'\ncopy=\"$home/Sunbird.app\"\n      source=$discord\n";
+                   Support/DoroCord'\ndiscord='/Applications/Discord \
+                   Phoenix.app'\ncopy=\"$home/DoroCord.app\"\n      source=$discord\n";
       assert_eq!(
          super::script_value(macos, "discord").as_deref(),
          Some("/Applications/Discord Phoenix.app")

@@ -126,7 +126,7 @@ fn write_streak(streak: u32) {
 }
 
 /// A process that exits on its own ended well, however early.
-extern "C" fn clean_exit() {
+pub extern "C" fn clean_exit() {
    write_streak(0);
 }
 
