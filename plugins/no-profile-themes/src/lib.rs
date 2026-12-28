@@ -38,6 +38,7 @@ struct Options {
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
 enum Hook {
    Rewrite,
+   Ready,
    ReadSelf,
 }
 
@@ -80,7 +81,19 @@ fn strip(json: &Value) {
       .keep_own
       .then(|| SELF.with_borrow(|own| *own))
       .flatten();
-   json.remove_deep(&THEMING.map(str::to_owned), keep);
+   // A message's `member` is its author's and has no id to tell so.
+   let author = json
+      .get("author")
+      .and_then(|author| author.get("id")?.unsigned());
+   let member = json
+      .get("member")
+      .filter(|_| keep.is_some() && author == keep)
+      .map(|member| member.to_text());
+   if json.remove_deep(&THEMING.map(str::to_owned), keep)
+      && let Some(member) = member
+   {
+      json.set("member", &member);
+   }
 }
 
 struct NoProfileThemes;
@@ -88,7 +101,7 @@ struct NoProfileThemes;
 #[sunbird_sdk::plugin(
       grants: [rewrite, discord_write],
    description: "Strips profile themes, effects, avatar decorations, and name styles",
-   version: "0.3.0",
+   version: "0.3.1",
    author: "amaanq",
    tags: Hook,
    settings: Options,
@@ -106,6 +119,8 @@ impl Plugin for NoProfileThemes {
          let hook = intercept(Hook::Rewrite.into(), name, all)?;
          hooks.push(hook);
       }
+      // Phones never pass READY through the gateway.
+      hooks.extend(intercept(Hook::Ready.into(), Event::Ready.name(), all).ok());
       let read_self = subscribe(Hook::ReadSelf.into(), Event::ReadySupplemental.name(), all)?;
       hooks.push(read_self);
       HOOKS.set(hooks);
@@ -118,13 +133,28 @@ impl Plugin for NoProfileThemes {
             method:   Some(Method::Get),
             endpoint: Api::Messages.into(),
          }),
+         intercept_responses(Hook::Rewrite.into(), &Route {
+            method:   Some(Method::Get),
+            endpoint: Api::Pins.into(),
+         }),
+         intercept_responses(Hook::Rewrite.into(), &Route {
+            method:   None,
+            endpoint: Api::Search.into(),
+         }),
       ];
       INTERCEPTORS.set(interceptors);
       Ok(())
    }
 
-   fn rewrite(_tag: Hook, payload: &Payload) -> rewrite_handler::Verdict {
-      strip(&payload.json());
+   fn rewrite(tag: Hook, payload: &Payload) -> rewrite_handler::Verdict {
+      let json = payload.json();
+      if tag != Hook::Ready || !Options::load().keep_own {
+         strip(&json);
+      } else if let Some(users) = json.get("users") {
+         // The rest is the account's own, and `merged_members` have no id to
+         // tell so.
+         strip(&users);
+      }
       rewrite_handler::Verdict::Keep
    }
 
