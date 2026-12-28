@@ -252,6 +252,37 @@ fn set_ignored(id: u64, on: bool) -> bool {
    })
 }
 
+/// `id` and the other ID it goes by in a 1-on-1 DM: the menu ignores its person
+/// and the command its channel.
+async fn same_dm(id: u64) -> Vec<u64> {
+   let query = format!(
+      "WITH dms AS (SELECT CAST(json_extract(CAST(v AS TEXT), '$.id') AS TEXT) AS dm, \
+       CAST(json_extract(CAST(v AS TEXT), '$.recipient_ids[0]') AS TEXT) AS person FROM channels \
+       WHERE json_extract(CAST(v AS TEXT), '$.type') = 1) SELECT CASE dm WHEN '{id}' THEN person \
+       ELSE dm END FROM dms WHERE '{id}' IN (dm, person)"
+   );
+   let rows = match sql(query, Vec::new()).await {
+      Ok(rows) => rows.rows,
+      Err(err) => {
+         write(Level::Warn, &format!("ignore-calls: reading a DM: {err}"));
+         Vec::new()
+      },
+   };
+   let other = rows.iter().filter_map(|row| {
+      match row.first() {
+         Some(stores::Cell::Text(id)) => id.parse().ok(),
+         _ => None,
+      }
+   });
+   std::iter::once(id).chain(other).collect()
+}
+
+/// Takes every one of `ids` off both lists, false when that couldn't be saved.
+fn stop_ignoring(ids: &[u64]) -> bool {
+   ids.iter()
+      .fold(true, |saved, &id| set_ignored(id, false) && saved)
+}
+
 async fn named(id: u64) -> String {
    let query = format!(
       "WITH people AS (SELECT k, coalesce(json_extract(CAST(v AS TEXT), '$.global_name'), \
@@ -274,10 +305,13 @@ async fn named(id: u64) -> String {
    }
 }
 
-/// What else still silences calls once the saved list no longer does.
-fn still_silenced() -> &'static str {
-   if Options::load().all {
+/// What else still silences calls once the saved list no longer has `ids`.
+fn still_silenced(ids: &[u64]) -> &'static str {
+   let options = Options::load();
+   if options.all {
       ". Ignore every call is still on"
+   } else if typed_ids(&options.ids).iter().any(|id| ids.contains(id)) {
+      ". The ID is still in the plugin's settings"
    } else {
       ""
    }
@@ -427,7 +461,7 @@ struct IgnoreCalls;
    settings: Options,
    grants: [rewrite],
    description: "Silences incoming calls from people or DMs you pick, or every call",
-   version: "0.2.0",
+   version: "0.2.1",
    author: "Prarambha369, rainyyyz, based on Equicord's IgnoreCalls by TheArmagan and thororen",
 )]
 impl Plugin for IgnoreCalls {
@@ -627,20 +661,25 @@ impl Plugin for IgnoreCalls {
             Outcome::Reply(format!(
                "Cleared the ignore list, {count} removed{}{}",
                unsaved(saved),
-               still_silenced()
+               still_silenced(&[])
             ))
          },
          _ => {
             match (place.guild, place.channel) {
                (None, Some(channel)) => {
-                  let now = !ignored(channel);
-                  let saved = set_ignored(channel, now);
+                  let ids = same_dm(channel).await;
+                  let now = !ids.iter().any(|&id| ignored(id));
+                  let saved = if now {
+                     set_ignored(channel, true)
+                  } else {
+                     stop_ignoring(&ids)
+                  };
                   let reply = if now {
                      "Added this DM to the ignore list, so its calls won't ring"
                   } else {
                      "Took this DM off the ignore list"
                   };
-                  let after = if now { "" } else { still_silenced() };
+                  let after = if now { "" } else { still_silenced(&ids) };
                   Outcome::Reply(format!("{reply}{}{after}", unsaved(saved)))
                },
                _ => Outcome::Reply("Open a DM or group DM to ignore its calls".to_owned()),
@@ -693,11 +732,12 @@ impl Plugin for IgnoreCalls {
             }
          },
          (Hook::Unignore, _) => {
-            let saved = set_ignored(id, false);
+            let ids = same_dm(id).await;
+            let saved = stop_ignoring(&ids);
             format!(
                "Took {whom} off the ignore list{}{}",
                unsaved(saved),
-               still_silenced()
+               still_silenced(&ids)
             )
          },
          _ => return,

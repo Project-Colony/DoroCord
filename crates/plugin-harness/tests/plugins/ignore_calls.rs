@@ -262,3 +262,50 @@ scenario!(offers_a_group_discord_has_not_cached, |app| {
    app.gateway_json(Event::ChannelCreate, &made);
    assert!(rows[0].shown_on(groups[1]));
 });
+
+scenario!(stops_ignoring_a_person_from_their_dm, |app| {
+   if matches!(app.host(), Host::Android | Host::Ios) {
+      return;
+   }
+   app.change(Change::SignedIn);
+   let caller = app.user();
+   let dm = app.dm_with(caller).open();
+   app.user_actions()[0].press_row(0, caller);
+
+   drop(app.command("ignorecalls", ""));
+
+   assert_eq!(app.toasts()[1..], ["Took this DM off the ignore list"]);
+   assert!(app.called(dm, caller));
+});
+
+scenario!(stops_ignoring_a_dm_from_the_menu_on_its_person, |app| {
+   if matches!(app.host(), Host::Android | Host::Ios) {
+      return;
+   }
+   app.change(Change::SignedIn);
+   let caller = app.user();
+   let dm = app.dm_with(caller).open();
+   drop(app.command("ignorecalls", ""));
+   let rows = app.user_actions();
+   rows[0].press_row(0, caller);
+
+   rows[2].press(caller);
+
+   assert_eq!(app.toasts()[2..], ["Took them off the ignore list"]);
+   assert!(app.called(dm, caller));
+});
+
+scenario!(says_when_the_settings_still_list_an_id, |app| {
+   app.change(Change::SignedIn);
+   let caller = app.user();
+   let _dm = app.dm_with(caller).open();
+   app.setting("ids").text(&caller.id().to_string());
+
+   drop(app.command("ignorecalls", ""));
+   drop(app.command("ignorecalls", ""));
+
+   assert_eq!(
+      app.toasts()[1],
+      "Took this DM off the ignore list. The ID is still in the plugin's settings"
+   );
+});
