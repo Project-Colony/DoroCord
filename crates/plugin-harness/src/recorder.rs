@@ -76,6 +76,7 @@ use phoenix_runtime::{
       MobileSlot,
       MobileTweak,
    },
+   decoration_number,
    discord::{
       Authorization,
       DiscordError,
@@ -141,6 +142,8 @@ struct State {
    banners:  Vec<(String, String)>,
    /// The themes and fonts the plugins have on.
    looks:    Vec<(u64, Look)>,
+   /// The pictures the plugins named, by the number that stands for each.
+   named:    BTreeMap<u64, String>,
    sounds:   Vec<(u64, String, SoundSource)>,
    imported: Vec<String>,
    file:     Option<Result<bool, UiRefusal>>,
@@ -327,6 +330,7 @@ impl Recorder {
             draft:    String::new(),
             banners:  Vec::new(),
             looks:    Vec::new(),
+            named:    BTreeMap::new(),
             sounds:   Vec::new(),
             imported: Vec::new(),
             file:     None,
@@ -542,6 +546,10 @@ impl Recorder {
 
    pub fn looks(&self) -> Vec<Look> {
       self.with(|state| state.looks.iter().map(|(_, look)| look.clone()).collect())
+   }
+
+   pub fn named(&self, number: u64) -> Option<String> {
+      self.with(|state| state.named.get(&number).cloned())
    }
 
    pub fn banners(&self) -> Vec<(String, String)> {
@@ -1007,7 +1015,10 @@ impl Platform for Recorder {
    fn unmount(&self, id: u64) {
       record(format!("unmount {id:?}"));
       self.free(&format!("button {id}"));
-      self.with(|state| state.icons.retain(|(held, ..)| *held != id));
+      self.with(|state| {
+         state.icons.retain(|(held, ..)| *held != id);
+         state.buttons.retain(|(.., held)| *held != id);
+      });
    }
 
    fn remove_shortcut(&self, id: u64) {
@@ -1110,7 +1121,12 @@ impl Platform for Recorder {
    fn drop_look(&self, id: u64) {
       record(format!("drop_look {id:?}"));
       self.free(&format!("look {id}"));
-      self.with(|state| state.looks.retain(|(known, _)| *known != id));
+      self.with(|state| {
+         state.looks.retain(|(known, _)| *known != id);
+         if state.looks.is_empty() {
+            state.named.clear();
+         }
+      });
    }
 
    fn action_removed(&self, action: &WasmAction) {
@@ -1355,6 +1371,17 @@ impl Platform for Recorder {
       self.keep(format!("look {id}"));
       self.with(|state| state.looks.push((id, look.clone())));
       Ok(())
+   }
+
+   fn name_decoration(&self, look: u64, name: &str) -> bool {
+      record(format!("name_decoration {look:?} {name}"));
+      self.with(|state| {
+         let on = state.looks.iter().any(|(id, _)| *id == look);
+         if on {
+            state.named.insert(decoration_number::of(name), name.to_owned());
+         }
+         on
+      })
    }
 
    fn open_themes_folder(&self) -> Result<(), LookError> {

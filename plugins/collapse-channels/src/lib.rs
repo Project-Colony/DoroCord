@@ -1,4 +1,7 @@
-use std::cell::RefCell;
+use std::{
+   cell::RefCell,
+   thread::LocalKey,
+};
 
 use exports::sunbird::plugin::ui_handler::Event;
 use sunbird::plugin::{
@@ -38,7 +41,9 @@ struct Options {
    #[setting(
       key = "button",
       title = "Button in the channel header",
-      description = "Next to the member list button",
+      description = "Next to the member list button. While the list is collapsed there is one \
+                     under Home in the server list too, for Friends and other pages without that \
+                     header",
       default = true
    )]
    button:   bool,
@@ -53,24 +58,30 @@ struct Options {
    remember: bool,
 }
 
-/// The header button and the mount that keeps it drawn.
-struct HeaderButton {
+/// A button and the mount that keeps it drawn.
+struct Placed {
    node:     Node,
    _mounted: Mounted,
 }
 
 thread_local! {
    static COLLAPSED: RefCell<Option<Held>> = const { RefCell::new(None) };
-   static BUTTON: RefCell<Option<HeaderButton>> = const { RefCell::new(None) };
+   static BUTTON: RefCell<Option<Placed>> = const { RefCell::new(None) };
+   /// The way back on Friends and other pages without a channel header, there
+   /// only while the list is collapsed.
+   static BACK: RefCell<Option<Placed>> = const { RefCell::new(None) };
    static SHORTCUT: RefCell<Option<Mounted>> = const { RefCell::new(None) };
 }
 
 fn look(collapsed: bool) -> Component {
-   let (icon, label) = if collapsed {
-      ("PanelClosed", "Show Channel List")
+   if collapsed {
+      button("PanelClosed", "Show Channel List")
    } else {
-      ("PanelOpen", "Hide Channel List")
-   };
+      button("PanelOpen", "Hide Channel List")
+   }
+}
+
+fn button(icon: &str, label: &str) -> Component {
    Component::Button(Button {
       label:    label.to_owned(),
       icon:     Some(Icon::Mana(icon.to_owned())),
@@ -80,7 +91,7 @@ fn look(collapsed: bool) -> Component {
    })
 }
 
-fn collapse(on: bool, remember: bool) {
+fn collapse(on: bool, options: &Options) {
    let collapsed = COLLAPSED.with_borrow_mut(|held| {
       match (on, held.is_some()) {
          (true, false) => {
@@ -99,7 +110,12 @@ fn collapse(on: bool, remember: bool) {
          let _ = button.node.update(&look(collapsed));
       }
    });
-   let stored = if collapsed && remember { "true" } else { "false" };
+   sync_buttons(options.button);
+   let stored = if collapsed && options.remember {
+      "true"
+   } else {
+      "false"
+   };
    if let Err(err) = storage::set(STORED, stored) {
       write(Level::Warn, &format!("saving {STORED}: {}", err.name()));
    }
@@ -107,28 +123,48 @@ fn collapse(on: bool, remember: bool) {
 
 fn toggle() {
    let collapsed = COLLAPSED.with_borrow(Option::is_some);
-   collapse(!collapsed, Options::load().remember);
+   collapse(!collapsed, &Options::load());
 }
 
-fn sync_button(on: bool) {
-   if !on {
-      BUTTON.set(None);
-      return;
-   }
-   if BUTTON.with_borrow(Option::is_some) {
-      return;
-   }
+fn sync_buttons(on: bool) {
    let collapsed = COLLAPSED.with_borrow(Option::is_some);
-   let mounted = Node::create(0, &look(collapsed))
-      .and_then(|node| Ok((mount(Slot::HeaderActions.name(), &node)?, node)));
+   sync_button(&BUTTON, on, Slot::HeaderActions, &look(collapsed));
+   // The server list draws no icon and is 48 px wide.
+   sync_button(
+      &BACK,
+      on && collapsed,
+      Slot::ServerList,
+      &button("PanelClosed", "Show List"),
+   );
+}
+
+fn sync_button(
+   held: &'static LocalKey<RefCell<Option<Placed>>>,
+   on: bool,
+   slot: Slot,
+   look: &Component,
+) {
+   if !on {
+      held.set(None);
+      return;
+   }
+   if held.with_borrow(Option::is_some) {
+      return;
+   }
+   let mounted = Node::create(0, look).and_then(|node| Ok((mount(slot.name(), &node)?, node)));
    match mounted {
       Ok((mounted, node)) => {
-         BUTTON.set(Some(HeaderButton {
+         held.set(Some(Placed {
             node,
             _mounted: mounted,
          }));
       },
-      Err(err) => write(Level::Info, &format!("no header button: {}", err.name())),
+      Err(err) => {
+         write(
+            Level::Info,
+            &format!("no {} button: {}", slot.name(), err.name()),
+         )
+      },
    }
 }
 
@@ -159,7 +195,7 @@ struct CollapseChannels;
    settings: Options,
    grants: [],
    description: "Collapses the channel list to the server rail and brings it back, from a header button or a shortcut",
-   version: "0.2.1",
+   version: "0.2.2",
    author: "mynameistito",
    enabled: false,
 )]
@@ -167,16 +203,16 @@ impl Plugin for CollapseChannels {
    async fn init() -> Result<(), String> {
       let options = Options::load();
       if options.remember && storage::get(STORED).as_deref() == Some("true") {
-         collapse(true, true);
+         collapse(true, &options);
       }
-      sync_button(options.button);
+      sync_buttons(options.button);
       sync_shortcut(options.shortcut);
       Ok(())
    }
 
    async fn setting_changed(key: OptionsKey, options: Options) {
       match key {
-         OptionsKey::Button => sync_button(options.button),
+         OptionsKey::Button => sync_buttons(options.button),
          OptionsKey::Shortcut => sync_shortcut(options.shortcut),
          OptionsKey::Remember => {
             let collapsed = COLLAPSED.with_borrow(Option::is_some);

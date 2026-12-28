@@ -1006,6 +1006,13 @@ impl Received {
       Some(&worn.asset)
    }
 
+   /// The product number of that decoration, without which Discord draws none.
+   #[must_use]
+   pub fn decoration_number(&self) -> Option<u64> {
+      let worn = self.author.avatar_decoration_data.as_ref()?;
+      worn.sku_id.as_ref()?.parse().ok()
+   }
+
    /// Its author's avatar still has its decoration.
    #[must_use]
    pub const fn decorated(&self) -> bool {
@@ -1123,7 +1130,8 @@ struct Snapshot {
 
 #[derive(Serialize, Deserialize)]
 struct AvatarDecoration {
-   asset: String,
+   asset:  String,
+   sku_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1240,7 +1248,8 @@ impl Message {
    #[must_use]
    pub fn decorated(mut self) -> Self {
       self.author.frame = Some(AvatarDecoration {
-         asset: "a_sparkles".to_owned(),
+         asset:  "a_sparkles".to_owned(),
+         sku_id: Some("1144058844004233369".to_owned()),
       });
       self
    }
@@ -1626,6 +1635,12 @@ impl App {
       }
    }
 
+   /// Whether the plugin has a button in `slot`.
+   #[must_use]
+   pub fn has_button(&self, slot: MountSlot) -> bool {
+      RECORDER.button(slot).is_some()
+   }
+
    /// A new server the account is in, with no channels.
    #[must_use]
    pub fn server(&self) -> Server {
@@ -1976,6 +1991,13 @@ impl App {
    #[must_use]
    pub fn looks(&self) -> Vec<Look> {
       RECORDER.looks()
+   }
+
+   /// The picture `number` stands for, of those the plugin named since it
+   /// started.
+   #[must_use]
+   pub fn named_decoration(&self, number: u64) -> Option<String> {
+      RECORDER.named(number)
    }
 
    /// The page the plugin has open.
