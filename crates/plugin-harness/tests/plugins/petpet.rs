@@ -61,8 +61,10 @@ fn accepting(app: &App, status: u16) -> Channel {
    channel
 }
 
+/// Runs `/petpet` on what the first of `options` holds.
 fn pet(app: &App, options: Vec<Argument>) {
-   assert_eq!(app.command_with("petpet", options), CommandOutcome::Nothing);
+   let command = format!("petpet {}", options[0].name);
+   assert_eq!(app.command_with(&command, options), CommandOutcome::Nothing);
 }
 
 /// Runs `/petpet` and waits for `requests` requests, since it sleeps between
@@ -167,14 +169,14 @@ scenario!(pets_the_avatar_someone_has_in_the_server, |app| {
    );
 });
 
-scenario!(asks_for_something_to_pet, |app| {
-   let _ = app.server().channel().open();
-   pet(app, Vec::new());
+scenario!(pets_a_linked_picture, |app| {
+   accepting(app, 200);
+   let link = "https://example.com/cat.gif";
+   app.page_at(link, "no picture");
+   pet(app, vec![argument("url", Value::Text(link.to_owned()))]);
 
-   assert_eq!(app.toasts(), [
-      "Give it someone to pet, an image or a link to one"
-   ]);
-   assert!(app.raw_requests().is_empty());
+   assert_eq!(app.fetched(), [link]);
+   assert_eq!(app.toasts(), ["That is no PNG, JPEG, WebP or GIF picture"]);
 });
 
 scenario!(deletes_an_upload_discord_refuses_to_post, |app| {

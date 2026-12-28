@@ -68,6 +68,10 @@ use phoenix_runtime::{
    WasmMediaAction,
    WasmTab,
    account::FrontAccount,
+   arguments::{
+      self,
+      ParameterKind,
+   },
    capabilities::{
       MobileSlot,
       MobileTweak,
@@ -1266,7 +1270,20 @@ impl Platform for Recorder {
    }
 
    fn command_added(&self, command: &WasmCommand) -> Result<(), CommandRefusal> {
-      record(format!("command_added {command:?}"));
+      self.asked(format!("command_added {command:?}"), |host| {
+         // Desktop opens a picker for every file a command lists and drops the
+         // run when one is cancelled, so a file can't be optional there.
+         let leaves = arguments::leaves(&command.subcommands);
+         let optional_file = leaves
+            .iter()
+            .flat_map(|leaf| &leaf.parameters)
+            .chain(command.parameters.iter().flatten())
+            .any(|parameter| parameter.kind == ParameterKind::Attachment && !parameter.required);
+         if host.desktop() && optional_file {
+            return Err(CommandRefusal::NotOnThisPlatform);
+         }
+         Ok(())
+      })?;
       self.keep(format!("command {}", command.id));
       Ok(())
    }

@@ -6,10 +6,12 @@ mod draw;
 use std::{
    cell::RefCell,
    collections::VecDeque,
+   iter,
 };
 
 use sunbird::plugin::{
    commands::{
+      Branch,
       Command,
       CommandOption,
       CommandShape,
@@ -17,6 +19,7 @@ use sunbird::plugin::{
       OptionKind,
       OptionValue,
       Outcome,
+      Subcommand,
       declare_command,
    },
    discord::{
@@ -307,31 +310,30 @@ async fn run(job: Job) -> Result<(), String> {
 fn job(invocation: Invocation, place: Place) -> Result<Job, String> {
    let channel = place.channel.ok_or("Open a channel to send it in")?;
    let me = current_user().ok_or("Discord has not signed in yet")?;
-   let (mut picture, mut url, mut person) = (None, None, None);
-   let (mut delay, mut size, mut plain) = (DELAY.1, RESOLUTION.1, false);
+   let (mut face, mut delay, mut size) = (None, DELAY.1, RESOLUTION.1);
+   // In the order each subcommand lists its options, what to pet first.
    for argument in invocation.arguments {
       match (argument.name.as_str(), argument.value) {
-         ("image", OptionValue::Attachment(file)) => picture = Some(Face::Picture(file.bytes)),
-         ("url", OptionValue::Text(link)) => url = Some(Face::Url(link.trim().to_owned())),
-         ("user", OptionValue::User(user)) => person = Some(user),
+         ("image", OptionValue::Attachment(file)) => face = Some(Face::Picture(file.bytes)),
+         ("url", OptionValue::Text(link)) => face = Some(Face::Url(link.trim().to_owned())),
+         ("user", OptionValue::User(user)) => {
+            face = Some(Face::Person {
+               user,
+               guild: place.guild,
+            });
+         },
+         ("no-server-pfp", OptionValue::Boolean(true)) => {
+            if let Some(Face::Person { guild, .. }) = &mut face {
+               *guild = None;
+            }
+         },
          ("delay", OptionValue::Integer(ms)) => delay = ms,
          ("resolution", OptionValue::Integer(pixels)) => size = pixels,
-         ("no-server-pfp", OptionValue::Boolean(on)) => plain = on,
          _ => {},
       }
    }
-   let person = person.map(|user| {
-      Face::Person {
-         user,
-         guild: place.guild.filter(|_| !plain),
-      }
-   });
-   let face = picture
-      .or(url)
-      .or(person)
-      .ok_or("Give it someone to pet, an image or a link to one")?;
    Ok(Job {
-      face,
+      face: face.ok_or("Give it someone or a picture to pet")?,
       // Both within what the options let through.
       size: u16::try_from(size).unwrap_or(u16::MAX),
       delay: u16::try_from(delay / 10).unwrap_or(u16::MAX),
@@ -340,7 +342,9 @@ fn job(invocation: Invocation, place: Place) -> Result<Job, String> {
    })
 }
 
-fn options() -> Vec<CommandOption> {
+/// A subcommand per thing to pet. Discord has no box for a file, so the runtime
+/// opens a picker for every file a command lists, wanted or not.
+fn shape() -> CommandShape {
    let option = |name: &str, kind, description: &str| {
       CommandOption {
          name: name.to_owned(),
@@ -356,30 +360,55 @@ fn options() -> Vec<CommandOption> {
          ..option(name, OptionKind::Integer, description)
       }
    };
-   vec![
-      option("user", OptionKind::User, "Whose avatar to pet"),
-      option(
-         "image",
-         OptionKind::Attachment,
-         "A PNG, JPEG, WebP or GIF of yours to pet",
+   let subcommand = |description: &str, pets: CommandOption, more: Option<CommandOption>| {
+      Branch::Subcommand(Subcommand {
+         name:        pets.name.clone(),
+         description: description.to_owned(),
+         options:     iter::once(CommandOption {
+            required: true,
+            ..pets
+         })
+         .chain(more)
+         .chain([
+            number(
+               "delay",
+               DELAY,
+               "Milliseconds each frame shows, 20 without it. More is slower",
+            ),
+            number("resolution", RESOLUTION, "Pixels a side, 128 without it"),
+         ])
+         .collect(),
+      })
+   };
+   CommandShape::Subcommands(vec![
+      subcommand(
+         "Pets someone's avatar",
+         option("user", OptionKind::User, "Whose avatar to pet"),
+         Some(option(
+            "no-server-pfp",
+            OptionKind::Boolean,
+            "Use their own avatar over the one they have in this server",
+         )),
       ),
-      option(
-         "url",
-         OptionKind::Text,
-         "A link to a picture to pet. Its site sees your IP address",
+      subcommand(
+         "Pets a picture of yours, which a file picker asks for once you send this",
+         option(
+            "image",
+            OptionKind::Attachment,
+            "A PNG, JPEG, WebP or GIF of yours to pet",
+         ),
+         None,
       ),
-      number(
-         "delay",
-         DELAY,
-         "Milliseconds each frame shows, 20 without it. More is slower",
+      subcommand(
+         "Pets a picture from a link",
+         option(
+            "url",
+            OptionKind::Text,
+            "A link to a picture to pet. Its site sees your IP address",
+         ),
+         None,
       ),
-      number("resolution", RESOLUTION, "Pixels a side, 128 without it"),
-      option(
-         "no-server-pfp",
-         OptionKind::Boolean,
-         "Use their own avatar over the one they have in this server",
-      ),
-   ]
+   ])
 }
 
 struct Petpet;
@@ -387,8 +416,9 @@ struct Petpet;
 #[sunbird_sdk::plugin(
    platform: "desktop",
    grants: [discord_write, http],
-   description: "/petpet sends a GIF of a hand petting someone's avatar, an image of yours or a \
-                 linked one. It is sent at once, with no preview (Desktop)",
+   description: "Sends a GIF of a hand petting someone's avatar with /petpet user, a picture of \
+                 yours with /petpet image, or a linked one with /petpet url. It is sent at once, \
+                 with no preview (Desktop)",
    version: "0.1.0",
    // The first release whose commands take files.
    min_sunbird: "2026.12.10.1147",
@@ -401,7 +431,7 @@ impl Plugin for Petpet {
          "petpet",
          "Sends a GIF of a hand petting someone or a picture",
          None,
-         &CommandShape::Options(options()),
+         &shape(),
       )
       .map_err(|err| format!("no /petpet: {err:?}"))?;
       COMMAND.set(Some(command));
