@@ -74,7 +74,7 @@ struct BetterFolders;
    tags: Hook,
    grants: [gateway, http],
    description: "Shows open folders in a sidebar, opens or closes them as you switch servers, and offers plain or custom folder icons (Desktop)",
-   version: "0.2.0",
+   version: "0.2.1",
    author: "bilgi42",
    min_sunbird: "2026.12.13.2208",
    enabled: false,
@@ -86,7 +86,7 @@ impl Plugin for BetterFolders {
    }
 
    async fn gateway_event(_tag: Hook, _payload: &Payload) {
-      custom::refresh().await;
+      custom::follow().await;
    }
 
    async fn setting_changed(key: String, _value: Value) {

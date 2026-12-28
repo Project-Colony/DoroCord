@@ -208,19 +208,29 @@ pub fn shown_in(proto: &[u8]) -> Option<bool> {
    )
 }
 
-/// A protobuf field of wire type 2, `bytes` under `number`.
-fn field(number: u8, bytes: &[u8]) -> Vec<u8> {
-   let mut out = vec![number << 3 | 2];
-   let mut len = bytes.len();
+/// A protobuf field of wire type 0, `value` under `number`.
+fn varint_field(number: u8, mut value: u64) -> Vec<u8> {
+   let mut out = vec![number << 3];
    loop {
-      let [low, ..] = len.to_le_bytes();
-      len >>= 7;
-      if len == 0 {
+      let [low, ..] = value.to_le_bytes();
+      value >>= 7;
+      if value == 0 {
          out.push(low & 0x7F);
-         break;
+         return out;
       }
       out.push(low | 0x80);
    }
+}
+
+/// A protobuf field of wire type 1, `value` under `number`.
+fn fixed(number: u8, value: u64) -> Vec<u8> {
+   [&[number << 3 | 1][..], &value.to_le_bytes()].concat()
+}
+
+/// A protobuf field of wire type 2, `bytes` under `number`.
+fn field(number: u8, bytes: &[u8]) -> Vec<u8> {
+   let mut out = varint_field(number, bytes.len() as u64);
+   out[0] |= 2;
    out.extend_from_slice(bytes);
    out
 }
@@ -583,33 +593,22 @@ impl Discord {
             },
          )?);
       }
-      if !self.folders.is_empty() {
-         #[derive(Serialize)]
-         struct Folder {
-            id: u64,
-         }
-         #[derive(Serialize)]
-         struct Settings {
-            guild_folders: Vec<Folder>,
-         }
-         rows.push(Row::new(
-            Table::Settings,
-            "settings.v2".to_owned(),
-            &Settings {
-               guild_folders: self.folders.iter().map(|&id| Folder { id }).collect(),
-            },
-         )?);
-      }
       rows.push(Row(
          Table::Settings,
          cache::PRELOADED.to_owned(),
          self.preloaded(),
       ));
+      // Discord writes this one too, and keeps nothing in it.
+      rows.push(Row(
+         Table::Settings,
+         "settings.v2".to_owned(),
+         b"{}".to_vec(),
+      ));
       Ok(rows)
    }
 
-   /// The account's `PreloadedUserSettings`: `status.show_current_game` and
-   /// `localization.locale`.
+   /// The account's `PreloadedUserSettings`: `status.show_current_game`,
+   /// `localization.locale` and the server folders.
    fn preloaded(&self) -> Vec<u8> {
       let locale = if self.language.is_empty() {
          "en-US"
@@ -618,10 +617,21 @@ impl Discord {
       };
       let shown = field(3, &[1 << 3, u8::from(!self.hidden)]);
       let previews_off = field(10, &[1 << 3, u8::from(self.go_live.previews_off)]);
+      // A server outside every folder is an entry without an id.
+      let outside = field(1, &fixed(1, 9000));
+      let folders = self.folders.iter().flat_map(|&id| {
+         let folder = [
+            fixed(1, 9001),
+            fixed(1, 9002),
+            field(2, &varint_field(1, id)),
+         ];
+         field(1, &folder.concat())
+      });
       [
          field(5, &previews_off),
          field(11, &shown),
          field(12, &field(1, &field(1, locale.as_bytes()))),
+         field(14, &outside.into_iter().chain(folders).collect::<Vec<_>>()),
       ]
       .concat()
    }

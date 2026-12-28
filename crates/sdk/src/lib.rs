@@ -183,8 +183,8 @@ names! {
       YoutubeEmbedAds = "youtube-embed-ads",
       /// Retry refused embeds on `youtube-nocookie.com` on x86-64 Windows and Linux.
       YoutubeEmbedUnblock = "youtube-embed-unblock",
-      /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
-      /// following Discord's zoom. Linux only.
+      /// Wheel scrolling in the message and DM lists goes further the more Discord is zoomed in,
+      /// and as Discord ships it at 100% and below. Linux only.
       WheelLineHeight = "wheel-line-height",
       /// A middle click scrolls the box under it toward the pointer, faster the further the
       /// pointer goes, until the next click, or until the button is let go after a drag.
@@ -567,12 +567,59 @@ impl<'a> UserSettings<'a> {
    pub fn disables_stream_previews(&self) -> bool {
       self.wrapped_bool(5, 10).unwrap_or(false)
    }
+
+   /// `guild_folders.folders`, in the server list's order. A server outside
+   /// every folder is an entry of its own without an id.
+   pub fn folders(&self) -> impl Iterator<Item = ServerFolder<'a>> {
+      fields(message(self.0, 14).unwrap_or_default()).filter_map(|(at, field)| {
+         match field {
+            Field::Bytes(folder) if at == 1 => Some(ServerFolder(folder)),
+            _ => None,
+         }
+      })
+   }
+}
+
+/// An entry of [`UserSettings::folders`].
+pub struct ServerFolder<'a>(&'a [u8]);
+
+impl<'a> ServerFolder<'a> {
+   #[must_use]
+   pub fn id(&self) -> Option<u64> {
+      let id = fields(message(self.0, 2)?).find_map(|(at, field)| {
+         match field {
+            Field::Varint(id) if at == 1 => Some(id),
+            _ => None,
+         }
+      });
+      // Protobuf leaves a zero out.
+      Some(id.unwrap_or(0))
+   }
+
+   #[must_use]
+   pub fn name(&self) -> Option<&'a str> {
+      str::from_utf8(message(message(self.0, 3)?, 1)?).ok()
+   }
+
+   /// The ids of its servers, in order.
+   pub fn servers(&self) -> impl Iterator<Item = u64> {
+      fields(self.0)
+         .filter_map(|(at, field)| {
+            match field {
+               // Packed or one field each, both of which a reader takes.
+               Field::Bytes(ids) | Field::Fixed(ids) if at == 1 => Some(ids),
+               _ => None,
+            }
+         })
+         .flat_map(|ids| ids.as_chunks().0)
+         .map(|id| u64::from_le_bytes(*id))
+   }
 }
 
 enum Field<'a> {
    Varint(u64),
    Bytes(&'a [u8]),
-   Fixed,
+   Fixed(&'a [u8]),
 }
 
 /// The last length-delimited field `number` of `proto`, the one a reader
@@ -597,8 +644,9 @@ fn fields(mut proto: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
          0 => Field::Varint(varint(&mut proto)?),
          1 | 5 => {
             let width = if key & 7 == 1 { 8 } else { 4 };
-            proto = proto.get(width..)?;
-            Field::Fixed
+            let (bytes, rest) = proto.split_at_checked(width)?;
+            proto = rest;
+            Field::Fixed(bytes)
          },
          2 => {
             let len = usize::try_from(varint(&mut proto)?).ok()?;
@@ -623,4 +671,36 @@ fn varint(proto: &mut &[u8]) -> Option<u64> {
       }
    }
    None
+}
+
+#[test]
+fn reads_the_server_folders() {
+   let folder = |servers: &[u8]| [servers, b"\x12\x02\x08\x4D\x1A\x07\x0A\x05Fruit"].concat();
+   let entry = |folder: &[u8]| [&[0x0A, u8::try_from(folder.len()).unwrap()], folder].concat();
+   let id = |id: u64| [&[0x09][..], &id.to_le_bytes()].concat();
+   let packed = [&[0x0A, 16][..], &2_u64.to_le_bytes(), &3_u64.to_le_bytes()].concat();
+   let folders = [
+      entry(&id(1)),
+      entry(&folder(&[id(2), id(3)].concat())),
+      entry(&folder(&packed)),
+   ]
+   .concat();
+   let proto = [&[0x72, u8::try_from(folders.len()).unwrap()], &folders[..]].concat();
+
+   let read = UserSettings::new(&proto)
+      .folders()
+      .map(|folder| {
+         (
+            folder.id(),
+            folder.name(),
+            folder.servers().collect::<Vec<_>>(),
+         )
+      })
+      .collect::<Vec<_>>();
+   assert_eq!(read, [
+      (None, None, vec![1]),
+      (Some(77), Some("Fruit"), vec![2, 3]),
+      (Some(77), Some("Fruit"), vec![2, 3]),
+   ]);
+   assert_eq!(UserSettings::new(&[]).folders().count(), 0);
 }
