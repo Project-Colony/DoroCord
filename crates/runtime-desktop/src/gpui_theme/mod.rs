@@ -11,6 +11,7 @@ use std::path::Path;
 use phoenix_hook::image::Image;
 use phoenix_themes::{
    InstalledTheme,
+   ThemeMode,
    builtin,
    list_themes,
 };
@@ -51,6 +52,8 @@ pub struct ThemeFile {
    pub name:        String,
    pub description: Option<String>,
    pub author:      Option<String>,
+   /// The mode it asks for. One that names none follows Discord's.
+   pub mode:        Option<ThemeMode>,
    /// Whether it gives settings with `@param` tags.
    pub settings:    bool,
    /// Whether it is in the folder, which a built-in theme is once the user
@@ -65,6 +68,7 @@ impl ThemeFile {
          name: entry.meta.name,
          description: entry.meta.description,
          author: entry.meta.author,
+         mode: entry.meta.mode,
          settings: !entry.meta.params.is_empty(),
          saved,
       }

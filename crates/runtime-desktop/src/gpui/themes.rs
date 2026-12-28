@@ -46,6 +46,7 @@ use phoenix_themes::{
    Param,
    ParamKind,
    Picked,
+   ThemeMode,
    ThemeSpec,
    archive,
    builtin,
@@ -1013,8 +1014,13 @@ pub(super) fn render_tab(b: &Builder, root: RawDiv, search: Option<PageField>) -
    )
 }
 
-/// The themes that match `query`, by name.
+/// The themes that match `query`, by name. "light" and "dark" ask for the
+/// mode, as the text of many themes leaves it out and "One Dark · Light mode"
+/// has both words.
 fn found(mut themes: Vec<ThemeFile>, query: &str) -> Vec<ThemeFile> {
+   let query = query.to_lowercase();
+   let words: Vec<&str> = query.split_whitespace().collect();
+   let light = words.contains(&"light");
    themes.retain(|theme| {
       // The file name finds "Rosé Pine" for a search without the accent.
       let text = [
@@ -1024,7 +1030,14 @@ fn found(mut themes: Vec<ThemeFile>, query: &str) -> Vec<ThemeFile> {
       ]
       .map(Option::unwrap_or_default)
       .join(" ");
-      matches_query(&theme.name, Some(&text), query)
+      words.iter().all(|&word| {
+         match word {
+            "light" if theme.mode.is_some() => theme.mode == Some(ThemeMode::Light),
+            // Beside "light" it is part of a name.
+            "dark" if !light => theme.mode != Some(ThemeMode::Light),
+            _ => matches_query(&theme.name, Some(&text), word),
+         }
+      })
    });
    themes.sort_by_cached_key(|theme| theme.name.to_lowercase());
    themes
@@ -1342,6 +1355,7 @@ pub(super) fn delete_icon_pack(folder: String) {
 mod tests {
    use super::{
       ThemeFile,
+      ThemeMode,
       decimals,
       found,
       slider_fits,
@@ -1366,6 +1380,36 @@ mod tests {
       assert_eq!(names("rose pine light"), ["Rosé Pine · Dawn"]);
       assert_eq!(names("stellar blade").len(), 5);
       assert_eq!(names("no such theme"), [""; 0]);
+      assert_eq!(names("one dark"), ["One Dark · Dark mode"]);
+      assert_eq!(names("One Dark · Light mode"), ["One Dark · Light mode"]);
+   }
+
+   #[test]
+   fn light_and_dark_find_themes_by_their_mode() {
+      let theme = |name: &str, mode| {
+         ThemeFile {
+            file: format!("{name}.theme.css"),
+            name: name.to_owned(),
+            description: Some("Auto-generated.".to_owned()),
+            author: None,
+            mode,
+            settings: false,
+            saved: true,
+         }
+      };
+      let names = |query: &str| -> Vec<String> {
+         let themes = vec![
+            theme("Dawn", Some(ThemeMode::Light)),
+            theme("Mocha", None),
+            theme("Night", Some(ThemeMode::Dark)),
+            theme("Solarized Light", None),
+         ];
+         let themes = found(themes, query).into_iter();
+         themes.map(|theme| theme.name).collect()
+      };
+      assert_eq!(names("Light"), ["Dawn", "Solarized Light"]);
+      assert_eq!(names("dark"), ["Mocha", "Night", "Solarized Light"]);
+      assert_eq!(names("dark mocha"), ["Mocha"]);
    }
 
    #[test]

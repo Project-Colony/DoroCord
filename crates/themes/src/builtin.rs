@@ -160,7 +160,7 @@ mod tests {
          assert!(meta.params.is_empty(), "{file} has settings");
          assert!(meta.author.is_some() && meta.version.is_some(), "{file}");
          let description = meta.description.unwrap_or_default();
-         // What a search for "light" or "dark" finds.
+         // The card shows the mode only by this.
          let light = meta.mode == Some(crate::ThemeMode::Light);
          let says = |mode| description.to_lowercase().contains(mode);
          assert_eq!((says("light"), says("dark")), (light, !light), "{file}");
