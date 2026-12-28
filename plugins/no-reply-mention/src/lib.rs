@@ -19,7 +19,7 @@ thread_local! {
 
 struct NoReplyMention;
 
-#[sunbird_sdk::plugin(grants: [discord_write], description: "Stops your replies from pinging the person you reply to", version: "0.2.0", author: "amaanq")]
+#[sunbird_sdk::plugin(grants: [discord_write], description: "Stops your replies from pinging the person you reply to", version: "0.2.1", author: "amaanq")]
 impl Plugin for NoReplyMention {
    async fn init() -> Result<(), String> {
       let hook = intercept_requests(0, &Route {
@@ -41,6 +41,15 @@ impl Plugin for NoReplyMention {
          }
          if !message.reply_ping() {
             continue;
+         }
+         // Discord sends no list with a reply that pings, and a list without
+         // `parse` stops the message's other mentions.
+         let json = message.json();
+         if json.get("allowed_mentions").is_none() {
+            json.set(
+               "allowed_mentions",
+               r#"{"parse":["users","roles","everyone"]}"#,
+            );
          }
          let _ = message.set_reply_ping(false);
       }
