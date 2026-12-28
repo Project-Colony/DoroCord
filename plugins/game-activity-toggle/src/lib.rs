@@ -3,7 +3,10 @@ use std::cell::{
    RefCell,
 };
 
-use exports::sunbird::plugin::ui_handler;
+use exports::sunbird::plugin::{
+   gateway_send_handler::Verdict,
+   ui_handler,
+};
 use sunbird::plugin::{
    discord_write::set_game_activity,
    gateway::{
@@ -12,7 +15,16 @@ use sunbird::plugin::{
       Subscription,
       subscribe,
    },
+   gateway_send::{
+      SendHook,
+      intercept,
+   },
    host::sleep,
+   json::Value,
+   log::{
+      Level,
+      write,
+   },
    stores::{
       Cell,
       sql,
@@ -33,6 +45,7 @@ use sunbird::plugin::{
 };
 use sunbird_sdk::{
    Event,
+   SendOp,
    Slot,
    USER_SETTINGS,
    UserSettings,
@@ -47,10 +60,66 @@ const SLASH: &str = r##"<mask id="gap"><rect fill="#fff" width="24" height="24"/
 /// hold the old value.
 const CACHE_LAG_MS: u32 = 5000;
 
+#[derive(sunbird_sdk::Settings)]
+struct Options {
+   #[setting(
+      key = "ignored",
+      title = "Hidden games and apps",
+      description = "One per line: the name as your status shows it, or the application ID. Upper \
+                     and lower case count as the same. They leave your status the next time \
+                     Discord updates it. Discord still detects them, and one you are already in \
+                     may show for a moment after Discord connects or reconnects. A phone, console \
+                     or other computer on your account sends its own status, which stays",
+      default = "",
+      multiline
+   )]
+   ignored:   String,
+   #[setting(
+      key = "hidePlaying",
+      title = "Hide everything you play",
+      description = "Your custom status stays with any of these switches on",
+      default = false
+   )]
+   playing:   bool,
+   #[setting(
+      key = "hideStreaming",
+      title = "Hide everything you stream",
+      default = false
+   )]
+   streaming: bool,
+   #[setting(
+      key = "hideListening",
+      title = "Hide everything you listen to",
+      description = "Spotify included",
+      default = false
+   )]
+   listening: bool,
+   #[setting(
+      key = "hideWatching",
+      title = "Hide everything you watch",
+      default = false
+   )]
+   watching:  bool,
+   #[setting(
+      key = "hideCompeting",
+      title = "Hide everything you compete in",
+      default = false
+   )]
+   competing: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
 enum Hook {
    Press,
    Refresh,
+   Presence,
+}
+
+struct State {
+   button:   Node,
+   _mounted: Mounted,
+   _hooks:   Vec<Subscription>,
+   _sends:   Option<SendHook>,
 }
 
 thread_local! {
@@ -63,7 +132,7 @@ thread_local! {
    /// without blocking an immediate second press.
    static WRITE_SEQ: Flag<u32> = const { Flag::new(0) };
    static SETTLING: Flag<bool> = const { Flag::new(false) };
-   static STATE: RefCell<Option<(Node, Mounted, Vec<Subscription>)>> = const { RefCell::new(None) };
+   static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
 }
 
 /// The gamepad, slashed and red (like Vencord's) while activity is hidden.
@@ -109,19 +178,66 @@ async fn refresh() {
 fn draw(shown: bool) {
    SHOWN.set(shown);
    STATE.with_borrow(|state| {
-      if let Some((node, ..)) = state {
-         let _ = node.update(&button(shown));
+      if let Some(state) = state {
+         let _ = state.button.update(&button(shown));
       }
    });
+}
+
+fn hidden(activity: &Value, ignored: &[String], options: &Options) -> bool {
+   let kind = activity
+      .get("type")
+      .and_then(|kind| kind.integer())
+      .unwrap_or(0);
+   let by_kind = match kind {
+      0 => options.playing,
+      1 => options.streaming,
+      2 => options.listening,
+      3 => options.watching,
+      5 => options.competing,
+      // The custom status is 4.
+      _ => return false,
+   };
+   by_kind
+      || activity
+         .get("name")
+         .and_then(|name| name.text())
+         .is_some_and(|name| ignored.contains(&name.trim().to_lowercase()))
+      || activity
+         .get("application_id")
+         .and_then(|id| id.unsigned())
+         .is_some_and(|id| ignored.contains(&id.to_string()))
+}
+
+/// The presence `d` without the activities the user hides, `None` when it has
+/// none of them.
+fn filtered(d: &str, options: &Options) -> Option<String> {
+   let presence = Value::parse(d)?;
+   let activities = presence.get("activities")?.items();
+   let ignored = options
+      .ignored
+      .lines()
+      .map(|line| line.trim().to_lowercase())
+      .filter(|line| !line.is_empty())
+      .collect::<Vec<_>>();
+   let kept = activities
+      .iter()
+      .filter(|activity| !hidden(activity, &ignored, options))
+      .map(Value::to_text)
+      .collect::<Vec<_>>();
+   (kept.len() < activities.len() && presence.set("activities", &format!("[{}]", kept.join(","))))
+      .then(|| presence.to_text())
 }
 
 struct GameActivityToggle;
 
 #[sunbird_sdk::plugin(
-   grants: [discord_write, gateway],
-   description: "Adds a game activity button next to Mute button (Desktop)",
-   version: "1.2.0",
-   author: "yeongaori",
+   settings: Options,
+   grants: [discord_write, gateway, gateway_send],
+   description: "Adds a button next to Mute that hides your activity, and keeps the games, apps and \
+                 kinds of activity you choose out of your status (Desktop)",
+   version: "1.3.0",
+   author: "yeongaori, MotherSphere, based on Vencord's IgnoreActivities by Nuckyz and Kylie",
    platform: "desktop",
    // The first loader with the set-game-activity WIT function.
    min_sunbird: "2026.12.14.1516",
@@ -141,9 +257,26 @@ impl Plugin for GameActivityToggle {
          .into_iter()
          .filter_map(|event| subscribe(Hook::Refresh.into(), event.name(), all).ok())
          .collect();
-      STATE.set(Some((node, mounted, hooks)));
+      let sends = intercept(Hook::Presence.into(), SendOp::PresenceUpdate.op())
+         .inspect_err(|err| {
+            write(
+               Level::Warn,
+               &format!("chosen games and apps stay in your status: {err:?}"),
+            );
+         })
+         .ok();
+      STATE.set(Some(State {
+         button:   node,
+         _mounted: mounted,
+         _hooks:   hooks,
+         _sends:   sends,
+      }));
       refresh().await;
       Ok(())
+   }
+
+   fn gateway_send(_tag: Hook, _op: u32, d: String) -> Verdict {
+      filtered(&d, &Options::load()).map_or(Verdict::Keep, Verdict::Replace)
    }
 
    async fn gateway_event(_tag: Hook, _payload: &Payload) {

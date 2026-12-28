@@ -43,6 +43,7 @@ use phoenix_runtime::{
    discord::{
       self,
    },
+   gateway::SendAction,
    wasm::commands,
 };
 use serde::{
@@ -1687,6 +1688,25 @@ impl App {
       let body = serde_json::to_vec(&draft).expect("a draft is JSON");
       let body = self.outgoing("messages", body)?;
       Some(serde_json::from_slice(&body).expect("the plugin leaves a message"))
+   }
+
+   /// The `d` a gateway frame with opcode `op` goes out with once the plugin
+   /// has seen it, `None` when the plugin drops the frame.
+   ///
+   /// # Panics
+   ///
+   /// When `d` or what the plugin leaves is not JSON.
+   #[must_use]
+   pub fn gateway_sends(&self, op: u32, d: &serde_json::Value) -> Option<serde_json::Value> {
+      let frame = serde_json::json!({ "op": op, "d": d }).to_string();
+      let left = match phoenix_runtime::gateway::observe_send(&frame) {
+         SendAction::Pass => frame,
+         SendAction::Replace(frame) => frame,
+         SendAction::Drop => return None,
+      };
+      let mut left =
+         serde_json::from_str::<serde_json::Value>(&left).expect("the plugin leaves a frame");
+      Some(left["d"].take())
    }
 
    /// The body of the client's own `POST` to `endpoint` of the open channel
