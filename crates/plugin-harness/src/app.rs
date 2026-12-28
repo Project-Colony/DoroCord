@@ -741,6 +741,7 @@ pub enum Event {
    MessageAck,
    MessageUpdate,
    MessageDelete,
+   GuildMemberListUpdate,
    GuildMemberUpdate,
    RelationshipRemove,
    VoiceStateUpdate,
@@ -763,6 +764,7 @@ impl Event {
          Self::MessageAck => "MESSAGE_ACK",
          Self::MessageUpdate => "MESSAGE_UPDATE",
          Self::MessageDelete => "MESSAGE_DELETE",
+         Self::GuildMemberListUpdate => "GUILD_MEMBER_LIST_UPDATE",
          Self::GuildMemberUpdate => "GUILD_MEMBER_UPDATE",
          Self::RelationshipRemove => "RELATIONSHIP_REMOVE",
          Self::VoiceStateUpdate => "VOICE_STATE_UPDATE",
@@ -2644,6 +2646,21 @@ impl App {
       first.get("roles").is_some().then_some(first)
    }
 
+   /// Every member the plugin changed on this device only since Discord's last
+   /// event, oldest first. [`Self::edited_member`] reads the first alone.
+   #[must_use]
+   pub fn edited_members(&self) -> Vec<serde_json::Value> {
+      while self.session.taken().is_some() {}
+      self.change(Change::Typing {
+         user:    ACCOUNT + 1,
+         channel: 1,
+      });
+      std::iter::from_fn(|| self.session.taken())
+         .filter_map(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+         .filter(|json| json.get("roles").is_some())
+         .collect()
+   }
+
    /// How often the plugin had the member list built again.
    #[must_use]
    pub fn member_redraws(&self) -> usize {
@@ -2964,6 +2981,21 @@ impl Page<'_> {
          .filter_map(|node| {
             match &node.kind {
                PageKind::Image { url, .. } => Some(url.as_str()),
+               _ => None,
+            }
+         })
+         .collect()
+   }
+
+   /// The width and height of its images, top to bottom.
+   #[must_use]
+   pub fn image_sizes(&self) -> Vec<(u32, u32)> {
+      self
+         .nodes()
+         .into_iter()
+         .filter_map(|node| {
+            match node.kind {
+               PageKind::Image { width, height, .. } => Some((width, height)),
                _ => None,
             }
          })

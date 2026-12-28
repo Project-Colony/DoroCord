@@ -58,6 +58,7 @@ use sunbird::plugin::{
       write,
    },
    rewrite::{
+      enqueue,
       enqueue_update,
       intercept,
    },
@@ -68,10 +69,14 @@ use sunbird::plugin::{
       sql,
    },
    types::Place,
-   ui::current_place,
+   ui::{
+      current_place,
+      decorate,
+   },
 };
 use sunbird_sdk::{
    Api,
+   Decoration as Spot,
    Event,
 };
 
@@ -88,6 +93,7 @@ enum Hook {
    /// known already.
    Known,
    Ask,
+   Show,
    Save,
    Site,
 }
@@ -118,6 +124,14 @@ const REST: u64 = 5 * 60;
 const GATHER: u32 = 1500;
 /// How long answers are gathered into one save, in milliseconds.
 const SAVE_PAUSE: u32 = 2 * 60 * 1000;
+/// How long Discord may take to write someone it draws to its cache, in
+/// milliseconds.
+const CACHED: u32 = 3000;
+/// The pause after each member handed to Discord, so that many do not hold up
+/// its thread, in milliseconds.
+const PACE: u32 = 50;
+/// Discord takes what is handed to it a moment later, on its own thread.
+const TAKEN: u32 = 500;
 /// Messages of a channel that was read whose authors count as on screen.
 const SCREENFUL: usize = 50;
 /// People per request, which keeps its address under 1500 characters.
@@ -210,6 +224,8 @@ struct State {
    heard:        BTreeSet<(u64, u64)>,
    read:         Option<u64>,
    asking:       bool,
+   /// People whose decoration changed, until [`show`] hands them on.
+   changed:      Vec<u64>,
    /// Decor is not asked before this second.
    rest:         u64,
    hooks:        Vec<Subscription>,
@@ -433,7 +449,8 @@ async fn wearers(users: &[u64]) -> Result<BTreeMap<u64, String>, String> {
 
 /// Hands the client one of `user`'s newest cached messages again with what they
 /// wear now on its author, so it is drawn without waiting for their next event.
-async fn refresh(user: u64) {
+/// False when it holds none it takes.
+async fn refresh(user: u64) -> bool {
    let rows = sql(
       "SELECT substr(k, -20) FROM messages WHERE json_extract(CAST(v AS TEXT), '$.author.id') = ? \
        ORDER BY substr(k, -20) DESC LIMIT 8"
@@ -442,7 +459,7 @@ async fn refresh(user: u64) {
    )
    .await;
    let Ok(rows) = rows else {
-      return;
+      return false;
    };
    for row in rows.rows {
       let Some(Cell::Text(id)) = row.into_iter().next() else {
@@ -470,9 +487,71 @@ async fn refresh(user: u64) {
          }
       });
       if enqueue_update(&copy).is_ok() {
-         return;
+         return true;
       }
    }
+   false
+}
+
+/// Hands the client `users` as members again with what they wear now, each in
+/// the open server or else in another one they share, as its cache holds them.
+async fn refresh_members(users: &[u64]) {
+   let open = current_place().guild.unwrap_or(0);
+   let mut keys = vec![format!("{open:020}")];
+   keys.extend(users.iter().map(|user| format!("{user:020}")));
+   // SQLite takes the other columns from the row that has the `max`.
+   let rows = sql(
+      format!(
+         "SELECT m.k, CAST(m.v AS TEXT), CAST(u.v AS TEXT), max(g.k = ?) FROM users u JOIN guilds \
+          g JOIN members m ON m.k = g.k || ':' || u.k WHERE u.k IN ({}) GROUP BY u.k",
+         vec!["?"; users.len()].join(",")
+      ),
+      keys,
+   )
+   .await;
+   for row in rows.map_or_default(|rows| rows.rows) {
+      let [Cell::Text(key), Cell::Text(member), Cell::Text(user), ..] = &row[..] else {
+         continue;
+      };
+      let (Some((guild, _)), Some(member), Some(user)) = (
+         key.split_once(':'),
+         Value::parse(member),
+         Value::parse(user),
+      ) else {
+         continue;
+      };
+      user.set("avatar_decoration_data", "null");
+      member.set("user", &user.to_text());
+      member.set(
+         "guild_id",
+         &guild.trim_start_matches('0').to_owned().to_json(),
+      );
+      STATE.with_borrow_mut(|state| state.walk(&member, Screen::Unknown, 0));
+      let _ = enqueue(Event::GuildMemberUpdate.name(), &member.to_text());
+      sleep(PACE).await;
+   }
+}
+
+/// Has Discord draw the people whose decoration changed.
+async fn show() {
+   let changed = STATE.with_borrow_mut(|state| mem::take(&mut state.changed));
+   if changed.is_empty() {
+      return;
+   }
+   let mut silent = Vec::new();
+   for user in changed {
+      if !refresh(user).await {
+         silent.push(user);
+      }
+   }
+   if !silent.is_empty() {
+      sleep(CACHED).await;
+      refresh_members(&silent).await;
+   }
+   sleep(TAKEN).await;
+   // The member list builds its rows again for a plugin's decoration that comes
+   // or goes, and not for a person's.
+   drop(decorate(Hook::Show.into(), Spot::MemberName.name(), 0));
 }
 
 /// Who wrote the newest messages Discord holds of `channel`, bots aside.
@@ -560,10 +639,11 @@ async fn ask_all() {
       }
       match wearers(&batch).await {
          Ok(found) => {
-            let changed = STATE.with_borrow_mut(|state| state.learn(&batch, found));
-            for user in changed {
-               refresh(user).await;
-            }
+            STATE.with_borrow_mut(|state| {
+               let changed = state.learn(&batch, found);
+               state.changed.extend(changed);
+            });
+            defer(Hook::Show.into(), 0);
          },
          Err(why) => {
             write(
@@ -714,10 +794,10 @@ impl Plugin for Decor {
    }
 
    async fn deferred(tag: Hook, _id: u64) {
-      if tag == Hook::Save {
-         save_all().await;
-      } else {
-         ask_all().await;
+      match tag {
+         Hook::Save => save_all().await,
+         Hook::Show => show().await,
+         _ => ask_all().await,
       }
    }
 

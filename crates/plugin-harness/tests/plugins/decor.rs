@@ -8,6 +8,7 @@ use plugin_harness::{
    Message,
    Read,
    Received,
+   Server,
    User,
    scenario,
 };
@@ -43,6 +44,25 @@ fn picture(app: &App, shown: &Received) -> Option<String> {
    let picture = app.named_decoration(number)?;
    assert_eq!(shown.decoration(), Some(&*number.to_string()));
    Some(picture)
+}
+
+/// Has the member list of `server` show `users`.
+fn list(app: &App, server: Server, users: &[User]) {
+   let items = users
+      .iter()
+      .map(|user| {
+         let id = user.id();
+         format!(r#"{{"member":{{"user":{{"id":"{id}","username":"someone"}},"roles":[]}}}}"#)
+      })
+      .collect::<Vec<_>>()
+      .join(",");
+   app.gateway_json(
+      Event::GuildMemberListUpdate,
+      &format!(
+         r#"{{"guild_id":"{}","ops":[{{"op":"SYNC","items":[{items}]}}]}}"#,
+         server.id()
+      ),
+   );
 }
 
 /// How many requests named `user`.
@@ -176,4 +196,54 @@ scenario!(asks_about_who_wrote_in_a_channel_once_it_is_read, |app| {
    app.wait_until("the request", |app| asked(app, user) == 1);
 
    assert_eq!(asked(app, stranger), 0);
+});
+
+scenario!(dresses_people_in_the_member_list_who_wrote_nothing, |app| {
+   let (elsewhere, server) = (app.server(), app.server());
+   let _ = server.channel().open();
+   let (first, second, plain) = (app.user(), app.user(), app.user());
+   for user in [first, second, plain] {
+      let _ = elsewhere.member(user);
+      server.member(user).nickname("Nick");
+   }
+   app.web(
+      USERS,
+      200,
+      &BTreeMap::from([first, second].map(|user| (user.id().to_string(), "0f3a"))),
+   );
+
+   list(app, server, &[first, second, plain]);
+   app.wait_until("the redraw", |app| app.member_redraws() > 0);
+
+   let members = app.edited_members();
+   let ids = members
+      .iter()
+      .map(|member| member["user"]["id"].as_str())
+      .collect::<Vec<_>>();
+   let expected = [first, second].map(|user| user.id().to_string());
+   assert_eq!(ids, expected.each_ref().map(|id| Some(&**id)));
+   for member in &members {
+      assert_eq!(member["guild_id"], server.id().to_string());
+      assert_eq!(member["nick"], "Nick");
+      let worn = &member["user"]["avatar_decoration_data"];
+      let number = worn["sku_id"].as_str().expect("a decoration's number");
+      assert_eq!(worn["asset"], number);
+      let picture = app.named_decoration(number.parse().expect("a number"));
+      assert_eq!(picture.as_deref(), Some("0f3a"));
+   }
+});
+
+scenario!(has_the_member_list_follow_someone_who_wrote, |app| {
+   let server = app.server();
+   let chat = server.channel().open();
+   let user = app.user();
+   let _ = server.member(user);
+   app.cache_message(&Message::new(900).in_channel(chat.id()).by(user.id()));
+   wears(app, user, "0f3a");
+
+   list(app, server, &[user]);
+   app.wait_until("the redraw", |app| app.member_redraws() > 0);
+
+   let message = app.edited().expect("Discord takes their message again");
+   assert_eq!(picture(app, &message).as_deref(), Some("0f3a"));
 });
