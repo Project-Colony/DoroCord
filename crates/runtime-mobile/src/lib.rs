@@ -388,7 +388,9 @@ impl Platform for Mobile {
                .then_some(())
                .ok_or_else(|| LookError::Failed("the CSS sets no supported tokens".to_owned()))
          },
-         Look::Fonts { .. } | Look::Timestamps(_) => Err(LookError::NotOnThisPlatform),
+         Look::Fonts { .. } | Look::Timestamps(_) | Look::LoadingLines { .. } => {
+            Err(LookError::NotOnThisPlatform)
+         },
       }
    }
 

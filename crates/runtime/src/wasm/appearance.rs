@@ -124,6 +124,14 @@ impl appearance::Host for Guest {
       }))
    }
 
+   fn set_loading_lines(
+      &mut self,
+      lines: Vec<String>,
+      keep: bool,
+   ) -> Result<Resource<Look>, appearance::LookError> {
+      self.look(&crate::Look::LoadingLines { lines, keep })
+   }
+
    fn restart(&mut self) -> Result<(), appearance::LookError> {
       flush(Duration::from_secs(2));
       Ok(platform()?.restart()?)

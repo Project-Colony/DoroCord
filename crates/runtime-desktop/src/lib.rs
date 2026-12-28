@@ -92,6 +92,7 @@ mod jump_gate;
 #[cfg(target_os = "macos")]
 mod krisp;
 mod layer_fade;
+mod loading_lines;
 mod located;
 mod looks;
 pub mod mana_theme;
@@ -706,6 +707,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(x86_desktop)]
    feature("char_count", || char_count::install(&image, &ix));
    feature("layer_fade", || layer_fade::install(&image, &ix));
+   feature("loading_lines", || loading_lines::install(&image, &ix));
    #[cfg(all(x86_desktop, not(target_os = "macos")))]
    feature("reaction_pills", || reaction_pills::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
@@ -1738,12 +1740,18 @@ impl Platform for Desktop {
                .then_some(())
                .ok_or_else(|| LookError::Failed("message timestamps aren't found".to_owned()))
          },
+         Look::LoadingLines { lines, keep } => {
+            loading_lines::set(id, lines, *keep)
+               .then_some(())
+               .ok_or_else(|| LookError::Failed("the loading screen isn't found".to_owned()))
+         },
       }
    }
 
    fn drop_look(&self, id: u64) {
       looks::release(&looks::Owner::Wasm(id));
       timestamps::release(id);
+      loading_lines::release(id);
    }
 
    fn open_themes_folder(&self) -> Result<(), LookError> {

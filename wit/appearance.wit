@@ -38,7 +38,7 @@ interface appearance {
       tooltip: option<string>,
    }
 
-   /// Colors, fonts or timestamps a plugin set. Dropping it brings Discord's back, unless
+   /// Colors, fonts, timestamps or loading lines a plugin set. Dropping it brings Discord's back, unless
    /// something newer replaced them first.
    resource look;
 
@@ -55,6 +55,10 @@ interface appearance {
    /// screen change when Discord next builds their rows. `<t:..>` timestamps in message text
    /// stay as they are.
    set-timestamps: func(formats: timestamp-formats) -> result<look, look-error>;
+   /// Desktop only. The line Discord's loading screen shows, one of `lines` by chance each time, in
+   /// place of its own. With `keep-discords` about half the screens keep Discord's. `failed` when
+   /// this build's screen was not found.
+   set-loading-lines: func(lines: list<string>, keep-discords: bool) -> result<look, look-error>;
    /// Asks the user for a TTF or OTF file. False when they cancel.
    import-font: async func() -> result<bool, look-error>;
    /// Text already on screen keeps its face until Discord restarts.

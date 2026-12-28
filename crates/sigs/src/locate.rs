@@ -80,6 +80,8 @@ pub mod jump_gate;
 #[cfg(desktop_locators)]
 pub mod layer_fade;
 #[cfg(desktop_locators)]
+pub mod loading_lines;
+#[cfg(desktop_locators)]
 pub mod macos;
 #[cfg(desktop_locators)]
 pub mod media_viewer;
@@ -1539,7 +1541,25 @@ pub const LOCATORS: &[Locator] = &[
       name:     "layer fade",
       families: DESKTOP,
       run:      |ix| {
-         let found = layer_fade::layer_fade(ix).map(|found| format!("{found:x?}"));
+         let found = layer_fade::layer_fade(ix)
+            .and_then(|found| Ok(format!("{} {found:x?}", hookable(ix, found.animate)?)));
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "loading lines",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = loading_lines::loading_lines(ix).and_then(|found| {
+            let [keys, markup] = found.with;
+            Ok(format!(
+               "translate {}, with keys {}, with markdown {}",
+               hookable(ix, found.translate)?,
+               hookable(ix, keys)?,
+               hookable(ix, markup)?
+            ))
+         });
          checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
       },
    },
@@ -4209,6 +4229,46 @@ fn stack_arity_where(
       }
    });
    highest.map(|arg| arg + 1)
+}
+
+/// How many arguments `func` reads up to, by the highest place on the stack it
+/// reads before it returns, 0 when they all fit in registers. The landing pads
+/// after its return are left out, since the walk loses their frame.
+#[cfg(desktop_locators)]
+pub(crate) fn args_read(ix: &Index<'_>, func: &Func<'_>) -> usize {
+   let mut highest = 0;
+   let mut returned = false;
+   flow::walk(ix.isa, &framed_steps(func), |_, step, regs| {
+      returned |= step.op == Op::Ret;
+      if returned {
+         return;
+      }
+      let place = match step.op {
+         Op::Load { base, offset, .. } | Op::VecLoad { base, offset, .. } => Some((base, offset)),
+         Op::LoadPair {
+            base, offset, size, ..
+         } => Some((base, offset + isize::from(size))),
+         // A `push [rsp + n]` hands an argument on.
+         Op::Other if matches!(ix.isa, Isa::X86_64 { .. }) => {
+            ix.image
+               .read(step.at, usize::from(step.len))
+               .and_then(|code| {
+                  let insn =
+                     iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE).decode();
+                  memory_operand(&insn)
+               })
+               .map(|(base, offset, _)| (base, offset))
+         },
+         _ => None,
+      };
+      if let Some((base, offset)) = place
+         && let Val::Stack(at) = regs[usize::from(base)]
+         && let Some(arg) = stack_arg(ix, at + offset)
+      {
+         highest = highest.max(arg + 1);
+      }
+   });
+   highest
 }
 
 /// Whether a hook that passes eight arguments on, as the element rule hooks

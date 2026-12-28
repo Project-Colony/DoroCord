@@ -1202,7 +1202,7 @@ pub struct ThemeInfo {
    pub author:      Option<String>,
 }
 
-/// Colors, fonts or message timestamps a wasm plugin sets, taken back by the
+/// Colors, fonts, message timestamps or loading lines a wasm plugin sets, taken back by the
 /// id it set them with.
 #[derive(Clone, Debug)]
 pub enum Look {
@@ -1210,6 +1210,9 @@ pub enum Look {
    ThemeCss(String),
    Fonts { main: String, mono: String },
    Timestamps(crate::timestamps::Timestamps),
+   /// The loading screen shows one of `lines`, or with `keep` Discord's own
+   /// half the time.
+   LoadingLines { lines: Vec<String>, keep: bool },
 }
 
 /// A picker under the message box whose presses plugins take.
