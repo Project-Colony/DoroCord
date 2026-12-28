@@ -428,7 +428,12 @@ async fn fetch() {
       STATE.with_borrow_mut(|state| {
          let account = Account::default();
          if state.learn(user, &account).is_none() {
-            state.miss(id, &account);
+            if status == 0 || status >= 500 {
+               // No answer about the user, so the next mention asks again.
+               state.settle(id, None, &account);
+            } else {
+               state.miss(id, &account);
+            }
          }
       });
    }
@@ -439,7 +444,7 @@ struct ValidUser;
 #[sunbird_sdk::plugin(
    grants: [rewrite, discord_write],
    description: "Fixes mentions of people Phoenix hasn't loaded showing up as @unknown-user",
-   version: "1.1.1",
+   version: "1.1.2",
    author: "yuax",
    tags: Hook,
 )]

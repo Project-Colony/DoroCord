@@ -145,3 +145,19 @@ scenario!(still_asks_for_a_stranger_first_seen_among_many, |app| {
 scenario!(makes_mentions_of_unloaded_people_clickable, |app| {
    assert_eq!(app.tweaks(), [Tweak::OpenUnloadedUsers]);
 });
+
+scenario!(asks_again_for_someone_after_a_failed_request, |app| {
+   let profile = Api::Profile { user: STRANGER };
+   // No answer yet, as offline, then an error of Discord's own.
+   assert!(mentioning(app, 901, &[STRANGER]).mentions().is_empty());
+   app.reply(profile.clone(), 503);
+   assert!(mentioning(app, 902, &[STRANGER]).mentions().is_empty());
+   assert!(app.edited().is_none());
+
+   app.reply(profile.clone(), 200);
+   assert!(mentioning(app, 903, &[STRANGER]).mentions().is_empty());
+
+   let edited = app.edited().expect("the plugin updates a message");
+   assert_eq!(edited.mentions(), [STRANGER]);
+   assert_eq!(app.requests(), [profile.clone(), profile.clone(), profile]);
+});
