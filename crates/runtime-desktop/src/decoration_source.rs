@@ -7,8 +7,13 @@
 //! the plugin's prefix to the plugin's own address. Only the name behind the
 //! prefix comes from the URL, letters, digits and `_`, so no message can make
 //! Discord contact an address of its choice.
+//!
+//! Discord keeps the user objects a plugin named a decoration on, for longer
+//! than the plugin is on. The hook stays in, and an asset with a prefix no
+//! plugin has set goes nowhere, so Discord's CDN never gets a plugin's names.
 
 use std::{
+   borrow::Cow,
    ffi::c_void,
    slice,
    str,
@@ -16,10 +21,6 @@ use std::{
       Mutex,
       OnceLock,
       PoisonError,
-      atomic::{
-         AtomicBool,
-         Ordering,
-      },
    },
 };
 
@@ -32,8 +33,9 @@ const PRESETS: &str = "/avatar-decoration-presets/";
 /// How Discord marks an animated asset, and asks for its still picture.
 const ANIMATED: &str = "a_";
 const STILL: &str = "passthrough=false";
-/// No CDN address of a decoration is longer.
-const URL_MAX: usize = 1024;
+/// Nothing can listen on port 0, so a fetch from here fails on this device, as
+/// one of a missing picture does.
+const NOWHERE: &str = "https://127.0.0.1:0/";
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -48,8 +50,6 @@ type FetchFn =
    unsafe fn(*const c_void, *const u8, usize, usize, usize, usize, usize) -> RawPinnedFuture;
 
 static FETCH: OnceLock<FetchFn> = OnceLock::new();
-/// Whether [`SOURCE`] holds one, read before every fetch.
-static ON: AtomicBool = AtomicBool::new(false);
 static SOURCE: Mutex<Option<Source>> = Mutex::new(None);
 
 struct Source {
@@ -59,26 +59,30 @@ struct Source {
    base:   String,
 }
 
-impl Source {
-   /// Where the picture at `url` is, when it is a decoration of this source.
-   fn picture(&self, url: &str) -> Option<String> {
-      let (_, asset) = url.strip_prefix("https://")?.split_once(PRESETS)?;
-      let (asset, query) = asset.split_once(".png")?;
-      let (animated, asset) = asset
-         .strip_prefix(ANIMATED)
-         .map_or((false, asset), |asset| (true, asset));
-      let name = asset.strip_prefix(self.prefix.as_str())?;
-      let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
-      if name.is_empty() || !name.bytes().all(plain) {
-         return None;
-      }
+/// Where to load the picture at `url` from instead, when it is a decoration
+/// Discord has not made: from `source` if it is one of its, else [`NOWHERE`].
+fn elsewhere(url: &str, source: Option<&Source>) -> Option<Cow<'static, str>> {
+   let (_, asset) = url.strip_prefix("https://")?.split_once(PRESETS)?;
+   let (asset, query) = asset.split_once(['.', '?']).unwrap_or((asset, ""));
+   let (animated, asset) = asset
+      .strip_prefix(ANIMATED)
+      .map_or((false, asset), |asset| (true, asset));
+   // Discord's own are hashes, and every prefix ends in `_`.
+   if !asset.contains('_') {
+      return None;
+   }
+   let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+   let picture = source.and_then(|source| {
+      let name = asset.strip_prefix(source.prefix.as_str())?;
       let mark = if animated && !query.contains(STILL) {
          ANIMATED
       } else {
          ""
       };
-      Some(format!("{}{mark}{name}.png", self.base))
-   }
+      (!name.is_empty() && name.bytes().all(plain))
+         .then(|| format!("{}{mark}{name}.png", source.base))
+   });
+   Some(picture.map_or(Cow::Borrowed(NOWHERE), Cow::Owned))
 }
 
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
@@ -119,16 +123,14 @@ pub fn set(id: u64, prefix: &str, base: &str) -> bool {
       prefix: prefix.to_owned(),
       base: base.to_owned(),
    });
-   ON.store(true, Ordering::Release);
    true
 }
 
-/// Leaves every decoration to Discord again if the look `id` set the source.
+/// Takes the source away if the look `id` set it.
 pub fn release(id: u64) {
    let mut source = SOURCE.lock().unwrap_or_else(PoisonError::into_inner);
    if source.as_ref().is_some_and(|source| source.id == id) {
       *source = None;
-      ON.store(false, Ordering::Release);
    }
    drop(source);
 }
@@ -142,16 +144,19 @@ unsafe fn fetch(
    extra1: usize,
    extra2: usize,
 ) -> RawPinnedFuture {
-   let ours = (ON.load(Ordering::Acquire) && !url.is_null() && len <= URL_MAX)
+   let ours = (!url.is_null())
       .then(|| {
          // SAFETY: the caller's `&str`.
          let url = str::from_utf8(unsafe { slice::from_raw_parts(url, len) }).ok()?;
          let source = SOURCE.lock().unwrap_or_else(PoisonError::into_inner);
-         let picture = source.as_ref()?.picture(url);
+         let picture = elsewhere(url, source.as_ref());
          drop(source);
          // The future borrows the address for as long as it runs, so each is
          // kept: one per decoration seen.
-         Some(gpui::intern_str(&picture?))
+         Some(match picture? {
+            Cow::Borrowed(nowhere) => nowhere,
+            Cow::Owned(picture) => gpui::intern_str(&picture),
+         })
       })
       .flatten();
    let (url, len) = ours.map_or((url, len), |ours| (ours.as_ptr(), ours.len()));
@@ -161,51 +166,67 @@ unsafe fn fetch(
 
 #[cfg(test)]
 mod tests {
-   use super::Source;
+   use super::{
+      NOWHERE,
+      Source,
+      elsewhere,
+   };
 
-   fn picture(asset: &str) -> Option<String> {
+   fn loads(asset: &str, on: bool) -> Option<String> {
       let source = Source {
          id:     1,
          prefix: "decor_".to_owned(),
          base:   "https://pictures.example/".to_owned(),
       };
-      source.picture(&format!(
-         "https://cdn.discordapp.com/avatar-decoration-presets/{asset}"
-      ))
+      let url = format!("https://cdn.discordapp.com/avatar-decoration-presets/{asset}");
+      elsewhere(&url, on.then_some(&source)).map(Into::into)
    }
 
    #[test]
    fn a_decoration_of_the_source_loads_from_it() {
       assert_eq!(
-         picture("decor_0f3a.png?size=96&passthrough=true").as_deref(),
+         loads("decor_0f3a.png?size=96&passthrough=true", true).as_deref(),
          Some("https://pictures.example/0f3a.png")
       );
       assert_eq!(
-         picture("a_decor_0f3a.png?size=96&passthrough=true").as_deref(),
+         loads("a_decor_0f3a.png?size=96&passthrough=true", true).as_deref(),
          Some("https://pictures.example/a_0f3a.png")
       );
       assert_eq!(
-         picture("a_decor_0f3a.png?size=96&passthrough=false").as_deref(),
+         loads("a_decor_0f3a.png?size=96&passthrough=false", true).as_deref(),
          Some("https://pictures.example/0f3a.png"),
          "the still picture"
       );
    }
 
    #[test]
-   fn nothing_else_leaves_discord() {
-      assert_eq!(picture("a_0f3a.png?size=96"), None);
-      assert_eq!(picture("decor_.png"), None);
-      assert_eq!(picture("decor_../x.png"), None);
-      assert_eq!(picture("decor_a@b.png"), None);
-      assert_eq!(picture("decor_a%2Fb.png"), None);
-      let source = Source {
-         id:     1,
-         prefix: "decor_".to_owned(),
-         base:   "https://pictures.example/".to_owned(),
-      };
-      assert_eq!(
-         source.picture("https://cdn.discordapp.com/emojis/decor_1.png"),
-         None
-      );
+   fn discords_cdn_never_gets_a_plugins_name() {
+      for asset in ["decor_0f3a.png?size=96", "a_decor_0f3a.webp", "decor_0f3a"] {
+         assert_eq!(loads(asset, false).as_deref(), Some(NOWHERE), "{asset}");
+      }
+      for asset in [
+         "other_0f3a.png",
+         "decor_.png",
+         "decor_../x.png",
+         "decor_a@b.png",
+         "decor_a%2Fb.png",
+      ] {
+         assert_eq!(loads(asset, true).as_deref(), Some(NOWHERE), "{asset}");
+      }
+   }
+
+   #[test]
+   fn discords_own_pictures_stay_with_discord() {
+      for on in [false, true] {
+         assert_eq!(loads("0f3a.png?size=96&passthrough=true", on), None);
+         assert_eq!(loads("a_0f3a.png?size=96&passthrough=true", on), None);
+         assert_eq!(loads("a_0f3a.webp?keep_aspect_ratio=true", on), None);
+      }
+      for url in [
+         "https://cdn.discordapp.com/emojis/decor_1.png",
+         "https://media.discordapp.net/attachments/1/2/decor_1.png",
+      ] {
+         assert_eq!(elsewhere(url, None), None);
+      }
    }
 }

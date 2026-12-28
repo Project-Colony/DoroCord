@@ -482,12 +482,14 @@ struct Decor;
    description: "Shows the avatar decorations people picked on Decor, in place of the ones they wear \
                  on Discord. Someone new gets theirs a few seconds after their first message, member \
                  list or profile shows. Picking your own needs a sign-in with Decor, which this \
-                 plugin leaves out: /decor opens Decor's site. Made for Linux x64, may do nothing on \
-                 other systems",
+                 plugin leaves out: /decor opens Decor's site. After you turn it off, the people it \
+                 changed show no decoration until Discord loads them again. Made for Linux x64, may \
+                 do nothing on other systems",
    version: "0.1.0",
    min_sunbird: "2026.12.28.1300",
    author: "MotherSphere, after Vencord's Decor",
    warning: "Sends the Discord ids of the people you see, and your own, to decor.fieryflames.dev, and loads pictures from ugc.decor.fieryflames.dev. Both also get your IP address.",
+   restart: true,
    tags: Hook,
 )]
 impl Plugin for Decor {
