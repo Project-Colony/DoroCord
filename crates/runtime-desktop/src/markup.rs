@@ -63,7 +63,13 @@ pub fn prepare(text: &str, message_id: u64) -> Option<Arc<Prepared>> {
       return None;
    }
    let markup = markup::parse(text);
-   let names = markup::names_for(&markup, message_id, live_guild(message_id));
+   let server = match message_id {
+      // A dialog's text, and looking for its message would read the key of
+      // every saved one on Discord's thread.
+      0 => Server::Direct,
+      _ => live_guild(message_id),
+   };
+   let names = markup::names_for(&markup, message_id, server);
    Some(Arc::new(Prepared {
       markup,
       names,
