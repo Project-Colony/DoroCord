@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.7.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.6.0...dorocord-v0.7.0) (2026-12-28)
+
+
+### Features
+
+* **themes:** add the Doro · Sticker book theme ([d878d38](https://github.com/Project-Colony/DoroCord/commit/d878d384f4bebbff34774d29d651e457c04e1bb7))
+
+
+### Bug Fixes
+
+* **deps:** bump naga from 30.0.2 to 31.0.1 ([#13](https://github.com/Project-Colony/DoroCord/issues/13)) ([ade0039](https://github.com/Project-Colony/DoroCord/commit/ade0039996f2f3bea9c695119b218c7674958bbc))
+* **deps:** bump windows-sys from 0.61.2 to 0.101.0 ([#25](https://github.com/Project-Colony/DoroCord/issues/25)) ([ad3a589](https://github.com/Project-Colony/DoroCord/commit/ad3a58979220043d932625e48410306450d88224))
+* do not take a quick quit on Linux for a crash ([3182c5a](https://github.com/Project-Colony/DoroCord/commit/3182c5ae2b3cc0fe1df04bb321cc54b3045395de))
+* keep DoroCord when Discord restarts itself on Linux ([ac79a09](https://github.com/Project-Colony/DoroCord/commit/ac79a096ee2eb8cfd4921046a230a2461d95e7c5))
+* leave alone what Discord opened when it is an AppImage ([05e374d](https://github.com/Project-Colony/DoroCord/commit/05e374d5e9f53ea2c32e738f6045fecc2bbc4bb0))
+* **plugins:** show Doro's line under messages Discord just loaded ([d870216](https://github.com/Project-Colony/DoroCord/commit/d870216c6ebfa362918e0d18e8ee8597ee66d467))
+* **themes:** put the channel list of Doro · Wallpaper on a card ([5581cc1](https://github.com/Project-Colony/DoroCord/commit/5581cc1e5fd39c768d7ccb04fb04ec9aba5ceb91))
+
 ## [0.6.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.5.0...dorocord-v0.6.0) (2026-12-27)
 
 
