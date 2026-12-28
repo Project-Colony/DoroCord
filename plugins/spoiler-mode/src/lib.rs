@@ -26,6 +26,7 @@ use sunbird::plugin::{
       SendHook,
       hook_send,
    },
+   settings,
    storage,
    types::{
       Icon,
@@ -115,7 +116,7 @@ fn wrap_text(text: &str) -> Option<String> {
    if text.trim().is_empty() || text.contains("||") {
       return None;
    }
-   if text.len() + 4 > LIMIT {
+   if text.chars().count() + 4 > LIMIT {
       toast("Message too long to wrap in spoilers");
       return None;
    }
@@ -157,9 +158,6 @@ struct State {
 impl State {
    fn set(&mut self, on: bool) {
       self.on = on;
-      if let Err(err) = storage::set(KEY, if on { "true" } else { "false" }) {
-         write(Level::Warn, &format!("saving {KEY}: {}", err.name()));
-      }
       if let Some(button) = &self.button {
          let _ = button.node.update(&look(on));
       }
@@ -176,11 +174,17 @@ thread_local! {
 
 struct SpoilerMode;
 
-#[sunbird_sdk::plugin(settings: Options, grants: [discord_write, messages], description: "Adds a toggle to automatically spoiler everything you send", version: "1.4.0", author: "cmdr-chara")]
+#[sunbird_sdk::plugin(settings: Options, grants: [discord_write, messages], description: "Adds a toggle to automatically spoiler everything you send", version: "1.4.1", author: "cmdr-chara")]
 impl Plugin for SpoilerMode {
    async fn init() -> Result<(), String> {
-      let saved = storage::get(KEY).is_some_and(|json| json == "true");
-      let on = Options::load().enabled || saved;
+      let mut on = Options::load().enabled;
+      // Up to 1.4.0 the button saved here, and the mode started on when either
+      // this or the setting was.
+      if let Some(saved) = storage::get(KEY) {
+         on |= saved == "true";
+         settings::set(KEY, &settings::Value::Switch(on));
+         storage::delete(KEY);
+      }
       STATE.with_borrow_mut(|state| state.on = on);
 
       let node = Node::create(0, &look(on))?;
@@ -240,8 +244,7 @@ impl Plugin for SpoilerMode {
 
    async fn ui_event(_tag: u32, event: ui_handler::Event, _place: Place) {
       if let ui_handler::Event::Press = event {
-         let on = STATE.with_borrow(|state| state.on);
-         STATE.with_borrow_mut(|state| state.set(!on));
+         settings::set(KEY, &settings::Value::Switch(!Options::load().enabled));
       }
    }
 }
