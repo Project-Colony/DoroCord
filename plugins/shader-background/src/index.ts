@@ -27,7 +27,7 @@ const settings = phoenix.settings.define({
   walkButton: {
     type: "switch",
     title: "Doro button in the message box",
-    description: "Doro walks along the bottom of the window, reading walker.gif from the stickers folder",
+    description: "Doro walks along the bottom of the window. A walker.gif of yours in the stickers folder replaces her",
     default: true,
     onChange: (on) => syncWalkButton(on),
   },

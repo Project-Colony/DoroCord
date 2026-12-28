@@ -4,8 +4,9 @@
 //! `.cur` files whose names end in their number in Windows' list of pointers,
 //! from 1 to 15: normal, help, working, busy, precision, text, handwriting,
 //! unavailable, vertical, horizontal, the two diagonals, move, alternate and
-//! link. A pointer without a file stays the system's. Without that folder
-//! nothing is hooked.
+//! link. A pointer without a file stays the system's. Without that folder,
+//! Doro's pointers ([`crate::doro_files`]) show when the user turned them on,
+//! and else nothing is hooked.
 
 #[cfg(target_os = "linux")] pub mod wayland;
 #[cfg(windows)] mod windows;
@@ -64,11 +65,15 @@ fn files(folder: &Path) -> [Option<PathBuf>; ROLES] {
    files
 }
 
-/// Puts the user's cursor files in `home` in place of the system's pointers.
-/// Runs before Discord's own code.
-pub fn install(home: &Path) {
-   let folder = home.join(FOLDER);
-   let files = files(&folder);
+/// Puts the user's cursor files in `home`, or Doro's when `doro`, in place of
+/// the system's pointers. Runs before Discord's own code.
+pub fn install(home: &Path, doro: bool) {
+   let mut folder = home.join(FOLDER);
+   let mut files = files(&folder);
+   if doro && files.iter().all(Option::is_none) {
+      folder = home.join(crate::doro_files::CURSOR);
+      files = self::files(&folder);
+   }
    let found = files.iter().flatten().count();
    if found == 0 {
       return;

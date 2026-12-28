@@ -93,6 +93,10 @@ fn from_data_url(url: &str) -> Result<Vec<u8>, String> {
       .map_err(|err| format!("decoding the data: URL: {err}"))
 }
 
+/// Where crates/runtime-desktop/src/doro_files.rs writes DoroCord's own
+/// pictures, in the stickers folder.
+const BUILT_IN: &str = "built-in";
+
 fn read_contained(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
    let missing = || format!("no {name} in the stickers folder");
    // Anything but plain names could lead out before the check below, and
@@ -104,12 +108,15 @@ fn read_contained(dir: &Path, name: &str) -> Result<Vec<u8>, String> {
    if !plain {
       return Err(missing());
    }
-   let canonical_dir =
-      fs::canonicalize(dir).map_err(|err| format!("reading the stickers folder: {err}"))?;
-   let file = fs::canonicalize(dir.join(name)).map_err(|_| missing())?;
-   if !file.starts_with(&canonical_dir) || !file.is_file() {
-      return Err(missing());
-   }
+   // The user's own file, then the one DoroCord brings.
+   let file = [dir.to_path_buf(), dir.join(BUILT_IN)]
+      .into_iter()
+      .find_map(|dir| {
+         let dir = fs::canonicalize(dir).ok()?;
+         let file = fs::canonicalize(dir.join(name)).ok()?;
+         (file.starts_with(&dir) && file.is_file()).then_some(file)
+      })
+      .ok_or_else(missing)?;
    // Capped while reading, so a file growing after the checks above can't pass it.
    let mut bytes = Vec::new();
    fs::File::open(&file)
@@ -796,5 +803,24 @@ mod tests {
       assert_eq!((small.width, small.height), (2731, 1));
       assert_eq!(small.rgba.len(), 2731 * 4);
       assert!(small.rgba.iter().all(|&sample| sample == 200));
+   }
+
+   #[test]
+   fn the_users_picture_comes_before_the_built_in_one() {
+      let dir = std::env::temp_dir().join(format!("shader-built-in-{}", std::process::id()));
+      let built_in = dir.join(BUILT_IN);
+      fs::create_dir_all(&built_in).unwrap();
+      fs::write(built_in.join("a.gif"), "ours").unwrap();
+      let ours = read_contained(&dir, "a.gif");
+      fs::write(dir.join("a.gif"), "mine").unwrap();
+      let mine = read_contained(&dir, "a.gif");
+      let missing = read_contained(&dir, "b.gif");
+      let out = read_contained(&built_in, "../a.gif");
+      fs::remove_dir_all(&dir).unwrap();
+
+      assert_eq!(ours.as_deref(), Ok(b"ours".as_slice()));
+      assert_eq!(mine.as_deref(), Ok(b"mine".as_slice()));
+      assert_eq!(missing, Err("no b.gif in the stickers folder".to_owned()));
+      assert!(out.is_err());
    }
 }

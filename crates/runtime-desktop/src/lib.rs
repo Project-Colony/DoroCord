@@ -42,6 +42,7 @@ mod dm_list;
 mod distro;
 mod edge_scroll;
 mod elements;
+mod doro_files;
 mod double_click;
 mod edits;
 #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
@@ -725,7 +726,13 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("os_redraw", || Os::install(&image, &ix));
    #[cfg(target_os = "macos")]
    feature("krisp", || krisp::install(&image));
-   feature("cursor", || cursor::install(home));
+   doro_files::install(home);
+   feature("cursor", || {
+      cursor::install(
+         home,
+         config::read(home).is_some_and(|config| config.doro_pointer),
+      );
+   });
    #[cfg(target_os = "linux")]
    feature("shortcuts", || {
       // The same Wayland and XCB hooks answer the pointer, which GPUI keeps

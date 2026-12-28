@@ -71,6 +71,8 @@ pub struct LauncherConfig {
    pub tray_icon:          bool,
    /// Let long drafts use the space below plugin buttons.
    pub wide_composer:      bool,
+   /// Doro's pointers show over Discord while the user has none of their own.
+   pub doro_pointer:       bool,
    /// Where the launcher fetches the loader from on its next start, which
    /// the runtime's update checks follow from then on.
    pub channel:            Channel,
@@ -89,6 +91,7 @@ impl Default for LauncherConfig {
          developer_mode:     false,
          tray_icon:          true,
          wide_composer:      false,
+         doro_pointer:       false,
          channel:            Channel::Stable,
          icon:               AppIcon::Default,
       }
@@ -127,6 +130,7 @@ impl LauncherConfig {
             "developer_mode" => config.developer_mode = value,
             "tray_icon" => config.tray_icon = value,
             "wide_composer" => config.wide_composer = value,
+            "doro_pointer" => config.doro_pointer = value,
             _ => {},
          }
       }
@@ -136,7 +140,7 @@ impl LauncherConfig {
    #[must_use]
    pub fn render(self) -> String {
       let mut text = format!(
-         "onboarded={}\nauto_start={}\nstart_minimized={}\nauto_update={}\nupdate_themes={}\npatch_build_expiry={}\ndeveloper_mode={}\ntray_icon={}\nwide_composer={}\n",
+         "onboarded={}\nauto_start={}\nstart_minimized={}\nauto_update={}\nupdate_themes={}\npatch_build_expiry={}\ndeveloper_mode={}\ntray_icon={}\nwide_composer={}\ndoro_pointer={}\n",
          self.onboarded,
          self.auto_start,
          self.start_minimized,
@@ -145,7 +149,8 @@ impl LauncherConfig {
          self.patch_build_expiry,
          self.developer_mode,
          self.tray_icon,
-         self.wide_composer
+         self.wide_composer,
+         self.doro_pointer
       );
       text.push_str("channel=");
       text.push_str(self.channel.name());
@@ -355,6 +360,7 @@ mod tests {
             && !defaults.developer_mode
             && defaults.tray_icon
             && !defaults.wide_composer
+            && !defaults.doro_pointer
             && defaults.channel == Channel::Stable
             && defaults.icon == AppIcon::Default
       );
@@ -372,6 +378,7 @@ mod tests {
          developer_mode:     true,
          tray_icon:          false,
          wide_composer:      true,
+         doro_pointer:       true,
          channel:            Channel::Prerelease,
          icon:               AppIcon::Custom,
       };
