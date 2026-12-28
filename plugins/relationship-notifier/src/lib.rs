@@ -1,6 +1,11 @@
 //! Vendored from <https://github.com/sunbird-tools/plugins>, commit
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `relationship-notifier`, released under the
 //! same European Union Public Licence 1.2 as this repository.
+//!
+//! Changed from the upstream copy: friends are read from cache rows without a
+//! `user_id` too, names past the 10,000 rows a query returns are found, another
+//! signed-in account's friends and servers stay out of the front one's list,
+//! and that list is saved only while "While Discord was closed" is on.
 
 use std::{
    cell::RefCell,
@@ -14,6 +19,7 @@ use std::{
 use exports::sunbird::plugin::discord_write_handler::RequestVerdict;
 use sunbird::plugin::{
    discord::{
+      self,
       Endpoint,
       Interceptor,
       Method,
@@ -31,7 +37,9 @@ use sunbird::plugin::{
    },
    host::{
       current_user,
+      defer,
       now,
+      sleep,
    },
    json::Value,
    log::{
@@ -148,6 +156,7 @@ struct State {
    me:           Option<String>,
    previous:     HashMap<String, Option<Snapshot>>,
    checked:      HashSet<String>,
+   reloading:    bool,
 }
 
 thread_local! {
@@ -172,6 +181,7 @@ enum Hook {
    RelationshipDelete,
    RelationshipPut,
    ChannelDeletePath,
+   Reload,
 }
 
 fn plain(id: &str) -> Option<String> {
@@ -254,12 +264,18 @@ fn cell_opt(rows: &Rows, column: &str, row: usize) -> Option<String> {
 }
 
 async fn load_cache() -> Result<(), String> {
+   // A query returns 10,000 rows at most, and members of large servers can be
+   // more, so only friends and people in groups are read.
    let users = sql(
       format!(
-         "SELECT k, {} AS username, {} AS global_name, {} AS avatar FROM users",
+         "SELECT k, {} AS username, {} AS global_name, {} AS avatar FROM users WHERE k IN (SELECT \
+          k FROM relationships UNION SELECT substr('00000000000000000000' || value, -20) FROM \
+          (SELECT {} AS ids FROM channels WHERE {} = {GROUP_DM}), json_each(ids))",
          json_extract("username"),
          json_extract("global_name"),
          json_extract("avatar"),
+         json_extract("recipient_ids"),
+         json_extract("type"),
       ),
       Vec::new(),
    )
@@ -284,8 +300,7 @@ async fn load_cache() -> Result<(), String> {
 
    let people_rows = sql(
       format!(
-         "SELECT {} AS id, {} AS type FROM relationships",
-         json_extract("user_id"),
+         "SELECT k AS id, {} AS type FROM relationships",
          json_extract("type"),
       ),
       Vec::new(),
@@ -413,8 +428,13 @@ fn save_snapshot() {
       let Some(me) = state.me.clone() else {
          return;
       };
+      let key = format!("snapshot:{me}");
+      if !offline_enabled() {
+         storage::delete(&key);
+         return;
+      }
       let snap = snapshot();
-      let _ = storage::set(&format!("snapshot:{me}"), &snap.to_json());
+      let _ = storage::set(&key, &snap.to_json());
    });
 }
 
@@ -738,7 +758,9 @@ fn define_settings() {
       (
          "offline",
          "While Discord was closed",
-         "Check what changed since last time when Discord starts",
+         "Check what changed since last time when Discord starts. While this is on, the names of \
+          your friends, servers and groups are kept on this device, also after you remove the \
+          plugin",
       ),
    ];
    for (key, title, description) in switches {
@@ -827,7 +849,7 @@ struct RelationshipNotifier;
    tags: Hook,
    grants: [gateway, discord_read, discord_write],
    description: "Notifies you when you lose a friend, a friend request, a server or a group",
-   version: "1.1.0",
+   version: "1.1.1",
    author: "acasamit",
    min_sunbird: "0.6.3",
 )]
@@ -923,8 +945,29 @@ impl Plugin for RelationshipNotifier {
       }
    }
 
+   async fn deferred(_tag: Hook, _id: u64) {
+      // Discord saves what the event changed a little later.
+      sleep(6000).await;
+      STATE.with_borrow_mut(|state| state.reloading = false);
+      if let Err(err) = refresh(false).await {
+         write(Level::Warn, &format!("could not read the cache: {err}"));
+      }
+   }
+
    async fn gateway_event(tag: Hook, payload: &Payload) {
       let json = payload.json();
+      if matches!(
+         tag,
+         Hook::RelationshipAdd | Hook::RelationshipUpdate | Hook::GuildCreate
+      ) && discord::signed_in().len() > 1
+      {
+         // It can be about an account that is not in front, which the front
+         // one's cache tells.
+         if !STATE.with_borrow_mut(|state| std::mem::replace(&mut state.reloading, true)) {
+            defer(Hook::Reload.into(), 0);
+         }
+         return;
+      }
       match tag {
          Hook::RelationshipAdd => {
             let id = string_id(&json, "id").or_else(|| {
@@ -1106,7 +1149,14 @@ impl Plugin for RelationshipNotifier {
          | Hook::GuildDeletePost
          | Hook::RelationshipDelete
          | Hook::RelationshipPut
-         | Hook::ChannelDeletePath => {},
+         | Hook::ChannelDeletePath
+         | Hook::Reload => {},
+      }
+   }
+
+   async fn setting_changed(key: String, _value: SettingValue) {
+      if key == "offline" {
+         save_snapshot();
       }
    }
 
