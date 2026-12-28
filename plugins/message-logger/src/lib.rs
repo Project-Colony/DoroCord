@@ -1,6 +1,11 @@
 //! Vendored from <https://github.com/sunbird-tools/plugins>, commit
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `message-logger`, released under the
 //! same European Union Public Licence 1.2 as this repository.
+//!
+//! Changed from the upstream copy: silent messages that carry a file, sticker,
+//! forward or poll are no longer taken for placeholders, turning the plugin off
+//! deletes what it kept from Discord's cache, a picture another plugin hid
+//! stays hidden after an edit, and the settings say where messages are kept.
 
 /// Plain text for hosts that cannot draw Discord markup themselves.
 mod markup;
@@ -64,6 +69,7 @@ use sunbird::plugin::{
    storage,
    stores::{
       Cell,
+      drawn_message,
       sql,
    },
    types::{
@@ -121,7 +127,8 @@ struct Options {
    #[setting(
       key = "keepDeleted",
       title = "Keep deleted messages",
-      description = "Keep deleted messages, in red",
+      description = "Keep deleted messages, in red. Discord's own cache on this device keeps them \
+                     as well, also after a restart",
       default = true
    )]
    keep_deleted:         bool,
@@ -193,7 +200,7 @@ struct Options {
       key = "keepAcrossRestarts",
       title = "Keep history across restarts",
       description = "Save deleted messages and edit history on this device. Turning it off erases \
-                     what was saved",
+                     what was saved. Removing the plugin does not",
       default = false
    )]
    keep_across_restarts: bool,
@@ -649,9 +656,15 @@ fn message_nonce(message: &Message) -> Option<u64> {
 }
 
 /// Discord's default SilentDelete replacement: no visible text, only
-/// formatting, sent silently.
+/// formatting, sent silently and carrying nothing else.
 fn placeholder(message: &Message) -> bool {
-   message.flags().contains(MessageFlags::SUPPRESS_NOTIFICATIONS)
+   let json = message.json();
+   let bare = ["attachments", "sticker_items", "message_snapshots", "poll"]
+      .into_iter()
+      .filter_map(|key| json.get(key))
+      .all(|value| matches!(value.to_text().as_str(), "null" | "[]"));
+   bare
+      && message.flags().contains(MessageFlags::SUPPRESS_NOTIFICATIONS)
       && message.content().is_some_and(|content| {
          content
             .chars()
@@ -1460,7 +1473,7 @@ struct MessageLogger;
 #[sunbird_sdk::plugin(
    grants: [rewrite, discord_write, database],
    description: "Keeps deleted messages and edit history",
-   version: "0.6.0",
+   version: "0.6.1",
    min_sunbird: "2026.12.23.1659",
    author: "amaanq",
    tags: Hook,
@@ -1652,6 +1665,14 @@ impl Plugin for MessageLogger {
                   if !kept.contains(&attachment.id) {
                      removed.push(attachment.clone());
                   }
+               }
+               // A plugin that ran first can have taken pictures it hides off
+               // this update. Discord's own copy then lacks them already.
+               if !removed.is_empty()
+                  && let Some(drawn) = drawn_message(id)
+               {
+                  let drawn = drawn.attachments();
+                  removed.retain(|gone| drawn.iter().any(|kept| kept.id() == Some(gone.id)));
                }
             }
             let mut changes = old
@@ -2087,6 +2108,23 @@ impl Plugin for MessageLogger {
       }
    }
 
+   async fn stopping() {
+      HOOKS.take();
+      // Discord never got these deletes, and without their marks the messages
+      // would pass for ones that are still there.
+      let kept = STATE.with_borrow(|state| {
+         state
+            .seen
+            .iter()
+            .filter(|(_, entry)| entry.deleted_at.is_some())
+            .map(|(&id, entry)| (id, entry.channel, entry.guild))
+            .collect::<Vec<_>>()
+      });
+      for (id, channel, guild) in kept {
+         take_down(id, channel, guild);
+      }
+   }
+
    async fn deferred(tag: Hook, id: u64) {
       if tag == Hook::Persist {
          history::flush().await;
@@ -2509,7 +2547,11 @@ fn define_settings() {
       Spec {
          key:         "keepDeleted".to_owned(),
          title:       "Keep deleted messages".to_owned(),
-         description: Some("Keep deleted messages, in red".to_owned()),
+         description: Some(
+            "Keep deleted messages, in red. Discord's own cache on this device keeps them as \
+             well, also after a restart"
+               .to_owned(),
+         ),
          kind:        Kind::Switch(SwitchSpec {
             default: true,
             holds:   None,
@@ -2597,7 +2639,7 @@ fn define_settings() {
          title:       "Keep history across restarts".to_owned(),
          description: Some(
             "Save deleted messages and edit history on this device. Turning it off erases what \
-             was saved"
+             was saved. Removing the plugin does not"
                .to_owned(),
          ),
          kind:        Kind::Switch(SwitchSpec {
