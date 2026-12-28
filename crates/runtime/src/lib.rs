@@ -47,6 +47,7 @@ pub mod capabilities;
 pub mod codecs;
 pub mod console;
 pub mod debug;
+pub mod decoration_number;
 pub mod discord;
 pub mod favorites;
 pub mod fetch;

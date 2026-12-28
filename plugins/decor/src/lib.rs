@@ -1,6 +1,6 @@
 //! Shows the avatar decorations of Decor, which Discord then draws like its
-//! own: the plugin names one on a person's user object, and the host loads
-//! names of its own from Decor's picture site.
+//! own: the plugin puts a number that stands for one on a person's user object,
+//! and the host loads those numbers' pictures from Decor's picture site.
 
 use std::{
    cell::RefCell,
@@ -16,6 +16,7 @@ use sunbird::plugin::{
    appearance::{
       Look,
       LookError,
+      decoration_number,
       set_decoration_source,
    },
    commands::{
@@ -105,8 +106,7 @@ const SITE: &str = "https://decor.fieryflames.dev/";
 const AGENT: &str = "Mozilla/5.0";
 const USERS: &str = "https://decor.fieryflames.dev/api/users?ids=";
 const PICTURES: &str = "https://ugc.decor.fieryflames.dev/";
-/// What tells Decor's decorations from Discord's on a user object.
-const PREFIX: &str = "decor_";
+/// What the name of an animated decoration starts with.
 const ANIMATED: &str = "a_";
 
 const STORE_KEY: &str = "people";
@@ -188,12 +188,12 @@ struct Answer {
    until: i64,
 }
 
-/// A user object's `avatar_decoration_data`. Discord loads a decoration with a
-/// product number by that number, so there is none here.
+/// A user object's `avatar_decoration_data`. Discord draws a decoration by its
+/// product number and skips one without.
 #[derive(sunbird_sdk::ToJson)]
 struct Decoration {
    asset:  String,
-   sku_id: Option<String>,
+   sku_id: String,
 }
 
 #[derive(Default)]
@@ -214,7 +214,7 @@ struct State {
    rest:         u64,
    hooks:        Vec<Subscription>,
    interceptors: Vec<Interceptor>,
-   _source:      Option<Look>,
+   source:       Option<Look>,
    _site:        Option<Command>,
 }
 
@@ -236,19 +236,15 @@ fn is_asset(asset: &str) -> bool {
          .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-/// The name Discord gets for Decor's `asset`, with the mark of an animated one
-/// where Discord looks for it.
-fn stand_in(asset: &str) -> String {
-   asset.strip_prefix(ANIMATED).map_or_else(
-      || format!("{PREFIX}{asset}"),
-      |name| format!("{ANIMATED}{PREFIX}{name}"),
-   )
-}
-
-fn dress(user: &Value, asset: &str) {
+/// Puts Decor's `asset` on `user`. Discord gets its number alone, and never its
+/// name.
+fn dress(source: Option<&Look>, user: &Value, asset: &str) {
+   let Some(number) = source.and_then(|source| decoration_number(source, asset).ok()) else {
+      return;
+   };
    let decoration = Decoration {
-      asset:  stand_in(asset),
-      sku_id: None,
+      asset:  number.to_string(),
+      sku_id: number.to_string(),
    };
    user.set("avatar_decoration_data", &decoration.to_json());
 }
@@ -348,7 +344,7 @@ impl State {
                   .get(&id)
                   .and_then(|answer| answer.asset.as_deref());
                if let Some(asset) = asset {
-                  dress(value, asset);
+                  dress(self.source.as_ref(), value, asset);
                }
                person = Some(asset.is_some());
             }
@@ -465,13 +461,14 @@ async fn refresh(user: u64) {
       let Some(author) = json.get("author") else {
          continue;
       };
-      let asset = STATE.with_borrow(|state| state.people.get(&user)?.asset.clone());
-      match asset {
-         Some(asset) => dress(&author, &asset),
-         None => {
-            author.set("avatar_decoration_data", "null");
-         },
-      }
+      STATE.with_borrow(|state| {
+         match state.people.get(&user).and_then(|it| it.asset.as_deref()) {
+            Some(asset) => dress(state.source.as_ref(), &author, asset),
+            None => {
+               author.set("avatar_decoration_data", "null");
+            },
+         }
+      });
       if enqueue_update(&copy).is_ok() {
          return;
       }
@@ -605,7 +602,7 @@ struct Decor;
                  no-profile-themes, which takes these decorations off again. After you turn it off, \
                  the people it changed show no decoration until Discord loads them again. Made for \
                  Linux x64, may do nothing on other systems",
-   version: "0.1.0",
+   version: "0.1.1",
    min_sunbird: "2026.12.28.1300",
    author: "MotherSphere, after Vencord's Decor",
    warning: "Sends the Discord ids of the people in the channels, member lists, profiles and search results you open, and your own, to decor.fieryflames.dev, and loads pictures from ugc.decor.fieryflames.dev. Both also get your IP address.",
@@ -614,7 +611,7 @@ struct Decor;
 )]
 impl Plugin for Decor {
    async fn init() -> Result<(), String> {
-      let source = set_decoration_source(PREFIX, PICTURES).map_err(|err| {
+      let source = set_decoration_source(PICTURES).map_err(|err| {
          match err {
             LookError::NotOnThisPlatform => "Discord can't take other decorations here".to_owned(),
             LookError::Failed(why) => why,
@@ -654,11 +651,17 @@ impl Plugin for Decor {
       )
       .inspect_err(|err| write(Level::Warn, &format!("no /decor: {err:?}")))
       .ok();
+      let people = State::load();
+      // Discord may draw someone it kept from the last start before anything
+      // here dresses them again.
+      for asset in people.values().filter_map(|answer| answer.asset.as_deref()) {
+         let _ = decoration_number(&source, asset);
+      }
       STATE.with_borrow_mut(|state| {
-         state.people = State::load();
+         state.people = people;
          state.hooks = hooks;
          state.interceptors = interceptors;
-         state._source = Some(source);
+         state.source = Some(source);
          state._site = site;
       });
       want_me();

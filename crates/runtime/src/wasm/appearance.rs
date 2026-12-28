@@ -134,20 +134,34 @@ impl appearance::Host for Guest {
 
    fn set_decoration_source(
       &mut self,
-      prefix: String,
       base: String,
    ) -> Result<Resource<Look>, appearance::LookError> {
-      if !decoration_prefix(&prefix) {
-         return Err(appearance::LookError::Failed(
-            "the prefix needs lower case letters, digits and _".to_owned(),
-         ));
-      }
       if !decoration_base(&base) || !self.plugin.permissions.fetch(&base) {
          return Err(appearance::LookError::Failed(
             "the address needs the http grant, https and a / at its end".to_owned(),
          ));
       }
-      self.look(&crate::Look::DecorationSource { prefix, base })
+      self.look(&crate::Look::DecorationSource { base })
+   }
+
+   fn decoration_number(
+      &mut self,
+      source: Resource<Look>,
+      name: String,
+   ) -> Result<u64, appearance::LookError> {
+      let failed = |why: &str| appearance::LookError::Failed(why.to_owned());
+      if !decoration_name(&name) {
+         return Err(failed("the name needs letters, digits and _"));
+      }
+      let look = self
+         .table
+         .get(&source)
+         .map_err(|err| failed(&err.to_string()))?
+         .0;
+      platform()?
+         .name_decoration(look, &name)
+         .then(|| crate::decoration_number::of(&name))
+         .ok_or_else(|| failed("this is not the decoration source in use"))
    }
 
    fn restart(&mut self) -> Result<(), appearance::LookError> {
@@ -156,14 +170,11 @@ impl appearance::Host for Guest {
    }
 }
 
-/// Whether `prefix` tells a plugin's decorations from Discord's, whose assets
-/// are hashes with or without `a_`.
-fn decoration_prefix(prefix: &str) -> bool {
-   let lower = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_';
-   (2..=32).contains(&prefix.len())
-      && prefix.bytes().all(lower)
-      && prefix.ends_with('_')
-      && prefix != "a_"
+/// Whether `name` is a plain file name, with or without the `a_` of an animated
+/// picture.
+fn decoration_name(name: &str) -> bool {
+   let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+   (1..=128).contains(&name.len()) && name != "a_" && name.bytes().all(plain)
 }
 
 /// Whether a file name behind `base` makes an address of a file under it.
@@ -209,9 +220,11 @@ impl<T: Send> appearance::HostWithStore<T> for HasSelf<Guest> {
 
 #[test]
 fn a_decoration_source_is_one_folder_of_one_host() {
-   assert!(decoration_prefix("decor_"));
-   for prefix in ["", "_", "a_", "decor", "Decor_", "de/cor_"] {
-      assert!(!decoration_prefix(prefix), "{prefix}");
+   for name in ["0f3a", "a_0f3a", "0F_3a"] {
+      assert!(decoration_name(name), "{name}");
+   }
+   for name in ["", "a_", "../x", "a@b", "a%2Fb", "0f3a.png"] {
+      assert!(!decoration_name(name), "{name}");
    }
    assert!(decoration_base("https://pictures.example/"));
    for base in [

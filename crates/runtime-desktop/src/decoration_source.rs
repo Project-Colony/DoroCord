@@ -1,19 +1,22 @@
 //! Avatar decorations from somewhere else than Discord's CDN, for
 //! `appearance.set-decoration-source`.
 //!
-//! Discord draws the decoration a user object names by its asset, from
-//! `<cdn>/avatar-decoration-presets/<asset>.png`, and fetches every picture
-//! through `libdiscord_media::fetch`. The hook there sends the assets carrying
-//! the plugin's prefix to the plugin's own address. Only the name behind the
-//! prefix comes from the URL, letters, digits and `_`, so no message can make
-//! Discord contact an address of its choice.
+//! Discord draws the decoration a user object names by its product number, from
+//! `<cdn>/media/v1/collectibles-shop/<number>/static` and the same with
+//! `animated`, skips one without a number, and fetches every picture through
+//! `libdiscord_media::fetch`. The hook there knows the numbers
+//! [`decoration_number`] makes and sends them to the plugin's own address. The
+//! picture's name is one the plugin gave, so no message can make Discord
+//! contact an address of its choice.
 //!
 //! Discord keeps the user objects a plugin named a decoration on, for longer
-//! than the plugin is on. The hook stays in, and an asset with a prefix no
-//! plugin has set goes nowhere, so Discord's CDN never gets a plugin's names.
+//! than the plugin is on. The hook stays in, and a number no plugin has named
+//! goes nowhere, so Discord's CDN never gets one. [`crate::discord`] keeps them
+//! from Discord's API, which opening the shop on a decoration asks about it.
 
 use std::{
    borrow::Cow,
+   collections::HashMap,
    ffi::c_void,
    slice,
    str,
@@ -25,14 +28,15 @@ use std::{
 };
 
 use phoenix_hook::image::Image;
+use phoenix_runtime::decoration_number;
 use phoenix_sigs::locate;
 
 use crate::gpui;
 
-const PRESETS: &str = "/avatar-decoration-presets/";
-/// How Discord marks an animated asset, and asks for its still picture.
+/// What the name of an animated picture starts with.
 const ANIMATED: &str = "a_";
-const STILL: &str = "passthrough=false";
+/// How Discord asks for one, rather than for its still picture.
+const MOVING: &str = "/animated";
 /// Nothing can listen on port 0, so a fetch from here fails on this device, as
 /// one of a missing picture does.
 const NOWHERE: &str = "https://127.0.0.1:0/";
@@ -54,33 +58,23 @@ static SOURCE: Mutex<Option<Source>> = Mutex::new(None);
 
 struct Source {
    /// The look that set it.
-   id:     u64,
-   prefix: String,
-   base:   String,
+   id:    u64,
+   base:  String,
+   /// The pictures' names by the numbers that stand for them.
+   names: HashMap<u64, String>,
 }
 
 /// Where to load the picture at `url` from instead, when it is a decoration
 /// Discord has not made: from `source` if it is one of its, else [`NOWHERE`].
 fn elsewhere(url: &str, source: Option<&Source>) -> Option<Cow<'static, str>> {
-   let (_, asset) = url.strip_prefix("https://")?.split_once(PRESETS)?;
-   let (asset, query) = asset.split_once(['.', '?']).unwrap_or((asset, ""));
-   let (animated, asset) = asset
-      .strip_prefix(ANIMATED)
-      .map_or((false, asset), |asset| (true, asset));
-   // Discord's own are hashes, and every prefix ends in `_`.
-   if !asset.contains('_') {
-      return None;
-   }
-   let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+   let number = decoration_number::within(url.as_bytes())?;
    let picture = source.and_then(|source| {
-      let name = asset.strip_prefix(source.prefix.as_str())?;
-      let mark = if animated && !query.contains(STILL) {
-         ANIMATED
-      } else {
-         ""
-      };
-      (!name.is_empty() && name.bytes().all(plain))
-         .then(|| format!("{}{mark}{name}.png", source.base))
+      let name = source.names.get(&number)?;
+      let file = name
+         .strip_prefix(ANIMATED)
+         .filter(|_| !url.contains(MOVING))
+         .unwrap_or(name);
+      Some(format!("{}{file}.png", source.base))
    });
    Some(picture.map_or(Cow::Borrowed(NOWHERE), Cow::Owned))
 }
@@ -111,19 +105,34 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    }
 }
 
-/// Loads the decorations whose asset starts with `prefix` from `base`, for the
-/// look `id`, in place of any other look's. False when this build's picture
-/// fetch was not found.
-pub fn set(id: u64, prefix: &str, base: &str) -> bool {
+/// Loads the decorations [`name`] names from `base`, for the look `id`, in place
+/// of any other look's. False when this build's picture fetch was not found.
+pub fn set(id: u64, base: &str) -> bool {
    if FETCH.get().is_none() {
       return false;
    }
    *SOURCE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Source {
       id,
-      prefix: prefix.to_owned(),
       base: base.to_owned(),
+      names: HashMap::new(),
    });
    true
+}
+
+/// Has the number of `name` stand for that picture of the look `id`. False when
+/// another look's source replaced it.
+pub fn name(id: u64, name: &str) -> bool {
+   SOURCE
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .as_mut()
+      .filter(|source| source.id == id)
+      .map(|source| {
+         source
+            .names
+            .insert(decoration_number::of(name), name.to_owned())
+      })
+      .is_some()
 }
 
 /// Takes the source away if the look `id` set it.
@@ -166,65 +175,76 @@ unsafe fn fetch(
 
 #[cfg(test)]
 mod tests {
+   use phoenix_runtime::decoration_number;
+
    use super::{
       NOWHERE,
       Source,
       elsewhere,
    };
 
-   fn loads(asset: &str, on: bool) -> Option<String> {
+   const SHOP: &str = "https://cdn.discordapp.com/media/v1/collectibles-shop/";
+
+   /// Where Discord's request for a decoration loads from, with a source that
+   /// named `0f3a` and `a_0f3a`, or without one.
+   fn loads(number: u64, kind: &str, on: bool) -> Option<String> {
       let source = Source {
-         id:     1,
-         prefix: "decor_".to_owned(),
-         base:   "https://pictures.example/".to_owned(),
+         id:    1,
+         base:  "https://pictures.example/".to_owned(),
+         names: ["0f3a", "a_0f3a"]
+            .map(|name| (decoration_number::of(name), name.to_owned()))
+            .into(),
       };
-      let url = format!("https://cdn.discordapp.com/avatar-decoration-presets/{asset}");
-      elsewhere(&url, on.then_some(&source)).map(Into::into)
+      elsewhere(&format!("{SHOP}{number}/{kind}"), on.then_some(&source)).map(Into::into)
    }
 
    #[test]
    fn a_decoration_of_the_source_loads_from_it() {
-      assert_eq!(
-         loads("decor_0f3a.png?size=96&passthrough=true", true).as_deref(),
-         Some("https://pictures.example/0f3a.png")
+      let (still, moving) = (
+         decoration_number::of("0f3a"),
+         decoration_number::of("a_0f3a"),
       );
-      assert_eq!(
-         loads("a_decor_0f3a.png?size=96&passthrough=true", true).as_deref(),
-         Some("https://pictures.example/a_0f3a.png")
-      );
-      assert_eq!(
-         loads("a_decor_0f3a.png?size=96&passthrough=false", true).as_deref(),
-         Some("https://pictures.example/0f3a.png"),
-         "the still picture"
-      );
+      for (number, kind, file) in [
+         (still, "static", "0f3a.png"),
+         (still, "animated", "0f3a.png"),
+         (moving, "static", "0f3a.png"),
+         (moving, "animated", "a_0f3a.png"),
+      ] {
+         assert_eq!(
+            loads(number, kind, true),
+            Some(format!("https://pictures.example/{file}")),
+            "{number}/{kind}"
+         );
+      }
    }
 
    #[test]
-   fn discords_cdn_never_gets_a_plugins_name() {
-      for asset in ["decor_0f3a.png?size=96", "a_decor_0f3a.webp", "decor_0f3a"] {
-         assert_eq!(loads(asset, false).as_deref(), Some(NOWHERE), "{asset}");
+   fn discords_cdn_never_gets_a_plugins_number() {
+      let (known, other) = (
+         decoration_number::of("0f3a"),
+         decoration_number::of("no such picture"),
+      );
+      for kind in ["static", "animated", "video", ""] {
+         assert_eq!(loads(known, kind, false).as_deref(), Some(NOWHERE));
+         assert_eq!(loads(other, kind, true).as_deref(), Some(NOWHERE));
       }
-      for asset in [
-         "other_0f3a.png",
-         "decor_.png",
-         "decor_../x.png",
-         "decor_a@b.png",
-         "decor_a%2Fb.png",
-      ] {
-         assert_eq!(loads(asset, true).as_deref(), Some(NOWHERE), "{asset}");
-      }
+      // As the asset of a user object, which a number stands for too.
+      let preset = format!(
+         "https://cdn.discordapp.com/avatar-decoration-presets/{known}.png?size=96&passthrough=true"
+      );
+      assert_eq!(elsewhere(&preset, None).as_deref(), Some(NOWHERE));
    }
 
    #[test]
    fn discords_own_pictures_stay_with_discord() {
       for on in [false, true] {
-         assert_eq!(loads("0f3a.png?size=96&passthrough=true", on), None);
-         assert_eq!(loads("a_0f3a.png?size=96&passthrough=true", on), None);
-         assert_eq!(loads("a_0f3a.webp?keep_aspect_ratio=true", on), None);
+         assert_eq!(loads(1_144_058_844_004_233_369, "static", on), None);
+         assert_eq!(loads(1_144_058_844_004_233_369, "animated", on), None);
       }
       for url in [
-         "https://cdn.discordapp.com/emojis/decor_1.png",
-         "https://media.discordapp.net/attachments/1/2/decor_1.png",
+         "https://cdn.discordapp.com/avatar-decoration-presets/a_0f3a.png?size=96&passthrough=true",
+         "https://cdn.discordapp.com/emojis/1144058844004233369.png",
+         "https://media.discordapp.net/attachments/1/2/9223372036854775807.png",
       ] {
          assert_eq!(elsewhere(url, None), None);
       }

@@ -36,6 +36,7 @@ use std::{
 use phoenix_hook::image::Image;
 use phoenix_runtime::{
    console::url_encoded,
+   decoration_number,
    discord::{
       AUTHORIZE_TIMEOUT,
       Account,
@@ -758,6 +759,22 @@ unsafe fn send_detour(self_ptr: *const c_void, req: *mut c_void) -> RawPinnedFut
    unsafe { finish(self_ptr, req, action) }
 }
 
+/// Whether a request to `url` with `body` tells Discord a number that stands for
+/// a plugin's decoration, as opening the shop on one does, once `action` is
+/// applied. Only the API's bodies count, since another is a file someone
+/// uploads.
+fn names_decoration(url: &str, body: &[u8], action: &RequestAction) -> bool {
+   let api = api_path(url).is_some();
+   let (url, body) = match action {
+      RequestAction::Pass => (url, body),
+      RequestAction::Replace(body) => (url, &body[..]),
+      RequestAction::Rewrite { path, body } => (&path[..], &body[..]),
+      RequestAction::Drop | RequestAction::Respond { .. } => return false,
+   };
+   decoration_number::within(url.as_bytes()).is_some()
+      || api && decoration_number::within(body).is_some()
+}
+
 /// Applies the hooks' `action` to `req` and hands it to Discord's `send`.
 ///
 /// # Safety
@@ -776,6 +793,25 @@ unsafe fn finish(
       && panic::catch_unwind(AssertUnwindSafe(|| {
          // SAFETY: forwarded from the caller.
          let mut req_ref = unsafe { HostRequest::at(req, installed.request) };
+         // SAFETY: reading live fields of `req`, whose bytes tag is
+         // `Body::Bytes(RawBytes)`.
+         let (url, body) = unsafe {
+            (
+               read_str(req_ref.url).unwrap_or_default(),
+               if req_ref.body.tag == req_ref.bytes_tag {
+                  read_bytes(&req_ref.body.bytes)
+               } else {
+                  &[]
+               },
+            )
+         };
+         if names_decoration(url, body, &action) {
+            log::info!("discord desktop: a plugin's decoration is not in Discord's shop");
+            if !redirect_to_missing(&mut req_ref) {
+               req_ref.url.len = 0;
+            }
+            return;
+         }
          match action {
             RequestAction::Pass => {},
             RequestAction::Drop => {
@@ -2032,6 +2068,37 @@ mod tests {
       assert!(!writes_message("POST", "/channels/42/messages/15/ack"));
       assert!(!writes_message("DELETE", "/channels/42/messages/15"));
       assert!(!writes_message("POST", "/science"));
+   }
+
+   #[test]
+   fn a_plugins_decoration_is_never_asked_about() {
+      let number = decoration_number::of("0f3a");
+      let shop = format!("https://discord.com/api/v9/collectibles-products/{number}");
+      let event = format!(r#"{{"events":[{{"sku_id":"{number}"}}]}}"#).into_bytes();
+      let science = "https://discord.com/api/v9/science";
+      assert!(names_decoration(&shop, &[], &RequestAction::Pass));
+      assert!(names_decoration(science, &event, &RequestAction::Pass));
+      assert!(names_decoration(
+         science,
+         b"{}",
+         &RequestAction::Replace(event.clone())
+      ));
+      assert!(!names_decoration(
+         science,
+         &event,
+         &RequestAction::Replace(b"{}".to_vec())
+      ));
+      assert!(!names_decoration(&shop, &event, &RequestAction::Drop));
+      assert!(!names_decoration(
+         "https://discord.com/api/v9/collectibles-products/1144058844004233369",
+         br#"{"content":"9223372036854775807"}"#,
+         &RequestAction::Pass
+      ));
+      let upload = "https://discord-attachments-uploads-prd.storage.googleapis.com/ids.csv";
+      assert!(
+         !names_decoration(upload, &event, &RequestAction::Pass),
+         "a file someone uploads may hold any number"
+      );
    }
 
    #[test]
