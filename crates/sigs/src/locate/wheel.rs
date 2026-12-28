@@ -1,5 +1,5 @@
 //! The mouse wheel's distance per line in the message list and the DM list,
-//! which `wheel-line-height` makes GPUI's own line height.
+//! which `wheel-line-height` makes follow Discord's zoom.
 //!
 //! GPUI's scrolling boxes, like Settings, turn a wheel's lines into pixels
 //! with `Window::line_height()`, the root text style's line height in pixels,
