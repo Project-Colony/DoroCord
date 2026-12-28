@@ -99,3 +99,20 @@ scenario!(drops_the_background_when_told_to, |app| {
    app.setting("textOnly").switch(false);
    assert_eq!(style(), ButtonStyle::Secondary);
 });
+
+scenario!(leaves_out_a_channel_the_account_cannot_see, |app| {
+   let locked = app.server();
+   locked.channel().hidden().unopened().message();
+   locked.channel().hidden().ping();
+   let open = app.server();
+   open.channel().message();
+
+   app.button(MountSlot::ServerList).press();
+   app.button(MountSlot::ServerList).press();
+
+   assert!(!open.unread());
+   assert_eq!(app.toasts(), [
+      "Marked 1 server as read",
+      "No unread servers",
+   ]);
+});
