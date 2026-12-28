@@ -134,6 +134,26 @@ fn any_theme_plugin<'a>(plugins: impl IntoIterator<Item = (&'a str, bool)>) -> b
       .any(|(name, on)| on && THEME_PLUGINS.contains(&name))
 }
 
+/// Whether a theme plugin is installed and not turned off, read from `home`
+/// before any plugin starts.
+pub fn theme_plugin_kept(home: &std::path::Path) -> bool {
+   #[derive(serde::Deserialize, Default)]
+   #[serde(default)]
+   struct Choices {
+      disabled: Vec<String>,
+   }
+   let choices = std::fs::read(home.join("plugins.json"))
+      .ok()
+      .and_then(|bytes| serde_json::from_slice::<Choices>(&bytes).ok())
+      .unwrap_or_default();
+   THEME_PLUGINS.iter().any(|name| {
+      !choices.disabled.iter().any(|off| off == name)
+         && ["wasm", "js"]
+            .iter()
+            .any(|ext| home.join("plugins").join(format!("{name}.{ext}")).is_file())
+   })
+}
+
 /// Whether the saved theme is what shows, rather than a plugin's own look,
 /// which stays until that plugin drops it.
 const fn saved_showing(theme: Option<&Owner>) -> bool {
@@ -204,6 +224,23 @@ mod tests {
          ("font-changer", false),
          ("shader-background", true)
       ]));
+   }
+
+   #[test]
+   fn a_theme_plugin_counts_when_installed_and_not_turned_off() {
+      let home = std::env::temp_dir().join(format!("sunbird-theme-plugin-{}", std::process::id()));
+      std::fs::create_dir_all(home.join("plugins")).unwrap();
+      let none = super::theme_plugin_kept(&home);
+      std::fs::write(home.join("plugins/desktop-themes.wasm"), "").unwrap();
+      let installed = super::theme_plugin_kept(&home);
+      std::fs::write(home.join("plugins.json"), r#"{"disabled":["desktop-themes"],"staff":false}"#)
+         .unwrap();
+      let off = super::theme_plugin_kept(&home);
+      std::fs::write(home.join("plugins/shader-background.js"), "").unwrap();
+      let other = super::theme_plugin_kept(&home);
+      std::fs::remove_dir_all(&home).unwrap();
+
+      assert_eq!([none, installed, off, other], [false, true, false, true]);
    }
 
    #[test]

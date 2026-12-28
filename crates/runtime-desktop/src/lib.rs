@@ -835,6 +835,10 @@ pub fn open_gate_only(home: &Path) -> Result<(), Error> {
 pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
    safe_mode::begin(&home);
    theme_links::refresh_built_in(&home);
+   // Before the plugins start. A theme already on screen by then can stay there.
+   if !looks::theme_plugin_kept(&home) {
+      let _ = mana_theme::show_saved(false);
+   }
    mana_theme::load_persisted(&home);
    // `recovery` stages plugins for the loader it installs on every OS.
    phoenix_runtime::update::adopt_staged(&home, &home.join("plugins"));
