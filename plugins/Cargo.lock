@@ -794,6 +794,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spotify-controls"
+version = "0.1.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "spotify-tweaks"
 version = "0.3.0"
 dependencies = [

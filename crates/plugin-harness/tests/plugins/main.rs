@@ -92,6 +92,7 @@ mod show_timeout_duration;
 mod silent_message_toggle;
 mod silent_typing;
 mod spoiler_mode;
+mod spotify_controls;
 mod spotify_tweaks;
 mod stream_codec_selector;
 mod taptap;

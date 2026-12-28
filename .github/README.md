@@ -213,7 +213,7 @@ DoroCord contacts:
 - the sites of the themes, icon packs and plugins you import from a link, when you import them. Themes are fetched again at each start if "Auto-update themes" is on.
 - the plugin repositories you add, when you open Plugin Catalog, install from them or check for updates. DoroCord's signature does not cover their plugins.
 
-Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address.
+Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address. `spotify-controls` asks api.spotify.com what you are playing, every 15 seconds during a song and every 30 seconds otherwise, with the Spotify token Discord holds for your linked account. It keeps that token in memory only. Discord loads the cover pictures from Spotify's image server, i.scdn.co.
 
 The Linux and macOS launchers make no network request when they start Discord. No file in a release names a Sunbird server: the release build fails when one does (`colony/guard.sh`).
 

@@ -2484,6 +2484,44 @@ impl App {
       })
    }
 
+   /// The labels of the panel's buttons, and whether each is lit.
+   #[must_use]
+   pub fn panel_buttons(&self) -> Vec<(String, bool)> {
+      RECORDER.panel().map_or_else(Vec::new, |panel| {
+         panel
+            .buttons
+            .into_iter()
+            .map(|button| (button.label, button.active))
+            .collect()
+      })
+   }
+
+   /// The times under the panel's bar.
+   #[must_use]
+   pub fn panel_times(&self) -> Option<(String, String)> {
+      let progress = RECORDER.panel()?.progress?;
+      Some((progress.start, progress.end))
+   }
+
+   /// Presses the panel's button labeled `label`.
+   ///
+   /// # Panics
+   ///
+   /// When the panel has no such button or the plugin does not settle.
+   pub fn press_panel(&self, label: &str) {
+      let button = RECORDER
+         .panel()
+         .and_then(|panel| {
+            panel
+               .buttons
+               .into_iter()
+               .find(|button| button.label == label)
+         })
+         .unwrap_or_else(|| panic!("no {label} on the panel as {}", self.host));
+      phoenix_runtime::wasm_button_pressed(button.id);
+      self.settle();
+   }
+
    /// The custom Home DM list layout currently held by the plugin, if any.
    #[must_use]
    pub fn dm_list(&self) -> Option<DmListLayoutSpec> {
@@ -2948,6 +2986,23 @@ impl Page<'_> {
          entries.iter().map(|e| e.value.as_str()).collect::<Vec<_>>()
       );
       phoenix_runtime::wasm_page_event(self.id, PageEvent::Typed(key, value.to_owned()));
+      self.app.settle();
+   }
+
+   /// Drags its slider `slider`, counted from 0 from the top, to `value`.
+   ///
+   /// # Panics
+   ///
+   /// When it has no such slider, or the plugin is still running ten seconds
+   /// later.
+   pub fn slide(&self, slider: usize, value: f32) {
+      let keys = self
+         .nodes()
+         .into_iter()
+         .filter(|node| matches!(node.kind, PageKind::Slider { .. }))
+         .map(|node| node.key)
+         .collect::<Vec<u32>>();
+      phoenix_runtime::wasm_page_event(self.id, PageEvent::Typed(keys[slider], value.to_string()));
       self.app.settle();
    }
 
