@@ -16,6 +16,7 @@ members  = [
   "clear-urls",
   "client-theme",
   "clip-upload",
+  "clone-emojis",
   "collapse-channels",
   "copy-user-urls",
   "ctrl-enter-send",

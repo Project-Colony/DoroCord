@@ -169,6 +169,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clone-emojis"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "collapse-channels"
 version = "0.2.1"
 dependencies = [
