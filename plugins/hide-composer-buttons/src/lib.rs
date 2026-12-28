@@ -12,7 +12,8 @@ struct Options {
    #[setting(
       key = "voice",
       title = "Hide Voice Message button",
-      description = "Remove the Record Voice Message button from the chat composer",
+      description = "Remove the Record Voice Message button from the chat composer, on phones. \
+                     Desktop keeps it in the + menu",
       default = false,
       hide = "Record Voice Message"
    )]
@@ -25,7 +26,7 @@ struct HideComposerButtons;
    settings: Options,
    grants: [],
    description: "Hides extra buttons in the message bar (Gift, Voice Message, etc.)",
-   version: "1.1.0",
+   version: "1.1.1",
    author: "mantikafasi",
 )]
 impl Plugin for HideComposerButtons {}
