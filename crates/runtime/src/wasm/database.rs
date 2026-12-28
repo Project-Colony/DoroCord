@@ -85,8 +85,13 @@ fn open(home: &Path, name: &str) -> Result<Connection, String> {
    conn
       .set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)
       .map_err(sql_error)?;
+   // Deleted rows must not stay readable in the file. In WAL mode they would
+   // stay in the log until enough other writes went through it.
    conn
-      .execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")
+      .execute_batch(
+         "PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA journal_mode=TRUNCATE; PRAGMA \
+          synchronous=NORMAL;",
+      )
       .map_err(sql_error)?;
    for (limit, n) in [
       (Limit::SQLITE_LIMIT_ATTACHED, 0),
@@ -338,6 +343,50 @@ mod tests {
          matches!(&rows.rows[0][..], [Value::Integer(42), Value::Real(0.25), Value::Null, Value::Blob(b), Value::Text(s)] if b == &[0,255] && s == "it's ?;")
       );
       assert!(run(&mut open(&dir, "One").unwrap(), false, read).is_err());
+      drop(conn);
+      std::fs::remove_dir_all(dir).unwrap();
+   }
+
+   #[test]
+   fn deleted_rows_leave_the_disk_while_the_database_is_open() {
+      let dir = std::env::temp_dir().join(format!("sunbird-erased-db-{}", std::process::id()));
+      let mut conn = open(&dir, "one").unwrap();
+      run(&mut conn, true, |db| {
+         execute(
+            db,
+            &statement("CREATE TABLE sample (id INTEGER PRIMARY KEY, text)", vec![]),
+         )?;
+         for id in 0..500 {
+            let text = Value::Text(format!(
+               "{}-{id}",
+               "secret".repeat(if id % 2 == 0 { 1 } else { 1000 })
+            ));
+            execute(
+               db,
+               &statement("INSERT INTO sample VALUES (?, ?)", vec![
+                  Value::Integer(id),
+                  text,
+               ]),
+            )?;
+         }
+         Ok(())
+      })
+      .unwrap();
+      let left = || {
+         std::fs::read_dir(dir.join("databases"))
+            .unwrap()
+            .flat_map(|file| std::fs::read(file.unwrap().path()).unwrap())
+            .collect::<Vec<_>>()
+            .windows(6)
+            .filter(|bytes| bytes == b"secret")
+            .count()
+      };
+      assert!(left() > 0);
+      run(&mut conn, true, |db| {
+         execute(db, &statement("DELETE FROM sample", vec![]))
+      })
+      .unwrap();
+      assert_eq!(left(), 0);
       drop(conn);
       std::fs::remove_dir_all(dir).unwrap();
    }
