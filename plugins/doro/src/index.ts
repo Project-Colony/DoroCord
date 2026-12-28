@@ -104,14 +104,20 @@ const json = (path: string) => `json_extract(CAST(v AS TEXT), '$.${path}')`;
 const sql = <Row>(query: string, ...args: string[]) => phoenix.stores.sql<Row>(query, ...args).catch(() => []);
 
 // Desktop draws only the text of a line under a message, and hands the render
-// no message, so the text comes from Phoenix's cache.
+// no message, so the text comes from Phoenix's cache. A message Discord just
+// loaded gets there about 1.5 seconds after it is drawn.
 async function messageRow(ctx: Phoenix.MessageContext): Promise<Phoenix.Rendered> {
-  const content =
-    ctx.message?.content ??
-    (await sql<{ content: string | null }>(
+  let content = ctx.message?.content;
+  for (const wait of content === undefined ? [0, 2000, 5000] : []) {
+    if (wait) await phoenix.sleep(wait);
+    const [row] = await sql<{ content: string | null }>(
       `SELECT ${json("content")} AS content FROM messages WHERE k LIKE ? LIMIT 1`,
       `%:${pad(ctx.messageId)}`,
-    ))[0]?.content;
+    );
+    if (!row) continue;
+    content = row.content ?? "";
+    break;
+  }
   return MENTION.test(content ?? "") && { text: "Doro approves of this message", color: PINK, icons: [icon()] };
 }
 
