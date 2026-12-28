@@ -348,3 +348,20 @@ scenario!(opens_the_sliders_and_links, |app| {
       "PUT /volume?volume_percent=55",
    ]);
 });
+
+scenario!(keeps_the_dialogs_links_after_spotify_closes, |app| {
+   link(app, &song(true));
+   app.press_panel("More");
+   let page = app.page();
+   app.page_at(PLAYER, "");
+   assert_eq!(refused(app), "Nothing is playing on Spotify");
+
+   for button in [0, 1, 2] {
+      page.press(button);
+   }
+   assert_eq!(app.copied(), [
+      "https://open.spotify.com/track/1",
+      "https://open.spotify.com/album/1",
+   ]);
+   assert_eq!(app.opened(), ["https://open.spotify.com/track/1"]);
+});
