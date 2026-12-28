@@ -230,6 +230,8 @@ pub enum Tweak {
    NoAnimationMessageFade,
    /// Draw the native typing dots in their still state on Windows x86-64.
    NoAnimationTypingDots,
+   /// Full window layers, like the settings, open and close without fading.
+   NoAnimationLayerFade,
    /// Use a member or role's color in an otherwise plain label.
    RoleColors(RoleColorPlace),
    /// Jump goes straight to a blocked or ignored person's message without
@@ -389,6 +391,7 @@ impl FromStr for Tweak {
          "middle-click-autoscroll" => Self::MiddleClickAutoscroll,
          "no-animation-message-fade" => Self::NoAnimationMessageFade,
          "no-animation-typing-dots" => Self::NoAnimationTypingDots,
+         "no-animation-layer-fade" => Self::NoAnimationLayerFade,
          "role-color-mentions" => Self::RoleColors(RoleColorPlace::Mentions),
          "role-color-member-list" => Self::RoleColors(RoleColorPlace::MemberList),
          "role-color-voice-users" => Self::RoleColors(RoleColorPlace::VoiceUsers),

@@ -78,6 +78,7 @@ pub enum Hold {
    NativeTitlebar,
    NoMessageFade,
    StillTypingDots,
+   NoLayerFade,
    RoleColors(RoleColorPlace),
    NoUnblockToJump,
    CtrlEnterSend,
@@ -137,6 +138,7 @@ impl Hold {
          Self::NativeTitlebar => "titlebar",
          Self::NoMessageFade => "message fade",
          Self::StillTypingDots => "typing dots",
+         Self::NoLayerFade => "settings fade",
          Self::RoleColors(RoleColorPlace::Mentions) => "mention role colors",
          Self::RoleColors(RoleColorPlace::MemberList) => "member list role colors",
          Self::RoleColors(RoleColorPlace::VoiceUsers) => "voice user role colors",
@@ -271,6 +273,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::ExpandedMessageToolbar => crate::message_toolbar::expanded::ready(),
       #[cfg(not(all(x86_desktop, windows)))]
       Hold::ActiveAccountBadge | Hold::ExpandedMessageToolbar | Hold::StillTypingDots => false,
+      Hold::NoLayerFade => crate::layer_fade::ready(),
       Hold::PlainFolders => folder_icons::plain_ready(),
       Hold::Folders(_) => crate::folder_toggle::ready(),
       #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
@@ -371,6 +374,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HorizontalServers(_)
          | Hold::NoMessageFade
          | Hold::StillTypingDots
+         | Hold::NoLayerFade
          | Hold::RoleColors(_)
          | Hold::NoDeleteConfirm
          | Hold::NativeTitlebar
@@ -449,6 +453,7 @@ fn apply(held: &[Held]) {
    crate::delete_confirm::skip(held.iter().any(|entry| entry.hold == Hold::NoDeleteConfirm));
    #[cfg(x86_desktop)]
    crate::message_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoMessageFade));
+   crate::layer_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoLayerFade));
    #[cfg(all(windows, x86_desktop))]
    crate::typing_dots::enable(held.iter().any(|entry| entry.hold == Hold::StillTypingDots));
    #[cfg(any(x86_desktop, target_os = "macos"))]

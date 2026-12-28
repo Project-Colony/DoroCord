@@ -78,6 +78,8 @@ pub mod image;
 #[cfg(desktop_locators)]
 pub mod jump_gate;
 #[cfg(desktop_locators)]
+pub mod layer_fade;
+#[cfg(desktop_locators)]
 pub mod macos;
 #[cfg(desktop_locators)]
 pub mod media_viewer;
@@ -1521,6 +1523,15 @@ pub const LOCATORS: &[Locator] = &[
          } else {
             char_count::char_count(ix).map(|found| format!("{found:x?}"))
          }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "layer fade",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = layer_fade::layer_fade(ix).map(|found| format!("{found:x?}"));
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
       },
    },
    #[cfg(desktop_locators)]

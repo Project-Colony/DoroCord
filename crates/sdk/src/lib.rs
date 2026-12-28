@@ -198,6 +198,9 @@ names! {
       NoAnimationMessageFade = "no-animation-message-fade",
       /// Keep the native typing dots still. Windows x86-64 only.
       NoAnimationTypingDots = "no-animation-typing-dots",
+      /// The settings, and any other layer over the whole window, open and close without
+      /// fading. Desktop.
+      NoAnimationLayerFade = "no-animation-layer-fade",
       /// User mentions in messages take the member's role color, text and pill, as
       /// Discord's own mentions of a role do. x86-64 and macOS.
       RoleColorMentions = "role-color-mentions",

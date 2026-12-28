@@ -91,6 +91,7 @@ mod js;
 mod jump_gate;
 #[cfg(target_os = "macos")]
 mod krisp;
+mod layer_fade;
 mod located;
 mod looks;
 pub mod mana_theme;
@@ -704,6 +705,7 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("typing_dots", || typing_dots::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("char_count", || char_count::install(&image, &ix));
+   feature("layer_fade", || layer_fade::install(&image, &ix));
    #[cfg(all(x86_desktop, not(target_os = "macos")))]
    feature("reaction_pills", || reaction_pills::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
@@ -1506,6 +1508,7 @@ impl Platform for Desktop {
          Tweak::MiddleClickAutoscroll => Hold::Autoscroll,
          Tweak::NoAnimationMessageFade => Hold::NoMessageFade,
          Tweak::NoAnimationTypingDots => Hold::StillTypingDots,
+         Tweak::NoAnimationLayerFade => Hold::NoLayerFade,
          Tweak::RoleColors(place) => Hold::RoleColors(place),
          Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
          Tweak::CtrlEnterSend => Hold::CtrlEnterSend,

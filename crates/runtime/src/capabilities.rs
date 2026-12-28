@@ -111,6 +111,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::MiddleClickAutoscroll
          | Tweak::NoAnimationMessageFade
          | Tweak::NoAnimationTypingDots
+         | Tweak::NoAnimationLayerFade
          | Tweak::RoleColors(_)
          | Tweak::NoUnblockToJump
          | Tweak::CtrlEnterSend
