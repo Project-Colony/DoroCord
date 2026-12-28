@@ -226,7 +226,7 @@ names! {
       /// Desktop.
       GifFavoritesFirst = "gif-favorites-first",
       /// A press on the message box's + button opens the file picker, and a right press the
-      /// button's menu. x86-64 and macOS.
+      /// button's menu. Desktop.
       UploadOnClick = "upload-on-click",
       /// Use the Shift layout for hovered messages. Windows x64 only.
       ExpandedMessageToolbar = "expanded-message-toolbar",

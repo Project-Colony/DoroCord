@@ -1577,12 +1577,9 @@ pub const LOCATORS: &[Locator] = &[
       name:     "attach button",
       families: DESKTOP,
       run:      |ix| {
-         let found = composer::attach_id(ix).and_then(|(id, _)| {
-            gpui_action::actions(ix)?
-               .unit("nav::UploadFile")
-               .map(|upload| format!("id {id:#x}, upload action {:#x}", upload.vtable))
-               .ok_or_else(|| "Discord registers no nav::UploadFile".to_owned())
-         });
+         let found = channel::channel_toolbar(ix)
+            .and_then(|toolbar| composer::attach_button(ix, toolbar.append))
+            .map(|found| format!("{found:x?}"));
          checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
       },
    },

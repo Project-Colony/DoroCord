@@ -279,9 +279,9 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::ActiveAccountBadge | Hold::ExpandedMessageToolbar | Hold::StillTypingDots => false,
       Hold::NoLayerFade => crate::layer_fade::ready(),
       Hold::GifFavoritesFirst => crate::gif_picker::favorites_ready(),
-      #[cfg(any(x86_desktop, target_os = "macos"))]
+      #[cfg(any(x86_desktop, arm64_desktop))]
       Hold::UploadOnClick => crate::upload_button::ready(),
-      #[cfg(not(any(x86_desktop, target_os = "macos")))]
+      #[cfg(not(any(x86_desktop, arm64_desktop)))]
       Hold::UploadOnClick => false,
       Hold::PlainFolders => folder_icons::plain_ready(),
       Hold::Folders(_) => crate::folder_toggle::ready(),
@@ -467,7 +467,7 @@ fn apply(held: &[Held]) {
    crate::layer_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoLayerFade));
    #[cfg(all(windows, x86_desktop))]
    crate::typing_dots::enable(held.iter().any(|entry| entry.hold == Hold::StillTypingDots));
-   #[cfg(any(x86_desktop, target_os = "macos"))]
+   #[cfg(any(x86_desktop, arm64_desktop))]
    crate::upload_button::enable(held.iter().any(|entry| entry.hold == Hold::UploadOnClick));
    #[cfg(any(x86_desktop, target_os = "macos"))]
    crate::ctrl_enter::enable(held.iter().any(|entry| entry.hold == Hold::CtrlEnterSend));

@@ -4,10 +4,15 @@
 //! The button is the same component as the channel header's, and Discord adds
 //! both to their row with the `append` that [`crate::toolbar`] hooks. As the +
 //! button comes by, its click handler gets a vtable of ours, so a click lands
-//! here first, and its wrapper a mouse listener. A left press marks the click
-//! that follows, which then runs Discord's own Upload File action. A right
-//! press runs the handler Discord made, which opens the menu. A click from the
-//! keyboard, or one the listener never saw, does what it always did.
+//! here first, and its wrapper a mouse listener.
+//!
+//! Discord's handler opens the menu on one click and the file picker on the
+//! second of a double click, both for the pane the button belongs to: the main
+//! chat, or a thread or chat beside it. It reads the click from a thread-local
+//! that the button fills first. So a left press marks the click that follows,
+//! and that click runs Discord's handler with its count there at 2. A right
+//! press runs the handler with no click there, which opens the menu. A click
+//! from the keyboard, or one the listener never saw, does what it always did.
 
 use std::{
    cell::Cell,
@@ -26,7 +31,13 @@ use std::{
    },
 };
 
-use phoenix_sigs::locate::composer;
+use phoenix_sigs::locate::{
+   channel,
+   composer::{
+      self,
+      AttachButton,
+   },
+};
 
 use crate::{
    double_click::{
@@ -38,14 +49,13 @@ use crate::{
    modal,
 };
 
-/// The action behind Ctrl+Shift+U.
-const UPLOAD: &str = "nav::UploadFile";
-
 /// A click handler's `Fn::call(&self, &event, window, app)`.
 type CallFn = unsafe extern "C" fn(*const u8, *const c_void, *mut c_void, *mut c_void);
+/// The function in a `LocalKey`, which takes an `Option<&mut Option<T>>` and
+/// returns where this thread keeps the value, null once it is gone.
+type LocalFn = unsafe extern "C" fn(*mut c_void) -> *mut u8;
 
-/// The + button's id, as the button holds it: the text's address and length.
-static ID: OnceLock<(usize, usize)> = OnceLock::new();
+static FOUND: OnceLock<AttachButton> = OnceLock::new();
 static HANDLER: OnceLock<Handler> = OnceLock::new();
 static ON: AtomicBool = AtomicBool::new(false);
 
@@ -56,20 +66,22 @@ thread_local! {
 
 /// The click handler Discord gives the + button: an `Rc<dyn Fn>` of one type.
 struct Handler {
-   /// Discord's vtable for it, and the function in it that runs a click.
-   original: usize,
-   call:     CallFn,
+   /// The function in Discord's vtable for it that runs a click.
+   call: CallFn,
    /// A copy that runs [`click`], and drops and frees the handler the same way.
-   ours:     RcFnVtbl,
+   ours: RcFnVtbl,
 }
 
 /// The counts in front of an `Rc`'s value.
 const COUNTS: usize = 2 * size_of::<usize>();
 
 pub fn install(ix: &crate::located::LazyIndex<'_>) {
-   match crate::located::get("composer::attach_id", || composer::attach_id(ix)) {
-      Ok(id) => {
-         let _ = ID.set(id);
+   let found = crate::located::get("composer::attach_button", || {
+      composer::attach_button(ix, channel::channel_toolbar(ix)?.append)
+   });
+   match found {
+      Ok(found) => {
+         let _ = FOUND.set(found);
       },
       Err(err) => {
          crate::health::missed(
@@ -82,10 +94,9 @@ pub fn install(ix: &crate::located::LazyIndex<'_>) {
 
 /// Whether both presses can be taken over on this build.
 pub fn ready() -> bool {
-   ID.get().is_some()
+   FOUND.get().is_some()
       && crate::toolbar::ready()
       && crate::toolbar::wraps_in_div()
-      && crate::gpui_actions::has(UPLOAD)
       && modal::listens()
       && crate::discord::host_allocator().1.is_some()
 }
@@ -114,17 +125,18 @@ pub unsafe fn take_over(button: *mut u8, size: usize, on_click: usize) -> Option
    if !ON.load(Ordering::Acquire) || !crate::composer::buttons::in_box() {
       return None;
    }
-   let id = *ID.get()?;
+   let found = FOUND.get()?;
    // SAFETY: the caller's button.
    let words = unsafe { std::slice::from_raw_parts(button.cast::<usize>(), size / 8) };
-   if !holds(words, id) {
+   if !holds(words, found.id) {
       return None;
    }
    // SAFETY: as above, the two words of its handler.
    let slot = unsafe { button.add(on_click).cast::<[usize; 2]>() };
    // SAFETY: as above.
    let [rc, vtable] = unsafe { slot.read() };
-   if rc == 0 || vtable == 0 {
+   // Another type of handler is not the one the locator followed.
+   if rc == 0 || vtable != found.handler {
       return None;
    }
    if HANDLER.get().is_none() {
@@ -132,10 +144,6 @@ pub unsafe fn take_over(button: *mut u8, size: usize, on_click: usize) -> Option
       let _ = HANDLER.set(unsafe { Handler::of(vtable) }?);
    }
    let handler = HANDLER.get()?;
-   // One + button, one handler. Another type is none this knows.
-   if handler.original != vtable {
-      return None;
-   }
    let rc = ptr::with_exposed_provenance_mut::<u8>(rc);
    // SAFETY: the button's own `Rc`, alive while the button holds it, whose
    // strong count comes first. GPUI counts it on this thread only.
@@ -181,10 +189,9 @@ impl Handler {
       let code = ptr::with_exposed_provenance::<c_void>;
       let ours = click as *const c_void;
       Some(Self {
-         original: vtable,
          // SAFETY: the `Fn::call` of a click handler, which takes these four.
-         call:     unsafe { std::mem::transmute::<usize, CallFn>(call) },
-         ours:     RcFnVtbl {
+         call: unsafe { std::mem::transmute::<usize, CallFn>(call) },
+         ours: RcFnVtbl {
             drop_in_place: code(drop),
             size,
             align,
@@ -197,6 +204,23 @@ impl Handler {
    }
 }
 
+/// Where Discord keeps the click count of the mouse click it is handling.
+/// `None` for a click from the keyboard.
+///
+/// # Safety
+///
+/// `cell` is this thread's `RefCell<Option<ClickEvent>>` that `found` tells of.
+#[expect(
+   clippy::cast_ptr_alignment,
+   reason = "the cell and the count in it are words"
+)]
+unsafe fn mouse_clicks(cell: *mut u8, found: &AttachButton) -> Option<*mut usize> {
+   // SAFETY: the caller's cell, whose borrow count comes first.
+   let mouse = unsafe { cell.cast::<usize>().read() == 0 && cell.add(found.kind).read() <= 1 };
+   // SAFETY: as above.
+   mouse.then(|| unsafe { cell.add(found.count).cast() })
+}
+
 /// A click on the + button.
 unsafe extern "C" fn click(
    handler: *const u8,
@@ -204,15 +228,35 @@ unsafe extern "C" fn click(
    window: *mut c_void,
    app: *mut c_void,
 ) {
-   if PRESSED.take() && ON.load(Ordering::Acquire) {
-      // SAFETY: GPUI lends a click handler the live window and app.
-      if unsafe { crate::gpui_actions::run(UPLOAD, window, app) } {
+   let (Some(discord), Some(found)) = (HANDLER.get(), FOUND.get()) else {
+      return;
+   };
+   // SAFETY: Discord's own handler, with the click's own arguments.
+   let run = || unsafe { (discord.call)(handler, event, window, app) };
+   if !PRESSED.take() || !ON.load(Ordering::Acquire) {
+      return run();
+   }
+   // SAFETY: the located `LocalKey`, whose function gives a thread its cell.
+   let cell =
+      unsafe { ptr::with_exposed_provenance::<LocalFn>(found.click).read()(ptr::null_mut()) };
+   if cell.is_null() {
+      return run();
+   }
+   // SAFETY: this thread's cell.
+   let Some(clicks) = (unsafe { mouse_clicks(cell, found) }) else {
+      return run();
+   };
+   // SAFETY: the count in the cell, which stays where it is for as long as the
+   // thread runs. Nothing borrows the cell between these calls.
+   unsafe {
+      let count = clicks.read();
+      // The first click of a double click opened the picker already.
+      if count > 1 {
          return;
       }
-   }
-   if let Some(discord) = HANDLER.get() {
-      // SAFETY: Discord's own handler, with the click's own arguments.
-      unsafe { (discord.call)(handler, event, window, app) };
+      clicks.write(2);
+      run();
+      clicks.write(count);
    }
 }
 
@@ -300,9 +344,12 @@ unsafe extern "C" fn release(rc: *mut u8) {
 
 #[cfg(test)]
 mod tests {
+   use phoenix_sigs::locate::composer::AttachButton;
+
    use super::{
       Handler,
       holds,
+      mouse_clicks,
    };
 
    #[test]
@@ -311,6 +358,26 @@ mod tests {
       assert!(holds(&[0, 2, 0x18, 0x1000, 6, 9], id));
       assert!(!holds(&[0, 2, 0x18, 0x1000, 7, 6], id));
       assert!(!holds(&[], id));
+   }
+
+   #[test]
+   fn only_a_mouse_click_has_a_count() {
+      let found = AttachButton {
+         id:      (0, 0),
+         handler: 0,
+         click:   0,
+         count:   0x10,
+         kind:    0x36,
+      };
+      let count = |borrows: usize, kind: u8| {
+         let mut cell = [borrows, 0, 1, 0, 0, 0, usize::from(kind) << 48];
+         // SAFETY: a cell as long as the one `found` tells of.
+         let at = unsafe { mouse_clicks(cell.as_mut_ptr().cast(), &found) };
+         // SAFETY: a word of `cell`.
+         at.map(|at| unsafe { at.read() })
+      };
+      assert_eq!([count(0, 0), count(0, 1)], [Some(1); 2]);
+      assert_eq!([count(0, 2), count(0, 0xFF), count(1, 0)], [None; 3]);
    }
 
    #[test]

@@ -245,7 +245,7 @@ pub enum Tweak {
    /// The GIF picker opens on the favorites in place of its categories.
    GifFavoritesFirst,
    /// A press on the message box's + button opens the file picker, and a right
-   /// press its menu. x86-64 and macOS.
+   /// press its menu.
    UploadOnClick,
    /// Build the expanded Shift toolbar on message hover. Windows x64 only.
    ExpandedMessageToolbar,

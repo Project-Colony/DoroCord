@@ -3,16 +3,20 @@
 use crate::{
    Found,
    index::{
+      Func,
       Index,
       Isa,
       LITERAL_REACH,
       Op,
+      Reg,
       Step,
       Value,
       flow::{
          Regs,
          Val,
+         follow,
          walk,
+         walk_returned,
       },
    },
    locate::{
@@ -54,12 +58,40 @@ pub fn composer_buttons(ix: &Index<'_>) -> Found<usize> {
       .map(|func| func.start)
 }
 
-/// The id of the + button beside the message box, `attach`, which its builder
-/// takes as a borrowed `&str`: the text's address and length.
+/// The + button beside the message box, for the `upload-on-click` tweak.
 ///
-/// The functions naming the button for screen readers build it right after,
-/// for the message box and for forum posts.
-pub fn attach_id(ix: &Index<'_>) -> Found<(usize, usize)> {
+/// Discord hands no event to its click handler, a `cx.listener`. It keeps the
+/// click in a thread-local, `RefCell<Option<ClickEvent>>`, that the button
+/// fills before it calls the handler. The listener passes the click count on to
+/// the pane the button belongs to, which opens the file picker when it is 2 and
+/// the menu otherwise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AttachButton {
+   /// Its id `attach`, as its builder takes it: the text's address and length.
+   pub id:      (usize, usize),
+   /// The vtable of its click handler.
+   pub handler: usize,
+   /// The thread-local's `LocalKey`, which holds the function returning the
+   /// address of the `RefCell`.
+   pub click:   usize,
+   /// Where the cell holds the click count of a mouse click.
+   pub count:   usize,
+   /// The byte in the cell that is 0 or 1 for a mouse click alone.
+   pub kind:    usize,
+}
+
+/// The `Fn::call` slot in a closure's vtable.
+const CALL: usize = 5 * 8;
+/// The `RefCell`'s borrow count, in front of its value.
+const BORROW: usize = 8;
+
+/// Finds [`AttachButton`] in the message box's render, which names the button
+/// for screen readers, builds it, gives it its handler and adds it to its row
+/// with `append`, the function `ChannelToolbar` holds.
+///
+/// A build whose + button does not take a click count of 2 for itself, or adds
+/// the button another way, is a miss.
+pub fn attach_button(ix: &Index<'_>, append: usize) -> Found<AttachButton> {
    const LABEL: &[u8] = b"CHAT_ATTACH_PLUS_BUTTON_A11Y";
    const ID: &[u8] = b"attach";
 
@@ -69,17 +101,200 @@ pub fn attach_id(ix: &Index<'_>) -> Found<(usize, usize)> {
    let mut found = Vec::new();
    for func in ix.flat_loaders(label..label + 1) {
       let steps = func.flat_steps();
-      walk(ix.isa, &steps, |_, step, regs| {
+      let mut built = None;
+      walk(ix.isa, &steps, |index, step, regs| {
          if let Op::Call(_) = step.op
             && let Val::Addr(text) = regs[usize::from(id)]
             && regs[usize::from(length)] == Val::Imm(ID.len() as u64)
             && ix.image.read(text, ID.len()) == Some(ID)
          {
-            found.push(text);
+            built.get_or_insert((index, text));
          }
       });
+      let Some((built, text)) = built else {
+         continue;
+      };
+      let Some(added) = steps[built..]
+         .iter()
+         .position(|step| step.op == Op::Call(append))
+      else {
+         continue;
+      };
+      // The handler is set here, or by a setter called here.
+      let steps = &steps[built..built + added];
+      let mut vtables = Vec::new();
+      for step in steps {
+         match step.op {
+            Op::Addr { target, .. } => vtables.push(target),
+            Op::Call(callee) => {
+               vtables.extend(ix.function(callee).iter().flat_map(Func::loads));
+            },
+            _ => {},
+         }
+      }
+      for handler in vtables {
+         if let Some((click, count, kind)) = double_click(ix, handler) {
+            found.push((text, handler, click, count, kind));
+         }
+      }
    }
-   crate::only(found, "attach button id").map(|text| (text, ID.len()))
+   crate::only(found, "attach button's double click").map(|(text, handler, click, count, kind)| {
+      AttachButton {
+         id: (text, ID.len()),
+         handler,
+         click,
+         count,
+         kind,
+      }
+   })
+}
+
+/// The function in the `Fn::call` slot of `vtable`, when it can be that of a
+/// closure holding pointers.
+fn called<'ix>(ix: &'ix Index<'ix>, vtable: usize) -> Option<Func<'ix>> {
+   let word = |at: usize| ix.image.read_usize(vtable.checked_add(at)?);
+   let (size, align) = (word(8)?, word(16)?);
+   if align != 8 || size > 0x1000 {
+      return None;
+   }
+   ix.func(word(CALL)?).ok()
+}
+
+/// `(click, count, kind)` of [`AttachButton`] when the click handler with
+/// `vtable` reads the click and passes its count on to a function that tells 2
+/// from the rest.
+fn double_click(ix: &Index<'_>, vtable: usize) -> Option<(usize, usize, usize)> {
+   const THUNKS: usize = 3;
+   let mut handler = called(ix, vtable)?;
+   // Past the tail calls that only put the arguments in another order.
+   for _ in 0..THUNKS {
+      match handler.calls()[..] {
+         [next] if handler.head(16).last().map(|step| step.op) == Some(Op::Jump(next)) => {
+            handler = ix.function(next)?;
+         },
+         _ => break,
+      }
+   }
+   let (count, kind) = handler
+      .loads()
+      .into_iter()
+      .find_map(|update| counts_two(ix, update))?;
+   let mut reads = vec![handler];
+   reads.extend(
+      handler
+         .calls()
+         .into_iter()
+         .filter_map(|callee| ix.function(callee)),
+   );
+   let click = reads
+      .iter()
+      .find_map(|func| reads_click(ix, func, kind + BORROW))?;
+   Some((click, count + BORROW, kind + BORROW))
+}
+
+/// `(count, kind)`, the offsets in a `ClickEvent`, when the closure with
+/// `vtable` calls a function with the event's click count, or 1 when its byte
+/// at `kind` is 2 for a click that is no mouse's, and that function compares
+/// the count with 2.
+fn counts_two(ix: &Index<'_>, vtable: usize) -> Option<(usize, usize)> {
+   let closure = called(ix, vtable)?;
+   let steps = closure.steps();
+   let (event, kind) = steps.iter().enumerate().find_map(|(at, step)| {
+      match step.op {
+         Op::CmpMem {
+            base,
+            offset,
+            size: 1,
+            value: 2,
+         } => Some((base, offset)),
+         Op::Load {
+            reg,
+            base,
+            offset,
+            size: 1,
+         } => {
+            steps[at + 1..]
+               .iter()
+               .take(2)
+               .any(|next| next.op == Op::Cmp { reg, value: 2 })
+               .then_some((base, offset))
+         },
+         _ => None,
+      }
+   })?;
+   let count = steps.iter().find_map(|step| {
+      match step.op {
+         Op::Load {
+            base,
+            offset,
+            size: 8,
+            ..
+         } if base == event && offset < kind => usize::try_from(offset).ok(),
+         _ => None,
+      }
+   })?;
+   let second = ix.isa.arg(1)?;
+   let two = closure.calls().into_iter().any(|callee| {
+      ix.function(callee).is_some_and(|pane| {
+         let mut two = false;
+         follow(ix.isa, &pane.flat_steps(), second, |step, holds| {
+            two |= matches!(step.op, Op::Cmp { reg, value: 2 } if holds(reg));
+         });
+         two
+      })
+   });
+   two.then_some((count, usize::try_from(kind).ok()?))
+}
+
+/// The `LocalKey` that `func` hands to a function reading the byte at `kind` of
+/// what the key's own function returns, behind a borrow count.
+fn reads_click(ix: &Index<'_>, func: &Func<'_>, kind: usize) -> Option<usize> {
+   let key = ix.isa.slot_arg(0)?;
+   let mut found = None;
+   walk(ix.isa, &func.flat_steps(), |_, step, regs| {
+      if let Op::Call(with) | Op::Jump(with) = step.op
+         && found.is_none()
+         && let Val::Addr(click) = regs[usize::from(key)]
+         && ix
+            .image
+            .read_usize(click)
+            .is_some_and(|at| ix.image.is_code(at))
+         && let Some(with) = ix.function(with)
+      {
+         let (mut borrows, mut tells) = (false, false);
+         walk_returned(ix.isa, &with.flat_steps(), |_, step, regs| {
+            let at = |base: Reg, offset: isize| {
+               match regs[usize::from(base)] {
+                  Val::Returned(at) => usize::try_from(at + offset).ok(),
+                  _ => None,
+               }
+            };
+            match step.op {
+               Op::Load {
+                  base,
+                  offset,
+                  size: 8,
+                  ..
+               } => borrows |= at(base, offset) == Some(0),
+               Op::Load {
+                  base,
+                  offset,
+                  size: 1,
+                  ..
+               }
+               | Op::CmpMem {
+                  base,
+                  offset,
+                  size: 1,
+                  ..
+               } => tells |= at(base, offset) == Some(kind),
+               _ => {},
+            }
+         });
+         found = (borrows && tells).then_some(click);
+      }
+   });
+   found
 }
 
 /// The emoji button's render when it is its own component, as from build

@@ -160,7 +160,7 @@ pub fn ready() -> bool {
 }
 
 /// Whether `append` adds its button to a plain `Div`.
-#[cfg(any(x86_desktop, target_os = "macos"))]
+#[cfg(any(x86_desktop, arm64_desktop))]
 pub fn wraps_in_div() -> bool {
    gpui::layout().is_some_and(|layout| layout.div.size == TOOLBAR_SIZE.load(Ordering::Acquire))
 }
@@ -244,7 +244,7 @@ unsafe extern "C" fn short_button_detour(
 
 unsafe extern "C" fn append_detour(out: *mut u8, toolbar: *mut u8, button: *mut u8) -> *mut u8 {
    let append = *APPEND.wait();
-   #[cfg(any(x86_desktop, target_os = "macos"))]
+   #[cfg(any(x86_desktop, arm64_desktop))]
    // SAFETY: the button `append` takes, whole, with its handler where the
    // locator found it.
    let attach = unsafe {
@@ -256,7 +256,7 @@ unsafe extern "C" fn append_detour(out: *mut u8, toolbar: *mut u8, button: *mut 
    };
    // SAFETY: forwards the append's own arguments.
    let toolbar = unsafe { append(out, toolbar, button) };
-   #[cfg(any(x86_desktop, target_os = "macos"))]
+   #[cfg(any(x86_desktop, arm64_desktop))]
    if let Some(attach) = attach {
       // SAFETY: the div `append` just returned, with the button in it.
       unsafe { crate::upload_button::listen(toolbar, attach) };
