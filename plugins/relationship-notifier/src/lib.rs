@@ -5,7 +5,9 @@
 //! Changed from the upstream copy: friends are read from cache rows without a
 //! `user_id` too, names past the 10,000 rows a query returns are found, another
 //! signed-in account's friends and servers stay out of the front one's list,
-//! and that list is saved only while "While Discord was closed" is on.
+//! that list is saved only while "While Discord was closed" is on, and the
+//! check at start compares with what READY lists and asks Discord until it
+//! answers.
 
 use std::{
    cell::RefCell,
@@ -76,6 +78,9 @@ const GROUP_DM: u64 = 3;
 // A removal this soon after your own request to remove it is yours, not theirs.
 const SELF_ACTION_MS: u64 = 20 * 1000;
 const HISTORY_MAX: usize = 50;
+/// The wait before Discord is asked again, doubled each time up to the last.
+const RETRY_MS: u32 = 1000;
+const RETRY_MAX_MS: u32 = 300_000;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, sunbird_sdk::FromJson, sunbird_sdk::ToJson)]
 enum Kind {
@@ -137,6 +142,12 @@ struct Person {
    name: String,
 }
 
+/// The friends and servers READY lists, with the names it has for them.
+struct Listed {
+   people:  HashMap<String, (u64, Option<String>)>,
+   servers: HashMap<String, Option<String>>,
+}
+
 struct SelfAction {
    at:   u64,
    done: bool,
@@ -156,6 +167,11 @@ struct State {
    me:           Option<String>,
    previous:     HashMap<String, Option<Snapshot>>,
    checked:      HashSet<String>,
+   /// By account, from READY until READY_SUPPLEMENTAL. Discord writes them to
+   /// its cache some time after both.
+   listed:       HashMap<String, Listed>,
+   /// Whether READY reaches the plugin here, lists included.
+   lists:        bool,
    reloading:    bool,
 }
 
@@ -174,6 +190,7 @@ enum Hook {
    GuildDelete,
    ChannelRecipientRemove,
    ChannelDelete,
+   Ready,
    ReadySupplemental,
    GuildMeDelete,
    GuildDeletePath,
@@ -407,6 +424,73 @@ async fn load_cache() -> Result<(), String> {
    Ok(())
 }
 
+/// The account of READY's payload and what it lists, `None` without either
+/// list.
+fn listed(ready: &Value) -> Option<(String, Listed)> {
+   let items = |key| {
+      ready
+         .get(key)
+         .filter(|list| list.kind() == sunbird::plugin::json::Kind::Array)
+         .map(|list| list.items())
+   };
+   let me = string_id(&ready.get("user")?, "id")?;
+   let names: HashMap<String, String> = items("users")
+      .unwrap_or_default()
+      .iter()
+      .filter_map(|user| {
+         let id = string_id(user, "id")?;
+         let name = user_name(user, &id);
+         Some((id, name))
+      })
+      .collect();
+   let people = items("relationships")?
+      .iter()
+      .filter_map(|row| {
+         let id = string_id(row, "id")?;
+         let name = names.get(&id).cloned();
+         Some((id, (row.get("type")?.unsigned()?, name)))
+      })
+      .collect();
+   let servers = items("guilds")?
+      .iter()
+      .filter_map(|guild| {
+         let name = guild
+            .get("properties")
+            .and_then(|properties| properties.get("name")?.text());
+         Some((string_id(guild, "id")?, name))
+      })
+      .collect();
+   Some((me, Listed { people, servers }))
+}
+
+/// Puts what READY listed in place of what the cache holds, names aside.
+fn take_listed(listed: Listed) {
+   STATE.with_borrow_mut(|state| {
+      let mut cached = std::mem::take(&mut state.people);
+      state.people = listed
+         .people
+         .into_iter()
+         .map(|(id, (typ, name))| {
+            let name = name
+               .or_else(|| Some(cached.remove(&id)?.name))
+               .unwrap_or_else(|| format!("user {id}"));
+            (id, Person { typ, name })
+         })
+         .collect();
+      let mut cached = std::mem::take(&mut state.servers);
+      state.servers = listed
+         .servers
+         .into_iter()
+         .map(|(id, name)| {
+            let name = name
+               .or_else(|| cached.remove(&id))
+               .unwrap_or_else(|| format!("server {id}"));
+            (id, name)
+         })
+         .collect();
+   });
+}
+
 fn snapshot() -> Snapshot {
    STATE.with_borrow(|state| {
       let friends = state
@@ -617,6 +701,23 @@ fn restore(kind: Kind, id: String, name: String) {
    });
 }
 
+fn forget(kind: Kind, id: &str) {
+   STATE.with_borrow_mut(|state| {
+      match kind {
+         Kind::Friend => {
+            state.people.remove(id);
+         },
+         Kind::Server => {
+            state.servers.remove(id);
+         },
+         Kind::Group => {
+            state.groups.remove(id);
+         },
+         Kind::Request => {},
+      }
+   });
+}
+
 struct Current {
    path: &'static str,
    ids:  fn(&Value) -> Vec<String>,
@@ -682,57 +783,65 @@ fn string_id_value(row: &Value, key: &str) -> Option<String> {
    snowflake_str(&row.get(key)?)
 }
 
-async fn current(kind: Kind) -> Option<HashSet<String>> {
+/// What account `me` has now, asked again until Discord answers: right after
+/// READY there is no session to ask with. Requests go out as the account in
+/// front, so while that is another one this waits.
+async fn current(kind: Kind, me: &str) -> HashSet<String> {
    let list = current_list(kind);
-   let response = sunbird::plugin::discord::get(list.path.to_owned())
-      .await
-      .ok()?;
-   if !(200..300).contains(&response.status) {
-      return None;
+   let in_front = || {
+      current_user().is_some_and(|id| id.to_string() == me)
+         && STATE.with_borrow(|state| state.me.as_deref() == Some(me))
+   };
+   let mut wait = RETRY_MS;
+   loop {
+      if in_front()
+         && let Ok(response) = discord::get(list.path.to_owned()).await
+         && (200..300).contains(&response.status)
+         && let Some(body) = Value::parse(&response.body)
+         && body.kind() == sunbird::plugin::json::Kind::Array
+         && in_front()
+      {
+         return (list.ids)(&body).into_iter().collect();
+      }
+      sleep(wait).await;
+      wait = (wait * 2).min(RETRY_MAX_MS);
    }
-   let body = Value::parse(&response.body)
-      .filter(|body| body.kind() == sunbird::plugin::json::Kind::Array)?;
-   Some((list.ids)(&body).into_iter().collect())
 }
 
-async fn check_offline(previous: &Snapshot) {
+async fn check_offline(me: &str, previous: &Snapshot) {
    let now_snap = snapshot();
    let lists = [
       (Kind::Friend, &previous.friends, &now_snap.friends),
       (Kind::Server, &previous.servers, &now_snap.servers),
       (Kind::Group, &previous.groups, &now_snap.groups),
    ];
+   let mut doubted = Vec::new();
    for (kind, before, after) in lists {
-      let gone: Vec<String> = before
-         .keys()
-         .filter(|id| !after.contains_key(*id))
-         .cloned()
+      let gone: Vec<_> = before
+         .iter()
+         .filter(|(id, _)| !after.contains_key(*id))
          .collect();
-      if gone.is_empty() {
-         continue;
+      for &(id, name) in &gone {
+         restore(kind, id.clone(), name.clone());
       }
-      let total = before.len();
       // A list that lost most of its entries is a cache not loaded yet, not
       // real removals.
-      if after.is_empty() || gone.len() > total.max(6) / 2 {
-         for id in gone {
-            if let Some(name) = before.get(&id) {
-               restore(kind, id.clone(), name.clone());
-            }
-         }
-         continue;
+      if !gone.is_empty() && !after.is_empty() && gone.len() <= before.len().max(6) / 2 {
+         doubted.push((kind, gone));
       }
-      let still = current(kind).await;
-      for id in gone {
-         let Some(name) = before.get(&id) else {
-            continue;
-         };
-         if still.as_ref().is_none_or(|set| set.contains(&id)) {
-            restore(kind, id.clone(), name.clone());
-         } else {
-            report(kind, &id, name.clone(), true);
+   }
+   // Should Discord close before it answers, the next start asks.
+   save_snapshot();
+   for (kind, gone) in doubted {
+      let still = current(kind, me).await;
+      for (id, name) in gone {
+         if !still.contains(id) {
+            forget(kind, id);
+            report(kind, id, name.clone(), true);
          }
       }
+      // The next list can take its time, and these are told.
+      save_snapshot();
    }
 }
 
@@ -826,16 +935,24 @@ async fn refresh(check: bool) -> Result<(), String> {
    }
    load_cache().await?;
    if check && let Some(me) = me {
-      let seen = STATE.with_borrow(|state| state.checked.contains(&me));
+      let listed = STATE.with_borrow_mut(|state| state.listed.remove(&me));
+      // A READY_SUPPLEMENTAL does not say whose it is. Without a list of the
+      // front account's, it is another one's, and there is more to come.
+      let early = listed.is_none() && STATE.with_borrow(|state| state.lists);
+      let seen = early || STATE.with_borrow(|state| state.checked.contains(&me));
+      // A READY after a reconnect is not compared, so who it lacks stays in the
+      // saved list for the next start, from the cache Discord writes later.
+      if !seen && let Some(listed) = listed {
+         take_listed(listed);
+      }
       let previous = STATE.with_borrow(|state| state.previous.get(&me).cloned().unwrap_or(None));
-      if offline_enabled()
-         && !seen
-         && let Some(prev) = previous
-      {
+      if offline_enabled() && !seen {
          STATE.with_borrow_mut(|state| {
             state.checked.insert(me.clone());
          });
-         check_offline(&prev).await;
+         if let Some(prev) = previous {
+            check_offline(&me, &prev).await;
+         }
       }
    }
    save_snapshot();
@@ -849,7 +966,7 @@ struct RelationshipNotifier;
    tags: Hook,
    grants: [gateway, discord_read, discord_write],
    description: "Notifies you when you lose a friend, a friend request, a server or a group",
-   version: "1.1.1",
+   version: "1.1.2",
    author: "acasamit",
    min_sunbird: "0.6.3",
 )]
@@ -860,7 +977,7 @@ impl Plugin for RelationshipNotifier {
          guild:   None,
          author:  None,
       };
-      let hooks = vec![
+      let mut hooks = vec![
          subscribe(Hook::RelationshipAdd.into(), Event::RelationshipAdd.name(), all)?,
          subscribe(Hook::RelationshipUpdate.into(), Event::RelationshipUpdate.name(), all)?,
          subscribe(Hook::RelationshipRemove.into(), Event::RelationshipRemove.name(), all)?,
@@ -874,6 +991,8 @@ impl Plugin for RelationshipNotifier {
          subscribe(Hook::ChannelDelete.into(), Event::ChannelDelete.name(), all)?,
          subscribe(Hook::ReadySupplemental.into(), Event::ReadySupplemental.name(), all)?,
       ];
+      // Without it the check at start has the cache alone.
+      hooks.extend(subscribe(Hook::Ready.into(), Event::Ready.name(), all).ok());
       SUBSCRIPTIONS.with_borrow_mut(|slot| *slot = hooks);
 
       let routes = [
@@ -1137,6 +1256,14 @@ impl Plugin for RelationshipNotifier {
             let removed = STATE.with_borrow_mut(|state| state.groups.remove(&id));
             if removed.is_some() {
                save_snapshot();
+            }
+         },
+         Hook::Ready => {
+            if let Some((me, listed)) = listed(&json) {
+               STATE.with_borrow_mut(|state| {
+                  state.lists = true;
+                  state.listed.insert(me, listed);
+               });
             }
          },
          Hook::ReadySupplemental => {
