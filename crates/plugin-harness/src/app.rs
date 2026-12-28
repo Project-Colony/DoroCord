@@ -2726,6 +2726,13 @@ impl Channel {
       self
    }
 
+   /// One the account can't see, as Discord marks it.
+   #[must_use]
+   pub fn hidden(self) -> Self {
+      RECORDER.discord(|discord| discord.hide_channel(self.0));
+      self
+   }
+
    /// Never opened, so the cache keeps no read state for it until it is
    /// read.
    #[must_use]
@@ -2811,6 +2818,21 @@ impl Page<'_> {
          .filter_map(|node| {
             match &node.kind {
                PageKind::Text { text, .. } => Some(text.as_str()),
+               _ => None,
+            }
+         })
+         .collect()
+   }
+
+   /// What it draws as Discord markup, top to bottom.
+   #[must_use]
+   pub fn markup(&self) -> Vec<&str> {
+      self
+         .nodes()
+         .into_iter()
+         .filter_map(|node| {
+            match &node.kind {
+               PageKind::Markup(text) => Some(text.as_str()),
                _ => None,
             }
          })

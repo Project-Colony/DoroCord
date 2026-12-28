@@ -2,6 +2,11 @@ use phoenix_runtime::Decoration;
 use plugin_harness::{
    App,
    Change,
+   Channel,
+   Event,
+   Host,
+   Server,
+   User,
    scenario,
 };
 
@@ -110,4 +115,54 @@ scenario!(forgets_server_voice_on_a_reconnect_but_not_calls, |app| {
 
    assert_eq!(beside(app, Decoration::MemberName, in_server), [""; 0]);
    assert_eq!(beside(app, Decoration::MemberName, in_call), [SPEAKER]);
+});
+
+fn joins(app: &App, server: Server, channel: Channel, user: User) {
+   app.gateway_json(
+      Event::VoiceStateUpdate,
+      &format!(
+         r#"{{"guild_id":"{}","channel_id":"{}","user_id":"{}"}}"#,
+         server.id(),
+         channel.id(),
+         user.id()
+      ),
+   );
+}
+
+scenario!(lists_who_is_in_hidden_voice_channels, |app| {
+   let (server, elsewhere) = (app.server(), app.server());
+   let (open, hidden) = (server.channel(), server.channel().hidden());
+   let users: [User; 4] = std::array::from_fn(|_| app.user());
+   joins(app, server, open, users[0]);
+   joins(app, server, hidden, users[1]);
+   joins(app, server, hidden, users[2]);
+   joins(app, elsewhere, elsewhere.channel().hidden(), users[3]);
+
+   app.server_actions()[0].press(server);
+
+   let title = format!("Hidden channel 1 (ID {})", hidden.id());
+   let people = format!("<@{}> <@{}>", users[1].id(), users[2].id());
+   let page = app.page();
+   // Phones draw no markup, so they get the same line as text.
+   if matches!(app.host(), Host::Android | Host::Ios) {
+      assert_eq!(page.texts(), [title, people]);
+   } else {
+      assert_eq!(page.texts(), [title]);
+      assert_eq!(page.markup(), [people]);
+   }
+});
+
+scenario!(says_when_discord_sent_nobody_in_a_hidden_channel, |app| {
+   let server = app.server();
+   joins(app, server, server.channel(), app.user());
+
+   app.server_actions()[0].press(server);
+
+   assert!(app.page().texts()[0].starts_with("Discord has sent nobody"));
+});
+
+scenario!(adds_no_row_with_hidden_channels_off, |app| {
+   app.setting("hiddenChannels").switch(false);
+
+   assert!(app.server_actions().is_empty());
 });

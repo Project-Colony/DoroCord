@@ -35,6 +35,8 @@ struct Channel {
    mentions:   u32,
    kind:       u8,
    recipients: Vec<u64>,
+   /// The account can't see it.
+   hidden:     bool,
    /// The newest message's id.
    last:       Option<u64>,
    cached:     Cached,
@@ -512,7 +514,8 @@ impl Discord {
             } else {
                u8::from(server.is_none())
             },
-            flags:           0,
+            // OBFUSCATED.
+            flags:           u64::from(channel.hidden) << 17,
             position:        0,
             last_message_id: listed.map(|last| last.to_string()),
             recipient_ids:   channel.recipients.iter().map(u64::to_string).collect(),
@@ -692,6 +695,12 @@ impl Discord {
    pub fn mute_channel(&mut self, id: u64) {
       if let Some(channel) = self.channel_mut(id) {
          channel.muted = true;
+      }
+   }
+
+   pub fn hide_channel(&mut self, id: u64) {
+      if let Some(channel) = self.channel_mut(id) {
+         channel.hidden = true;
       }
    }
 

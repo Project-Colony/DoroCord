@@ -1,6 +1,10 @@
 use std::{
    cell::RefCell,
-   collections::HashMap,
+   collections::{
+      BTreeMap,
+      HashMap,
+      HashSet,
+   },
    sync::LazyLock,
 };
 
@@ -8,6 +12,7 @@ use base64::{
    Engine,
    engine::general_purpose::STANDARD,
 };
+use exports::sunbird::plugin::ui_handler;
 use sunbird::plugin::{
    gateway::{
       Filter,
@@ -23,13 +28,36 @@ use sunbird::plugin::{
       Level,
       write,
    },
+   stores::{
+      Cell,
+      sql,
+   },
+   types::Place,
    ui::{
+      Action,
+      Align,
+      Choice,
+      Component,
       Decorator,
+      Dialog,
+      DialogSize,
       Glyph,
       GlyphArt,
+      MenuAction,
+      MenuTarget,
+      Mounted,
+      Node,
       Piece,
       Rendered,
+      Space,
+      Stack,
+      Text,
+      TextStyle,
+      UiError,
+      add_menu_action,
       decorate,
+      open_dialog,
+      toast,
    },
 };
 use sunbird_sdk::{
@@ -53,6 +81,15 @@ struct Options {
       default = true
    )]
    message_headers: bool,
+   #[setting(
+      key = "hiddenChannels",
+      title = "List hidden voice channels",
+      description = "Adds a row to the menu of a server that lists who is in its voice channels \
+                     you can't open. Discord no longer sends the names of those channels, and \
+                     only shows who is in them as far as it still sends that",
+      default = true
+   )]
+   hidden_channels: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
@@ -67,7 +104,12 @@ enum Hook {
    CallDelete,
    MemberList,
    MessageHeaders,
+   HiddenChannels,
 }
+
+/// The channel flag Discord sets on a channel the account can't see, whose name
+/// it replaces.
+const OBFUSCATED: u32 = 1 << 17;
 
 const GREEN: u32 = 0xFF23_A55A;
 const RED: u32 = 0xFFF2_3F43;
@@ -108,6 +150,8 @@ struct State {
    calls:   HashMap<u64, Call>,
    members: Option<Decorator>,
    headers: Option<Decorator>,
+   row:     Option<Action>,
+   dialog:  Option<Mounted>,
 }
 
 thread_local! {
@@ -217,6 +261,111 @@ fn call(state: &Value, guild: Option<u64>) -> Option<Call> {
    })
 }
 
+fn hidden_channels_row() -> Option<Action> {
+   let row = MenuAction {
+      row:         Choice {
+         label:  "Hidden Voice Channels".to_owned(),
+         icon:   None,
+         danger: false,
+      },
+      priority:    0,
+      conditional: false,
+      children:    Vec::new(),
+   };
+   match add_menu_action(Hook::HiddenChannels.into(), MenuTarget::Guild, &row) {
+      Ok(action) => Some(action),
+      Err(UiError::NotOnThisPlatform) => None,
+      Err(err) => {
+         write(
+            Level::Warn,
+            &format!("no row for hidden voice channels: {err:?}"),
+         );
+         None
+      },
+   }
+}
+
+/// The channels of `guild` Discord shows the account, from its cache. A hidden
+/// one is marked there or missing.
+async fn shown_channels(guild: u64) -> Result<HashSet<u64>, String> {
+   let query = format!(
+      "SELECT substr(k, 22) FROM channels WHERE k GLOB ? AND coalesce(json_extract(CAST(v AS \
+       TEXT), '$.flags'), 0) & {OBFUSCATED} = 0"
+   );
+   let found = sql(query, vec![format!("{guild:020}:*")]).await?;
+   Ok(found
+      .rows
+      .iter()
+      .filter_map(|row| {
+         match row.first()? {
+            Cell::Text(id) => id.parse().ok(),
+            _ => None,
+         }
+      })
+      .collect())
+}
+
+/// The dialog that lists the people `calls` has in each hidden channel.
+fn hidden_channels_dialog(calls: &BTreeMap<u64, Vec<u64>>) -> Result<Mounted, UiError> {
+   let tag = Hook::HiddenChannels.into();
+   let text = |value: String, style| {
+      Node::create(
+         tag,
+         &Component::Text(Text {
+            value,
+            style,
+            color: None,
+         }),
+      )
+   };
+   let root = Node::create(
+      tag,
+      &Component::Column(Stack {
+         gap:   Space::Sm,
+         align: Align::Stretch,
+         wrap:  false,
+      }),
+   )?;
+   if calls.is_empty() {
+      root.insert(
+         &text(
+            "Discord has sent nobody in a voice channel you can't see. They may be empty, or \
+             Discord may have left out who is in them."
+               .to_owned(),
+            TextStyle::Body,
+         )?,
+         None,
+      );
+   }
+   for (index, (channel, people)) in calls.iter().enumerate() {
+      root.insert(
+         &text(
+            format!("Hidden channel {} (ID {channel})", index + 1),
+            TextStyle::Label,
+         )?,
+         None,
+      );
+      let mentions = people
+         .iter()
+         .map(|user| format!("<@{user}>"))
+         .collect::<Vec<_>>()
+         .join(" ");
+      // A build without Discord's markup still shows the ids.
+      let people =
+         Node::create_markup(tag, &mentions).or_else(|_| text(mentions, TextStyle::Body))?;
+      root.insert(&people, None);
+   }
+   open_dialog(
+      &Dialog {
+         title:    "Hidden Voice Channels".to_owned(),
+         subtitle: Some("Discord doesn't send the names of channels you can't open.".to_owned()),
+         size:     DialogSize::Small,
+      },
+      &root,
+      None,
+   )
+}
+
 fn unavailable(json: &Value) -> bool {
    json.get("unavailable").and_then(|flag| flag.boolean()) == Some(true)
 }
@@ -225,9 +374,13 @@ struct VoiceIndicator;
 
 #[sunbird_sdk::plugin(
    grants: [gateway],
-   description: "Shows a speaker icon next to the name of anyone in a voice channel you can see",
-   version: "0.1.0",
-   author: "Renan Giuliasse, amaanq",
+   description: "Shows a speaker icon next to the name of anyone in a voice channel, and lists who is \
+                 in the voice channels a server hides from you, as far as Discord sends it",
+   version: "0.2.0",
+   author: "Renan Giuliasse, amaanq, MotherSphere, hidden channels based on Vencord's \
+            ShowHiddenChannels",
+   // The first loader with the create-markup WIT function.
+   min_sunbird: "2026.12.17.1451",
    tags: Hook,
    settings: Options,
 )]
@@ -264,6 +417,7 @@ impl Plugin for VoiceIndicator {
          state.hooks = hooks;
          state.show(Hook::MemberList, options.member_list);
          state.show(Hook::MessageHeaders, options.message_headers);
+         state.row = options.hidden_channels.then(hidden_channels_row).flatten();
       });
       Ok(())
    }
@@ -340,11 +494,47 @@ impl Plugin for VoiceIndicator {
       })
    }
 
+   async fn menu_action(_tag: Hook, _child: Option<u32>, _target: MenuTarget, guild: u64) {
+      let shown = match shown_channels(guild).await {
+         Ok(shown) => shown,
+         Err(err) => {
+            write(Level::Warn, &format!("channels: {err}"));
+            toast("Could not read which channels Discord shows you");
+            return;
+         },
+      };
+      STATE.with_borrow_mut(|state| {
+         let mut hidden = BTreeMap::<u64, Vec<u64>>::new();
+         for (&user, call) in &state.calls {
+            if call.guild == Some(guild) && !shown.contains(&call.channel) {
+               hidden.entry(call.channel).or_default().push(user);
+            }
+         }
+         for people in hidden.values_mut() {
+            people.sort_unstable();
+         }
+         match hidden_channels_dialog(&hidden) {
+            Ok(dialog) => state.dialog = Some(dialog),
+            Err(err) => toast(&format!("Could not open the list: {}", err.name())),
+         }
+      });
+   }
+
+   async fn ui_event(_tag: Hook, event: ui_handler::Event, _place: Place) {
+      if matches!(event, ui_handler::Event::Dismissed) {
+         STATE.with_borrow_mut(|state| state.dialog = None);
+      }
+   }
+
    async fn setting_changed(key: OptionsKey, options: Options) {
       STATE.with_borrow_mut(|state| {
          match key {
             OptionsKey::MemberList => state.show(Hook::MemberList, options.member_list),
             OptionsKey::MessageHeaders => state.show(Hook::MessageHeaders, options.message_headers),
+            OptionsKey::HiddenChannels => {
+               state.row = None;
+               state.row = options.hidden_channels.then(hidden_channels_row).flatten();
+            },
          }
       });
    }
