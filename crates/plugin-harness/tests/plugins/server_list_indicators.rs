@@ -1,6 +1,7 @@
 use phoenix_runtime::MountSlot;
 use plugin_harness::{
    Change,
+   Event,
    scenario,
 };
 
@@ -19,6 +20,22 @@ scenario!(counts_friends_as_soon_as_they_are_known, |app| {
    app.user().befriend();
 
    app.change(Change::Presences);
+
+   assert_eq!(app.button(MountSlot::ServerList).label(), "1 online");
+});
+
+scenario!(leaves_out_a_friend_once_removed, |app| {
+   let removed = app.user();
+   removed.befriend();
+   app.user().befriend();
+   app.change(Change::Presences);
+   assert_eq!(app.button(MountSlot::ServerList).label(), "2 online");
+
+   app.gateway_json(
+      Event::RelationshipRemove,
+      &format!(r#"{{"id":"{}","type":1}}"#, removed.id()),
+   );
+   app.button(MountSlot::ServerList).press();
 
    assert_eq!(app.button(MountSlot::ServerList).label(), "1 online");
 });
