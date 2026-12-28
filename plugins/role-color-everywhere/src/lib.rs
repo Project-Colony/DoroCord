@@ -4,6 +4,9 @@
 //! Vendored from <https://github.com/sunbird-tools/plugins>, commit
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `role-color-everywhere`, released under the
 //! same European Union Public Licence 1.2 as this repository.
+//!
+//! Changed from the upstream copy: a member or role change looks up only the
+//! people it concerns and redraws only the messages whose color changed.
 
 use std::{
    cell::RefCell,
@@ -114,16 +117,37 @@ enum Hook {
    Refresh,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct RoleColor {
    primary: u32,
    stops:   [Option<u32>; 2],
 }
 
+/// Someone in a server, by server and user.
+type Member = (u64, u64);
+
+/// A message's color, `None` until it is found, and whose it is, `None` where
+/// no role change can alter it.
+#[derive(Clone, Copy, Default)]
+struct Colored {
+   color:  Option<RoleColor>,
+   author: Option<Member>,
+}
+
+impl Colored {
+   const NEVER: Self = Self {
+      color:  Some(RoleColor {
+         primary: 0,
+         stops:   [None; 2],
+      }),
+      author: None,
+   };
+}
+
 #[derive(Default)]
 struct Cache {
    channels: HashMap<u64, u64>,
-   members:  HashMap<(u64, u64), RoleColor>,
+   members:  HashMap<Member, RoleColor>,
    colors:   HashMap<u64, HashMap<u64, (i64, RoleColor)>>,
 }
 
@@ -132,9 +156,11 @@ struct State {
    decorator:     Option<Decorator>,
    subscriptions: Vec<Subscription>,
    share:         u32,
-   messages:      HashMap<u64, RoleColor>,
+   messages:      HashMap<u64, Colored>,
    pending:       HashSet<u64>,
    working:       bool,
+   /// The people whose roles changed since the last refresh.
+   stale:         HashSet<Member>,
    refreshing:    bool,
    generation:    u64,
 }
@@ -174,7 +200,7 @@ fn color(role: &Value, desktop: bool) -> Option<RoleColor> {
 }
 
 impl Cache {
-   async fn lookup(&mut self, id: u64) -> Option<RoleColor> {
+   async fn lookup(&mut self, id: u64) -> Option<Colored> {
       let message = find_message(id).await?;
       if mobile()
          && message
@@ -182,7 +208,7 @@ impl Cache {
             .is_some_and(|s| s.contains("||") || s.contains("<@"))
       {
          // A phone tint would replace the colors of these spans, too.
-         return Some(RoleColor::default());
+         return Some(Colored::NEVER);
       }
       let author = message.author()?.id()?;
       let guild = if let Some(guild) = message.guild() {
@@ -203,8 +229,22 @@ impl Cache {
          }
       };
       if guild == 0 {
-         return Some(RoleColor::default());
+         return Some(Colored::NEVER);
       }
+      let sent_with = || message.json().get("member")?.get("roles");
+      Some(Colored {
+         color:  self.member((guild, author), sent_with).await,
+         author: Some((guild, author)),
+      })
+   }
+
+   /// The color of `author`, whose roles come from `sent_with` when Phoenix
+   /// keeps no row for them.
+   async fn member(
+      &mut self,
+      (guild, author): Member,
+      sent_with: impl FnOnce() -> Option<Value>,
+   ) -> Option<RoleColor> {
       if let Some(&color) = self.members.get(&(guild, author)) {
          return Some(color);
       }
@@ -213,7 +253,7 @@ impl Cache {
          format!("{guild:020}:{author:020}"),
       )
       .await
-      .or_else(|| message.json().get("member")?.get("roles"))?;
+      .or_else(sent_with)?;
       if let std::collections::hash_map::Entry::Vacant(slot) = self.colors.entry(guild) {
          let roles = roles(
             "SELECT CAST(v AS TEXT) FROM guilds WHERE k = ?",
@@ -272,6 +312,7 @@ fn reset() {
       state.generation = state.generation.wrapping_add(1);
       state.messages.clear();
       state.pending.clear();
+      state.stale.clear();
       state.working = false;
       state.refreshing = false;
       if let Some(decorator) = &state.decorator {
@@ -307,8 +348,8 @@ async fn resolve(generation: u64) {
          if STATE.with_borrow(|state| state.generation != generation) {
             return;
          }
-         let color = cache.lookup(id).await;
-         if color.is_none() && pass == 0 {
+         let found = cache.lookup(id).await.unwrap_or_default();
+         if found.color.is_none() && pass == 0 {
             retry.push(id);
             continue;
          }
@@ -316,18 +357,41 @@ async fn resolve(generation: u64) {
             if state.generation != generation {
                return;
             }
-            let color = color.unwrap_or_default();
             if state.messages.len() >= 2048 {
                state.messages.clear();
             }
-            state.messages.insert(id, color);
-            if color.primary != 0
+            state.messages.insert(id, found);
+            if found.color.is_some_and(|color| color.primary != 0)
                && let Some(decorator) = &state.decorator
             {
                decorator.invalidate(Some(id));
             }
          });
       }
+   }
+}
+
+/// Looks up `people` again and redraws the messages whose color changed. The
+/// rest keep their tint, and so does everyone whose roles cannot be read.
+async fn refresh(people: HashSet<Member>, generation: u64) {
+   let mut cache = Cache::default();
+   for person in people {
+      let Some(color) = cache.member(person, || None).await else {
+         continue;
+      };
+      STATE.with_borrow_mut(|state| {
+         if state.generation != generation {
+            return;
+         }
+         for (&id, message) in &mut state.messages {
+            if message.author == Some(person) && message.color != Some(color) {
+               message.color = Some(color);
+               if let Some(decorator) = &state.decorator {
+                  decorator.invalidate(Some(id));
+               }
+            }
+         }
+      });
    }
 }
 
@@ -338,7 +402,7 @@ struct RoleColorEverywhere;
    settings: Options,
    grants: [gateway],
    description: "Colors mentions, role headers, voice users, reactions, poll voters and message text",
-   version: "0.3.0",
+   version: "0.3.1",
    author: "403Denied, nrmu, KingFish, lewisakura, AutumnVN, Kyuuhachi, jamesbt365 (Vencord)",
    min_sunbird: "2026.12.22.1445",
 )]
@@ -398,9 +462,23 @@ impl Plugin for RoleColorEverywhere {
       reset();
    }
 
-   async fn gateway_event(_tag: Hook, _payload: &Payload) {
+   async fn gateway_event(_tag: Hook, payload: &Payload) {
+      let Some(guild) = payload.guild() else {
+         return;
+      };
+      // A role's change names no user and concerns the whole server.
+      let user = payload
+         .json()
+         .get("user")
+         .and_then(|user| user.get("id")?.unsigned());
       STATE.with_borrow_mut(|state| {
-         if !state.refreshing && !state.messages.is_empty() {
+         let changed = state
+            .messages
+            .values()
+            .filter_map(|message| message.author)
+            .filter(|author| author.0 == guild && user.is_none_or(|user| author.1 == user));
+         state.stale.extend(changed);
+         if !state.refreshing && !state.stale.is_empty() {
             state.refreshing = true;
             defer(Hook::Refresh.into(), state.generation);
          }
@@ -411,10 +489,22 @@ impl Plugin for RoleColorEverywhere {
       match tag {
          Hook::Lookup => resolve(generation).await,
          Hook::Refresh => {
+            let Some(people) = STATE.with_borrow_mut(|state| {
+               (state.generation == generation).then(|| std::mem::take(&mut state.stale))
+            }) else {
+               return;
+            };
+            // Phoenix writes the change to disk later.
             sleep(6000).await;
-            if STATE.with_borrow(|state| state.generation == generation) {
-               reset();
-            }
+            refresh(people, generation).await;
+            STATE.with_borrow_mut(|state| {
+               if state.generation == generation {
+                  state.refreshing = !state.stale.is_empty();
+                  if state.refreshing {
+                     defer(Hook::Refresh.into(), generation);
+                  }
+               }
+            });
          },
          Hook::Tint => {},
       }
@@ -425,10 +515,8 @@ impl Plugin for RoleColorEverywhere {
          if state.share == 0 {
             return None;
          }
-         if let Some(&color) = state.messages.get(&id) {
-            if color.primary == 0 {
-               return None;
-            }
+         if let Some(message) = state.messages.get(&id) {
+            let color = message.color.filter(|color| color.primary != 0)?;
             let tint = |rgb| Some((state.share << 24) | rgb);
             let mut pieces = Vec::new();
             for stop in color.stops {
