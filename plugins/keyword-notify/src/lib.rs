@@ -1,6 +1,9 @@
 //! Vendored from <https://github.com/sunbird-tools/plugins>, commit
 //! fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417, path `keyword-notify`, released under the
 //! same European Union Public Licence 1.2 as this repository.
+//!
+//! Changed from the upstream copy: the settings say that matches are kept on
+//! disk.
 
 use std::{
    cell::RefCell,
@@ -408,7 +411,11 @@ fn define_settings() {
       if past.is_empty() {
          "Nothing yet.".to_owned()
       } else {
-         "Newest first. Press one to open the message. Press here to clear them.".to_owned()
+         format!(
+            "Newest first. Press one to open the message. The last {HISTORY_MAX}, with the start \
+             of each message, stay on this device until you press here to clear them, also after \
+             you remove the plugin."
+         )
       },
    ));
    for (index, found) in past.iter().enumerate() {
@@ -765,7 +772,7 @@ struct KeywordNotify;
    tags: Hook,
    grants: [gateway, discord_read],
    description: "Notifies you when someone says one of your keywords or regexes in the servers you pick",
-   version: "1.0.1",
+   version: "1.0.2",
    author: "faukah, amaanq",
 )]
 impl Plugin for KeywordNotify {
