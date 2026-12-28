@@ -72,7 +72,11 @@ use crate::wasm::{
 /// How long a blocking hook waits for the executor to finish a step on its
 /// plugin. Steps on the Fold ran 3 to 6 ms with storage writes and up to
 /// 50 ms in fakenitro's reload, and a skipped hook loses its rewrite.
-const LOCK_WAIT: Duration = Duration::from_millis(20);
+pub(crate) const LOCK_WAIT: Duration = Duration::from_millis(20);
+/// How long the hook on a message delete waits instead. One step of
+/// `message-logger` on a page of 100 messages took 12 to 36 ms, and a message
+/// whose delete it did not hear of is gone for good.
+pub(crate) const DELETE_WAIT: Duration = Duration::from_millis(500);
 /// Thread CPU time a blocking call may use. Hooks measured at most 0.87 ms on
 /// the Fold.
 const BLOCKING_BUDGET: Duration = Duration::from_millis(100);
@@ -123,7 +127,8 @@ pub struct Session {
    pub(crate) plugin: Weak<Plugin>,
    live:              Mutex<Option<Live>>,
    /// Whether the executor or a blocking caller holds `live`. Blocking
-   /// callers wait out the holder for [`LOCK_WAIT`] at most.
+   /// callers wait out the holder for [`LOCK_WAIT`] at most, those on a delete
+   /// for [`DELETE_WAIT`].
    held:              Mutex<bool>,
    released:          Condvar,
    jobs:              Mutex<VecDeque<Job>>,
@@ -232,7 +237,10 @@ impl Session {
       hook: &str,
       call: impl AsyncFnOnce(&Accessor<Guest>, &Exports) -> wasmtime::Result<R>,
    ) -> Option<R> {
-      self.blocking_or_busy(true, hook, call).ok().flatten()
+      self
+         .blocking_or_busy(Some(LOCK_WAIT), hook, call)
+         .ok()
+         .flatten()
    }
 
    /// Like [`Self::blocking`], telling a store another step still holds apart
@@ -240,16 +248,19 @@ impl Session {
    /// at once, so UI threads never wait on plugins.
    pub(crate) fn blocking_or_busy<R>(
       self: &Arc<Self>,
-      wait: bool,
+      wait: Option<Duration>,
       hook: impl std::fmt::Display,
       call: impl AsyncFnOnce(&Accessor<Guest>, &Exports) -> wasmtime::Result<R>,
    ) -> Result<Option<R>, Busy> {
-      let live = if wait {
-         self.hold(Some(LOCK_WAIT))
-      } else {
-         self.try_hold()
-      }
-      .ok_or(Busy)?;
+      let live = match wait {
+         Some(wait) => {
+            self.hold(Some(wait)).ok_or_else(|| {
+               log::warn!("[{}] busy past {wait:?}, {hook} skipped", self.shared.name);
+               Busy
+            })?
+         },
+         None => self.try_hold().ok_or(Busy)?,
+      };
       Ok(self.run_held(live, hook, call))
    }
 
@@ -320,7 +331,6 @@ impl Session {
                .wait_timeout_while(held, wait, |held| *held)
                .unwrap_or_else(PoisonError::into_inner);
             if *held {
-               log::warn!("[{}] busy past {wait:?}, hook skipped", self.shared.name);
                return None;
             }
             held

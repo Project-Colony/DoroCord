@@ -1,6 +1,8 @@
 use phoenix_runtime::{
    Chosen,
    Decoration,
+   discord,
+   gateway,
 };
 use plugin_harness::{
    App,
@@ -240,3 +242,30 @@ scenario!(
       assert!(!under(app, 901).join("").contains("Removed"));
    }
 );
+
+scenario!(keeps_a_message_deleted_while_it_reads_a_channel, |app| {
+   let message = Message::new(900).saying("secret");
+   assert!(app.receive(Event::MessageCreate, &message).is_some());
+   let embed = serde_json::json!({
+      "title": "A page", "fields": vec![serde_json::json!({"name": "a", "value": "b"}); 20],
+   });
+   let page = (1000..1050)
+      .map(|id: u64| {
+         serde_json::json!({
+            "id": id.to_string(), "channel_id": "1", "content": "hi",
+            "timestamp": "2026-01-01T00:00:00.000000+00:00",
+            "author": {"id": "2", "username": "someone"},
+            "embeds": [embed, embed],
+         })
+      })
+      .collect::<serde_json::Value>()
+      .to_string()
+      .into_bytes();
+   let url = "https://discord.com/api/v9/channels/1/messages?limit=50";
+   let watched = discord::watch_response("GET", url).expect("it reads channels");
+   let reading = std::thread::spawn(move || discord::run_response_hooks(watched, 200, page));
+   // The page keeps the plugin busy longer than other hooks wait for it.
+   while !reading.is_finished() {
+      assert!(gateway::check_optimistic_delete(1, 900), "Discord took the delete");
+   }
+});
