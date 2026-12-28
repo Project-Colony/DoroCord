@@ -418,8 +418,10 @@ pub(super) fn edit(file: String) {
          return report(Err(err));
       }
       crate::settings::refresh();
-      if let Some(path) = phoenix_themes::theme_path(&dir, &file) {
-         gpui_theme::edit_file(&path);
+      if phoenix_themes::theme_path(&dir, &file).is_some() {
+         // Not the path that gave: on Windows it starts with `\\?\`, which
+         // Explorer doesn't open.
+         gpui_theme::edit_file(&file.split('/').fold(dir, |path, part| path.join(part)));
       }
    });
 }

@@ -83,7 +83,7 @@ The Themes page of Discord's settings lists 59 themes that come with DoroCord, o
 | **Stellar Blade**, 5 themes | The colours of EVE, Tachy, Lily, Enya and Kaya. |
 | **Colony**, 52 themes | 24 palettes known from code editors, most of them in dark and light: Catppuccin, Gruvbox, Nord, Dracula, Rosé Pine, Tokyo Night and others. [The credits](#license-and-credits) name them all, with their authors. |
 
-The search field finds a theme by its name, and typing "light" or "dark" lists those. The pencil opens a theme in your text editor, and what you save shows right away if the theme is on. Turning a theme on or editing it puts a copy in your themes folder. The bin deletes that copy, and the theme is back in the list as it came.
+The search field finds a theme by its name, and typing "light" or "dark" lists those. The pencil opens the theme's file, on macOS in your text editor and on Linux and Windows in the program set for `.css` files. What you save shows right away if the theme is on. Turning a theme on or editing it puts a copy in your themes folder. The bin deletes that copy, and the theme is back in the list as it came.
 
 A new DoroCord version also updates these themes, except those you edited. That includes the two Doro themes if you imported them from their link in 0.7.0. If a theme file of yours has the same name as one of them, the page lists yours instead.
 
