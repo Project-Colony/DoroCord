@@ -668,7 +668,7 @@ struct PlatformIndicators;
 #[sunbird_sdk::plugin(
    grants: [gateway, discord_write, http],
    description: "Shows which devices people are online from: desktop, mobile, web or console",
-   version: "1.0.7",
+   version: "1.0.8",
    author: "yuax",
    tags: Hook,
    settings: Options,
@@ -1019,7 +1019,10 @@ fn handle_gateway_event(payload: &Payload) {
       });
       return;
    }
-   read_presence(raw, None);
+   // READY names the account in `user` as a presence does, and holds none.
+   if payload.event() != Event::Ready.name() {
+      read_presence(raw, None);
+   }
 }
 
 fn platform_name(platform: Platform) -> &'static str {

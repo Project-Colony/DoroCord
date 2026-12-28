@@ -109,3 +109,20 @@ scenario!(loads_every_badge_icon_from_this_repository, |app| {
       }
    }
 });
+
+scenario!(shows_the_accounts_own_devices_from_the_start, |app| {
+   app.gateway_json(
+      Event::Ready,
+      &serde_json::json!({
+         "user": {"id": app.me().to_string()},
+         "sessions": [{
+            "session_id": "a",
+            "status": "online",
+            "client_info": {"client": "desktop", "os": "linux"},
+         }],
+      })
+      .to_string(),
+   );
+
+   assert_eq!(app.decorations(Decoration::MemberName, app.me()).len(), 1);
+});
