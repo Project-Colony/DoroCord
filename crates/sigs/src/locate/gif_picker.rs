@@ -1,6 +1,9 @@
 //! The GIF picker and its search bar, where plugins add buttons.
 
-use std::collections::BTreeSet;
+use std::collections::{
+   BTreeMap,
+   BTreeSet,
+};
 
 use iced_x86::Mnemonic;
 use phoenix_hook::arm64::Insn;
@@ -21,7 +24,11 @@ use crate::{
       },
       op,
    },
-   locate::regs_of,
+   locate::{
+      arg_offset,
+      regs_of,
+      seeded_steps,
+   },
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -526,6 +533,106 @@ pub fn gif_search(ix: &Index<'_>) -> Found<GifSearch> {
    })
 }
 
+/// How the picker opens a tile of its front page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GifTiles {
+   /// `GifPicker::open_tile(&mut self, index, window, cx)`, which a click on a
+   /// tile calls. It does nothing for an index the front page has no tile at.
+   pub open:      usize,
+   /// Where the picker keeps the page it is on, one byte, 0 for the front one.
+   pub page:      usize,
+   /// What `open` puts there for the favorites tile.
+   pub favorites: u8,
+}
+
+/// The function that opens a tile, from the picker's `search`.
+///
+/// It sets the picker's page in three arms: trending and a category go on to
+/// `search`, and favorites, which are Discord's own to list, never do.
+pub fn gif_tiles(ix: &Index<'_>) -> Found<GifTiles> {
+   use super::abi::{
+      Abi,
+      Arg,
+   };
+   const OPEN: Abi = Abi::plain(&[Arg::Ptr, Arg::Scalar, Arg::Ptr, Arg::Ptr]);
+
+   let search = ix.func(gif_search(ix)?.search)?;
+   let found = search
+      .flat_callers()
+      .iter()
+      .filter_map(|func| {
+         OPEN.check(ix, "GifPicker::open_tile", func.start).ok()?;
+         if super::stack_arity(ix, func).is_some() {
+            return None;
+         }
+         let (page, favorites) = favorites_page(ix, func, search.start)?;
+         Some((func.start, page, favorites))
+      })
+      .collect::<Vec<_>>();
+   crate::one("GIF tile opener", &found).map(|(open, page, favorites)| {
+      GifTiles {
+         open,
+         page,
+         favorites,
+      }
+   })
+}
+
+/// The one offset in its first argument where `func` puts exactly three
+/// constants, and the one of them no `search` follows.
+fn favorites_page(ix: &Index<'_>, func: &Func<'_>, search: usize) -> Option<(usize, u8)> {
+   let steps = seeded_steps(ix, func.flat_steps(), &[(ix.isa.arg(0)?, 0)]);
+   let regs = regs_of(ix, &steps);
+   let mut pages = BTreeMap::<isize, Vec<(u8, bool)>>::new();
+   for (at, step) in steps.iter().enumerate() {
+      // A page is stored alone or together with the byte after it.
+      let Op::Store {
+         value,
+         base,
+         offset,
+         size: 1 | 2,
+      } = step.op
+      else {
+         continue;
+      };
+      let Some(field) = arg_offset(regs[at][usize::from(base)]) else {
+         continue;
+      };
+      let Some(value) = flow::imm_of(value, &regs[at]) else {
+         continue;
+      };
+      let searches = steps[at + 1..]
+         .iter()
+         .take_while(|step| !matches!(step.op, Op::Jump(_) | Op::Ret))
+         .any(|step| step.op == Op::Call(search));
+      pages
+         .entry(field + offset)
+         .or_default()
+         .push((value.to_le_bytes()[0], searches));
+   }
+   let found = pages
+      .into_iter()
+      .filter_map(|(offset, mut set)| {
+         set.sort_unstable();
+         set.dedup_by_key(|&mut (value, _)| value);
+         let quiet = set
+            .iter()
+            .filter_map(|&(value, searches)| (!searches).then_some(value))
+            .collect::<Vec<_>>();
+         match quiet[..] {
+            [favorites] if set.len() == 3 && favorites != 0 => {
+               Some((usize::try_from(offset).ok()?, favorites))
+            },
+            _ => None,
+         }
+      })
+      .collect::<Vec<_>>();
+   match found[..] {
+      [page] => Some(page),
+      _ => None,
+   }
+}
+
 /// Windows 2.0.101989 adds another caller of the delayed search. Only the
 /// field change handler runs from the constructor. The category search has
 /// no delay. All three replace the previous task using the same drop glue.
@@ -618,4 +725,45 @@ fn third_gif_search_caller_is_not_the_field() {
    let mut incompatible = sites;
    incompatible[0].2 = false;
    assert_eq!(search_pair(&mut incompatible), None);
+}
+
+#[test]
+fn favorites_are_the_page_nothing_is_searched_for() {
+   use crate::index::test_image::{
+      BASE,
+      macho,
+   };
+
+   let open = |favorites: u32| {
+      let code = [
+         0xAA00_03F3, // mov x19, x0
+         0x3400_00C1, // cbz w1, favorites
+         0x3400_0122, // cbz w2, category
+         0x5280_0068, // mov w8, #3
+         0x3912_3A68, // strb w8, [x19, #0x48e]
+         0x9400_000B, // bl search
+         0x1400_0009, // b end
+         0x5280_0088, // mov w8, #4
+         0x3912_3A68, // strb w8, [x19, #0x48e]
+         favorites,
+         0x1400_0005, // b end
+         0x5280_0048, // mov w8, #2
+         0x3912_3A68, // strb w8, [x19, #0x48e]
+         0x9400_0003, // bl search
+         0x1400_0001, // b end
+         0xD65F_03C0, // end: ret
+      ];
+      // The search and the other callee, each too long for an outlined stub.
+      let callee = [[0xD503_201F; 15].as_slice(), &[0xD65F_03C0]].concat();
+      let code = [code.as_slice(), &callee, &callee]
+         .concat()
+         .iter()
+         .flat_map(|word: &u32| word.to_le_bytes())
+         .collect();
+      let image = macho(code, &[1, 64, 64]);
+      let ix = Index::new(&image, Isa::Aarch64);
+      favorites_page(&ix, &ix.func(BASE).unwrap(), BASE + 64)
+   };
+   assert_eq!(open(0x9400_0017), Some((0x48E, 4)), "another call");
+   assert_eq!(open(0x9400_0007), None, "a search too");
 }

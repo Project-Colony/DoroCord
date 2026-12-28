@@ -1513,6 +1513,7 @@ impl Platform for Desktop {
          Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
          Tweak::CtrlEnterSend => Hold::CtrlEnterSend,
          Tweak::GifPaste => Hold::GifPaste,
+         Tweak::GifFavoritesFirst => Hold::GifFavoritesFirst,
          Tweak::ActiveAccountBadge => Hold::ActiveAccountBadge,
          Tweak::ExpandedMessageToolbar => Hold::ExpandedMessageToolbar,
          Tweak::PlainFolderIcons => Hold::PlainFolders,

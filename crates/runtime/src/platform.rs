@@ -242,6 +242,8 @@ pub enum Tweak {
    /// A GIF chosen in the picker goes into the message box instead of being
    /// sent.
    GifPaste,
+   /// The GIF picker opens on the favorites in place of its categories.
+   GifFavoritesFirst,
    /// Build the expanded Shift toolbar on message hover. Windows x64 only.
    ExpandedMessageToolbar,
    /// Only include the foreground account in the Windows taskbar badge.
@@ -400,6 +402,7 @@ impl FromStr for Tweak {
          "no-unblock-to-jump" => Self::NoUnblockToJump,
          "ctrl-enter-send" => Self::CtrlEnterSend,
          "gif-paste" => Self::GifPaste,
+         "gif-favorites-first" => Self::GifFavoritesFirst,
          "expanded-message-toolbar" => Self::ExpandedMessageToolbar,
          "active-account-badge" => Self::ActiveAccountBadge,
          "plain-folder-icons" => Self::PlainFolderIcons,

@@ -83,6 +83,7 @@ pub enum Hold {
    NoUnblockToJump,
    CtrlEnterSend,
    GifPaste,
+   GifFavoritesFirst,
    ExpandedMessageToolbar,
    ActiveAccountBadge,
    PlainFolders,
@@ -146,7 +147,7 @@ impl Hold {
          Self::RoleColors(RoleColorPlace::PollVoters) => "poll voter role colors",
          Self::NoUnblockToJump => "jump prompt",
          Self::CtrlEnterSend => "message box keys",
-         Self::GifPaste => "GIF picker",
+         Self::GifPaste | Self::GifFavoritesFirst => "GIF picker",
          Self::ActiveAccountBadge => "active account badge",
          Self::ExpandedMessageToolbar => "expanded message toolbar",
          Self::PlainFolders => "server folders",
@@ -274,6 +275,7 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       #[cfg(not(all(x86_desktop, windows)))]
       Hold::ActiveAccountBadge | Hold::ExpandedMessageToolbar | Hold::StillTypingDots => false,
       Hold::NoLayerFade => crate::layer_fade::ready(),
+      Hold::GifFavoritesFirst => crate::gif_picker::favorites_ready(),
       Hold::PlainFolders => folder_icons::plain_ready(),
       Hold::Folders(_) => crate::folder_toggle::ready(),
       #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
@@ -380,6 +382,7 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::NativeTitlebar
          | Hold::CtrlEnterSend
          | Hold::GifPaste
+         | Hold::GifFavoritesFirst
          | Hold::ActiveAccountBadge
          | Hold::ExpandedMessageToolbar
          | Hold::PlainFolders
@@ -460,6 +463,9 @@ fn apply(held: &[Held]) {
    crate::ctrl_enter::enable(held.iter().any(|entry| entry.hold == Hold::CtrlEnterSend));
    #[cfg(any(x86_desktop, arm64_desktop))]
    crate::gif_paste::enable(held.iter().any(|entry| entry.hold == Hold::GifPaste));
+   crate::gif_picker::open_on_favorites(
+      held.iter().any(|entry| entry.hold == Hold::GifFavoritesFirst),
+   );
    #[cfg(all(x86_desktop, windows))]
    crate::unread_badge::active::enable(held.iter().any(|h| h.hold == Hold::ActiveAccountBadge));
    #[cfg(all(x86_desktop, windows))]

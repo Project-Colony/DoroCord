@@ -918,6 +918,15 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "gif tiles",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = gif_picker::gif_tiles(ix).map(|found| format!("{found:x?}"));
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "gif send",
       families: DESKTOP,
       run:      |ix| gif_picker::gif_send(ix).and_then(|func| hookable(ix, func)),

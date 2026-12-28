@@ -116,6 +116,7 @@ impl TryFrom<Tweak> for MobileTweak {
          | Tweak::NoUnblockToJump
          | Tweak::CtrlEnterSend
          | Tweak::GifPaste
+         | Tweak::GifFavoritesFirst
          | Tweak::ExpandedMessageToolbar
          | Tweak::ActiveAccountBadge
          | Tweak::FolderColumn
