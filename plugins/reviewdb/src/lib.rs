@@ -4,7 +4,8 @@
 //!
 //! Changed from the upstream copy: the 500 character limit counts characters
 //! instead of bytes, requests do not name DoroCord, the plugin's card says what
-//! it contacts, and dates name their month.
+//! it contacts, dates name their month, and the dialog asks for the reviews
+//! each time it opens.
 
 use std::{
    cell::RefCell,

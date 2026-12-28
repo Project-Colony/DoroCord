@@ -81,12 +81,13 @@ pub(super) fn dismiss(tag: u32) {
    });
 }
 
-/// Starts `user`'s reviews from the first page.
+/// Has `user`'s reviews asked for again, from the first page. What was known
+/// of that page stays for when ReviewDB does not answer.
 pub(super) fn reset(user: u64) {
    PROFILES.with_borrow_mut(|profiles| {
       let known = profiles.entry(user).or_default();
+      known.loaded = false;
       if known.offset != 0 {
-         known.loaded = false;
          known.offset = 0;
          known.page = None;
       }
