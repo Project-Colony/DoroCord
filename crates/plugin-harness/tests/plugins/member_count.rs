@@ -59,6 +59,20 @@ scenario!(says_when_invites_are_paused, |app| {
    assert_eq!(tooltip(app, managed.id()), ["1  5"]);
 });
 
+scenario!(starts_the_line_about_paused_invites_without_a_gap, |app| {
+   let server = app
+      .server()
+      .population(5, 1)
+      .invites_paused()
+      .allowing(1 << 11);
+
+   let drawn = app.decorations(Decoration::ServerTooltip, server.id());
+
+   // It has a line of its own in a tooltip too narrow for all of it.
+   let last = drawn[0].pieces.last().expect("the tooltip has pieces");
+   assert_eq!(last.text, "Invites paused");
+});
+
 scenario!(asks_again_for_a_server_joined_since, |app| {
    let server = app.server().population(12_345, 678);
    assert_eq!(tooltip(app, server.id()), ["678  12,345"]);

@@ -3100,8 +3100,9 @@ pub fn append_pieces(div: *mut c_void, pieces: &[Piece], name_gap: Option<f32>) 
 
 /// Wraps a rendered `RawAnyElement` in place with `rows` of pieces under it,
 /// each row its pieces side by side, like Vencord's lines at the bottom of a
-/// tooltip, their text at `weight`. Without `drawn`, `sret` holds no element
-/// yet and gets the rows alone.
+/// tooltip, their text at `weight`. Discord's tooltips are at most 200 pixels
+/// wide, so what a row has no room for goes on its next line. Without
+/// `drawn`, `sret` holds no element yet and gets the rows alone.
 pub fn wrap_with_rows(
    sret: *mut RawAnyElement,
    drawn: bool,
@@ -3128,7 +3129,9 @@ pub fn wrap_with_rows(
       }
    }
    for pieces in rows {
-      outer = b.push_div(outer, inline_row_weighted(&b, pieces, font_px, weight));
+      let mut row = inline_row_weighted(&b, pieces, font_px, weight);
+      b.style_div(&mut row, |s| s.set(s.at.flex_wrap, FLEX_WRAP));
+      outer = b.push_div(outer, row);
    }
    b.write_any(outer, sret);
    true
@@ -3136,6 +3139,8 @@ pub fn wrap_with_rows(
 
 /// GPUI's `Overflow::Hidden`.
 pub const OVERFLOW_HIDDEN: u8 = 2;
+/// GPUI's `FlexWrap::Wrap`.
+const FLEX_WRAP: u8 = 1;
 
 /// Replaces the `AnyElement` at `slot` with a row of `start` pieces, it, and
 /// `end` pieces pushed to the far end of the space it sits in, `gap` pixels

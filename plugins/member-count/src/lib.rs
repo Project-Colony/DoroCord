@@ -151,22 +151,26 @@ fn tooltip_row(guild: u64) -> Option<Rendered> {
          icons: Vec::new(),
       }
    };
+   // A wider gap between the parts than within each.
+   let gap = || {
+      Piece {
+         text:  "  ".to_owned(),
+         color: None,
+         icons: Vec::new(),
+      }
+   };
    let mut pieces = Vec::new();
    if let Some(online) = counts.online {
       pieces.push(icon(DOT, ONLINE));
       pieces.push(number(online, ONLINE));
-      // A wider gap between the two counts than within each.
-      pieces.push(Piece {
-         text:  "  ".to_owned(),
-         color: None,
-         icons: Vec::new(),
-      });
+      pieces.push(gap());
    }
    pieces.push(icon(RING, OFFLINE));
    pieces.push(number(members, OFFLINE));
    if counts.paused {
+      pieces.push(gap());
       pieces.push(Piece {
-         text:  "  Invites paused".to_owned(),
+         text:  "Invites paused".to_owned(),
          color: Some(PAUSED),
          icons: Vec::new(),
       });
@@ -263,7 +267,7 @@ struct MemberCount;
    grants: [discord_read, gateway],
    description: "Shows how many members a server has, how many are online and whether its invites are \
                  paused, in its tooltip in the server list",
-   version: "1.2.1",
+   version: "1.2.2",
    author: "acasamit, MotherSphere, paused invites based on Vencord's ShowHiddenThings by Dolfies",
    tags: Hook,
 )]
