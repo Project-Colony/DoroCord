@@ -101,11 +101,9 @@ const RETRY_MS: u64 = 30_000;
 /// Discord's epoch, which every snowflake's timestamp counts from.
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
-const LABEL: u32 = 0xFFB5_BAC1;
 /// Discord's online and member counts' dots, as on an invite.
 const ONLINE_DOT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="15" cy="10" r="4" fill="#23a55a"/></svg>"##;
 const MEMBERS_DOT: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><path fill="#80848e" fill-rule="evenodd" d="M15 6a4 4 0 1 1 0 8a4 4 0 1 1 0-8zm0 1.8a2.2 2.2 0 1 0 0 4.4a2.2 2.2 0 1 0 0-4.4z"/></svg>"##;
-const VALUE: u32 = 0xFFFF_FFFF;
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
 enum Hook {
@@ -198,11 +196,11 @@ async fn row_text(query: &str, args: Vec<String>) -> Option<String> {
 }
 
 async fn count_channels(guild: u64) -> Option<u64> {
-   // Exclude threads. Bound arguments are text, but json_extract returns
-   // numbers.
+   // Exclude categories and threads. Bound arguments are text, but
+   // json_extract returns numbers.
    row_text(
       "SELECT COUNT(*) AS v FROM channels WHERE k LIKE ? AND COALESCE(json_extract(CAST(v AS \
-       TEXT), '$.type'), 0) NOT IN (10, 11, 12)",
+       TEXT), '$.type'), 0) NOT IN (4, 10, 11, 12)",
       vec![format!("{}:%", pad(guild))],
    )
    .await?
@@ -430,18 +428,12 @@ fn language(locale: &str) -> String {
 
 fn line(label: &str, value: &str) -> Rendered {
    Rendered {
-      pieces: vec![
-         Piece {
-            text:  format!("{label}: "),
-            color: Some(LABEL),
-            icons: Vec::new(),
-         },
-         Piece {
-            text:  value.to_owned(),
-            color: Some(VALUE),
-            icons: Vec::new(),
-         },
-      ],
+      pieces: vec![Piece {
+         text:  format!("{label}: {value}"),
+         // The theme's own, since a tooltip can be light or dark.
+         color: None,
+         icons: Vec::new(),
+      }],
       tint:   None,
    }
 }
@@ -898,7 +890,7 @@ struct ServerDetails;
    grants: [gateway, discord_read],
    settings: Options,
    description: "Right-click a server for Server Info, friends, blocked and ignored users. Optionally show details on hover.",
-   version: "1.0.9",
+   version: "1.0.10",
    author: "TheKingOppaiDragon",
    // The SDK this plugin pins is newer than the workspace's: its markup and
    // server icon nodes load only on Sunbird built from that commit on.
