@@ -573,7 +573,9 @@ impl DesktopHost for Host {
    }
 
    fn open(target: &str) -> Result<(), Error> {
-      spawn_reaped(Command::new("xdg-open").arg(target))
+      // The launcher would take what opens for Discord by its `APPIMAGE`, and
+      // quit it.
+      spawn_reaped(Command::new("xdg-open").arg(target).env_remove("APPIMAGE"))
    }
 
    fn set_app_icon(icon: Option<&std::path::Path>) -> Result<(), Error> {

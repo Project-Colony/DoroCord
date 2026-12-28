@@ -117,6 +117,7 @@ mod reactions;
 mod read_state;
 mod ready;
 mod recovery;
+#[cfg(target_os = "linux")] mod relaunch;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod redraw;
 #[cfg(windows)]
@@ -581,6 +582,10 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    );
    #[cfg(windows)]
    feature("restart", || restart::install(&image));
+   #[cfg(target_os = "linux")]
+   feature("relaunch", relaunch::install);
+   #[cfg(target_os = "linux")]
+   feature("clean_exit", safe_mode::watch_exit);
    feature("staff", || staff::prepare(&ix));
    #[cfg(windows)]
    modal::install_redraw(&ix);
@@ -814,6 +819,8 @@ pub fn open_gate_only(home: &Path) -> Result<(), Error> {
    }
    #[cfg(windows)]
    restart::install(&image);
+   #[cfg(target_os = "linux")]
+   relaunch::install();
    Ok(())
 }
 
