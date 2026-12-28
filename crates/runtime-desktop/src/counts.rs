@@ -4,8 +4,9 @@
 //! The friend requests count is answered with 0 where Phoenix computes it, for
 //! the DM list's Friends row and the inbox's Friends tab, and taken out of the
 //! Home button's count and the badge built like it. The Friends page's Pending
-//! tab reads it from a tally of every relationship type, where it moves into a
-//! count that is only ever added to it, so the tab itself stays.
+//! tab reads it from a tally of every relationship type, where it moves into
+//! the outgoing requests, which are only ever added to it, so the tab itself
+//! stays.
 //!
 //! The message requests count also decides whether the Message Requests row
 //! shows, so it stays unhooked. Only the DM list's badge for it draws 0, and
@@ -47,8 +48,10 @@ type TallyFn = unsafe extern "C" fn(*mut u64, *const u8) -> *mut u64;
 
 /// The tally's incoming friend requests, which badge the Pending tab.
 const TALLY_INCOMING: usize = 1;
-/// The tally's count after them, which its readers only add to the others.
-const TALLY_SUMMED: usize = 2;
+/// The tally's outgoing requests, which its readers only add to the others.
+/// The two words between hold the incoming requests Discord sets apart, and
+/// the Pending tab links to "View other requests" while they hold any.
+const TALLY_OUTGOING: usize = 4;
 
 /// The Home badge's state when it shows a count.
 const STATE_COUNT: u32 = 2;
@@ -325,13 +328,15 @@ extern "C" fn tally<const N: usize>(out: *mut u64, store: *const u8) -> *mut u64
    // SAFETY: the trampoline runs the original with Phoenix's arguments.
    let returned = unsafe { (*TALLY[N].wait())(out, store) };
    if HIDE_FRIEND_REQUESTS.load(Ordering::Acquire) {
-      // SAFETY: the original filled the counts `out` points to.
-      unsafe {
-         *out.add(TALLY_SUMMED) += *out.add(TALLY_INCOMING);
-         *out.add(TALLY_INCOMING) = 0;
-      }
+      // SAFETY: the original filled the counts `out` points to, 5 or 8.
+      hide_incoming(unsafe { &mut *out.cast() });
    }
    returned
+}
+
+/// Moves the incoming requests of a tally's first words into the outgoing ones.
+fn hide_incoming(tally: &mut [u64; 5]) {
+   tally[TALLY_OUTGOING] += std::mem::take(&mut tally[TALLY_INCOMING]);
 }
 
 /// `count` less the friend requests while they are hidden.
@@ -458,5 +463,33 @@ mod home_badge {
          original = sym ORIGINAL,
          adjust = sym adjust,
       );
+   }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::hide_incoming;
+
+   /// What the Friends page draws from a tally: the Pending tab, its badge and
+   /// the "View other requests" link.
+   fn pending(tally: [u64; 5]) -> (bool, u64, bool) {
+      let [_, incoming, spam, ignored, outgoing] = tally;
+      (
+         incoming + spam + ignored + outgoing > 0,
+         incoming,
+         spam + ignored > 0,
+      )
+   }
+
+   #[test]
+   fn hidden_requests_leave_the_tab_and_are_no_other_requests() {
+      let hidden = |mut tally| {
+         hide_incoming(&mut tally);
+         pending(tally)
+      };
+      assert_eq!(hidden([4, 2, 0, 0, 0]), (true, 0, false));
+      assert_eq!(hidden([4, 2, 0, 0, 1]), (true, 0, false));
+      assert_eq!(hidden([4, 2, 1, 0, 0]), (true, 0, true));
+      assert_eq!(hidden([4, 0, 0, 0, 0]), (false, 0, false));
    }
 }
