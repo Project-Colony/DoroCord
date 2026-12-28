@@ -85,7 +85,7 @@ The Themes page of Discord's settings lists 59 themes that come with DoroCord, o
 
 The search field finds a theme by its name, and typing "light" or "dark" lists those. The pencil opens a theme in your text editor, and what you save shows right away if the theme is on. Turning a theme on or editing it puts a copy in your themes folder. The bin deletes that copy, and the theme is back in the list as it came.
 
-A new DoroCord version also updates these themes, except those you edited. If a theme file of yours has the same name as one of them, the page lists yours instead.
+A new DoroCord version also updates these themes, except those you edited. That includes the two Doro themes if you imported them from their link in 0.7.0. If a theme file of yours has the same name as one of them, the page lists yours instead.
 
 The wallpaper is a picture of yours, named `background.webp` in [the stickers folder](#the-stickers-folder). Despite the name it can be a PNG, JPEG, WebP or GIF (first frame only), up to 32 MB, 8192 px a side and 40 million pixels. The `shader-background` plugin draws it, so turn that on as well, on the Plugins page. It runs on Linux x86-64 only. Without a picture you get cream paper with pink dots. Without the plugin it is plain cream.
 

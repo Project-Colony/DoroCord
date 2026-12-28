@@ -47,6 +47,14 @@ const LINKS_FILE: &str = "theme-links.json";
 /// release and is never downloaded.
 const BUILT_IN: &str = "built-in";
 
+/// Whether `url` serves built-in theme `file` from this project's `main`, where
+/// the 0.7.0 README had users import the Doro themes from.
+fn from_main(file: &str, url: &str) -> bool {
+   let raw = colony::REPO.replace("//github.com/", "//raw.githubusercontent.com/");
+   // GitHub's Raw button gives the longer form.
+   url.replace("/refs/heads/main/", "/main/") == format!("{raw}main/colony/themes/{file}")
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Link {
    url:    String,
@@ -148,13 +156,14 @@ fn put_built_in(themes: &Path, file: &str, text: &str) -> Result<(), String> {
       .map_err(|err| err.to_string())
 }
 
-/// Brings the files written from built-in themes to this release's text,
-/// except those the user edited, and writes the one `themes.json` keeps on
-/// when its file is gone. Runs before the saved theme loads.
+/// Brings the files written from built-in themes, or imported from their link
+/// before they were built in, to this release's text, except those the user
+/// edited, and writes the one `themes.json` keeps on when its file is gone.
+/// Runs before the saved theme loads.
 pub fn refresh_built_in(home: &Path) {
    let themes = home.join("themes");
    for (file, link) in read(&themes).unwrap_or_default() {
-      if link.url == BUILT_IN
+      if (link.url == BUILT_IN || from_main(&file, &link.url))
          && let Err(err) = refresh_one(&themes, &file, &link)
       {
          log::warn!("built-in theme {file}: {err}");
@@ -173,12 +182,19 @@ fn refresh_one(themes: &Path, file: &str, link: &Link) -> Result<(), String> {
    else {
       return Ok(());
    };
-   if link.sha256 == sha256(text.as_bytes()) {
+   let linked = link.url != BUILT_IN;
+   if !linked && link.sha256 == sha256(text.as_bytes()) {
       return Ok(());
    }
    // A file that has the new text already lost only its record, in a start
    // that ended between the two writes.
    if installed != text && link.sha256 != sha256(installed.as_bytes()) {
+      return Ok(());
+   }
+   // `main` can be ahead of this release, which takes the file over once it
+   // caught up.
+   let version = |text: &str| ThemeSpec::parse_css(text).meta.version.unwrap_or_default();
+   if linked && newer_version(&version(&installed), &version(text)) == Some(true) {
       return Ok(());
    }
    put_built_in(themes, file, text)
@@ -494,6 +510,46 @@ mod tests {
          read(&themes).unwrap()[EVE].sha256,
          sha256(builtin::text(EVE).unwrap().as_bytes())
       );
+      done(&themes);
+   }
+
+   #[test]
+   fn a_release_takes_over_the_doro_themes_imported_from_their_link() {
+      let (home, themes) = empty("linked");
+      let folder = "https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes";
+      let doro = "doro-sticker-book.theme.css";
+      let ours = builtin::text(doro).unwrap();
+      let version = ThemeSpec::parse_css(ours).meta.version.unwrap();
+      let import = |number: &str, url: &str| {
+         let served = ours.replace(&version, number);
+         let theme = import::prepare(doro, served.as_bytes()).unwrap();
+         save(&themes, &theme, Some(url)).unwrap();
+         served
+      };
+      let follows = || read(&themes).unwrap()[doro].url.clone();
+      let link = format!("{folder}/{doro}");
+
+      for (number, url) in [
+         ("0.9.0", link.clone()),
+         (&version, link.clone()),
+         ("0.9.0", link.replace("/main/", "/refs/heads/main/")),
+      ] {
+         import(number, &url);
+         refresh_built_in(&home);
+         assert_eq!(text(&themes, doro), ours);
+         assert_eq!(follows(), BUILT_IN);
+      }
+
+      // One from elsewhere, one newer than this release, then an edited one.
+      for (number, url) in [("0.9.0", URL), ("99.0.0", &link)] {
+         let served = import(number, url);
+         refresh_built_in(&home);
+         assert_eq!((text(&themes, doro), follows()), (served, url.to_owned()));
+      }
+      let edited = import("0.9.0", &link) + "\n:root { --text-link: #fff; }";
+      fs::write(themes.join(doro), &edited).unwrap();
+      refresh_built_in(&home);
+      assert_eq!((text(&themes, doro), follows()), (edited, link));
       done(&themes);
    }
 
