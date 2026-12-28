@@ -28,6 +28,7 @@ use crate::{
       lock,
       session::{
          Busy,
+         LOCK_WAIT,
          Session,
       },
    },
@@ -276,8 +277,11 @@ fn render_one_with(decorator: u64, id: u64, wait: bool) -> Result<Option<Rendere
       Some(handler) => handler.call_render(accessor, tag, id).await,
       None => Ok(None),
    };
-   let Some(Some(rendered)) =
-      session.blocking_or_busy(wait, format_args!("render {decoration:?}"), call)?
+   let Some(Some(rendered)) = session.blocking_or_busy(
+      wait.then_some(LOCK_WAIT),
+      format_args!("render {decoration:?}"),
+      call,
+   )?
    else {
       return Ok(None);
    };

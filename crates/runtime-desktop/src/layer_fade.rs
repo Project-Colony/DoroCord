@@ -5,6 +5,10 @@
 //! held, the few named after the settings layer answer their target at once and
 //! say they have come to rest, which is also what takes a closed layer down.
 //! The spring itself still runs, so turning the tweak off needs nothing.
+//!
+//! The veil behind them has a spring of its own that dialogs share, so it is
+//! settled where the layers' card is told how much of it shows. A dialog draws
+//! its own veil and keeps its fade.
 
 use std::{
    ffi::c_void,
@@ -37,11 +41,18 @@ type AnimateFn = unsafe extern "C" fn(
    *const c_void,
 ) -> *mut u8;
 
+/// `card(out, &layer, open, instant, window, cx, veil) -> out`.
+#[cfg(all(target_os = "linux", x86_desktop))]
+type CardFn =
+   unsafe extern "C" fn(*mut u8, *const c_void, u32, u32, *mut c_void, *mut c_void, f32) -> *mut u8;
+
 /// The words of a named `ElementId`: its tag, hash and `SharedString`.
 const ID_WORDS: usize = 5;
 
 static FOUND: OnceLock<LayerFade> = OnceLock::new();
 static ANIMATE: OnceLock<AnimateFn> = OnceLock::new();
+#[cfg(all(target_os = "linux", x86_desktop))]
+static CARD: OnceLock<CardFn> = OnceLock::new();
 static ON: AtomicBool = AtomicBool::new(false);
 
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
@@ -72,6 +83,37 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    };
    let _ = ANIMATE.set(orig);
    log::info!("layer fade: hooked @ {at:#x}");
+   #[cfg(all(target_os = "linux", x86_desktop))]
+   install_veil(image, ix);
+}
+
+#[cfg(all(target_os = "linux", x86_desktop))]
+fn install_veil(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+   let found = crate::located::get("layer_fade::settings_veil", || {
+      layer_fade::settings_veil(ix)
+   });
+   let at = match found {
+      Ok(Some(at)) => at,
+      Ok(None) => return,
+      Err(err) => {
+         log::warn!("layer fade: {err}, the veil behind the settings keeps fading");
+         return;
+      },
+   };
+   // SAFETY: as in `install`, the locator checked the card's arguments, and
+   // that no stack holds more of them.
+   let Some(orig) = (unsafe {
+      crate::hook_sret::<CardFn>(
+         image,
+         at,
+         card as *const () as usize,
+         "layer fade: veil hook failed",
+      )
+   }) else {
+      return;
+   };
+   let _ = CARD.set(orig);
+   log::info!("layer fade: hooked the settings card @ {at:#x}");
 }
 
 pub fn ready() -> bool {
@@ -123,9 +165,48 @@ unsafe extern "C" fn animate(
    out
 }
 
+/// How much of the veil to show behind settings that do not fade, for the
+/// `veil` Discord would show: all of it while they are open, none once they
+/// close. Where Discord shows none, a dialog over the settings draws it.
+#[cfg(all(target_os = "linux", x86_desktop))]
+fn settled(open: bool, veil: f32) -> f32 {
+   if open && veil > 0.0 { 1.0 } else { 0.0 }
+}
+
+#[cfg(all(target_os = "linux", x86_desktop))]
+unsafe extern "C" fn card(
+   out: *mut u8,
+   layer: *const c_void,
+   open: u32,
+   instant: u32,
+   window: *mut c_void,
+   app: *mut c_void,
+   veil: f32,
+) -> *mut u8 {
+   let veil = if ON.load(Ordering::Acquire) {
+      // A `bool`, so its low byte is all the caller has to set.
+      settled(open & 0xFF != 0, veil)
+   } else {
+      veil
+   };
+   // SAFETY: the call's own arguments.
+   unsafe { CARD.wait()(out, layer, open, instant, window, app, veil) }
+}
+
 #[cfg(test)]
 mod tests {
    use super::is_layer;
+
+   #[cfg(all(target_os = "linux", x86_desktop))]
+   #[test]
+   fn the_veil_stands_with_the_settings_and_goes_with_them() {
+      use super::settled;
+
+      assert_eq!([settled(true, 0.2), settled(true, 1.0)], [1.0; 2]);
+      assert_eq!([settled(false, 1.0), settled(false, 0.2)], [0.0; 2]);
+      // A dialog over the settings holds the veil.
+      assert_eq!([settled(true, 0.0), settled(false, 0.0)], [0.0; 2]);
+   }
 
    #[test]
    fn an_id_is_told_by_its_text_and_length() {

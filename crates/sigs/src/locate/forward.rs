@@ -1,7 +1,10 @@
 //! The forward dialog's channel switch, which `phoenix.ui.stayAfterForward`
 //! turns off.
 
-use phoenix_hook::arm64::Insn;
+use phoenix_hook::{
+   arm64::Insn,
+   image::Format,
+};
 
 use crate::{
    Found,
@@ -26,6 +29,7 @@ use crate::{
       arm64_b,
       regs_of,
       seeded_steps,
+      x86_memory,
    },
 };
 
@@ -39,7 +43,97 @@ const MOST: usize = 0x80;
 /// dialog offset.
 const INLINED: usize = 32;
 
-/// The function the forward dialog calls after sending to open the one
+/// The patches that keep a forward to one destination from opening its channel.
+///
+/// Linux x64 opens it in two places, `switch_at_press` and `switch_after_send`,
+/// and either alone still does. The second was looked for on no other build, so
+/// there this is the first alone.
+pub fn stay_after_forward(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
+   let mut patches = vec![switch_at_press(ix)?];
+   if (ix.isa, ix.image.format) == (Isa::X86_64 { win64: false }, Format::Elf) {
+      patches.push(switch_after_send(ix)?);
+   }
+   Ok(patches)
+}
+
+/// The jump over the switch in the task that sends the forward, patched to
+/// always jump.
+///
+/// Once Discord's server answered, the task shows its own "Message forwarded!"
+/// toast, and opens the channel when two flags side by side are set (the
+/// dialog may open channels, and it had one destination) and the destination
+/// gave it a channel id.
+fn switch_after_send(ix: &Index<'_>) -> Found<CodePatch> {
+   let jumps = ix
+      .literal(TOAST)
+      .iter()
+      .flat_map(|task| jumps_over_switch(ix, &task.steps()))
+      .collect::<Vec<_>>();
+   let site = crate::one("channel switch after a sent forward", &jumps)?;
+   // `je rel8` becomes `jmp rel8`, `je rel32` a `nop` and `jmp rel32`, whose
+   // two bytes must share an aligned word.
+   match ix.image.read(site, 2) {
+      Some([0x74, _]) => CodePatch::at(ix, site, &[0xEB]),
+      Some([0x0F, 0x84]) if site % 8 != 7 => CodePatch::at(ix, site, &[0x90, 0xE9]),
+      _ => {
+         Err(format!(
+            "the jump over the channel switch at {site:#x} is no patchable je"
+         ))
+      },
+   }
+}
+
+/// Where `steps` jump over a switch unless both flags are set: the jump on the
+/// flags, then one to the same place on the id's `Option` tag, and past them
+/// the id read for a call.
+fn jumps_over_switch(ix: &Index<'_>, steps: &[Step]) -> Vec<usize> {
+   steps
+      .windows(5)
+      .enumerate()
+      .filter_map(|(at, run)| {
+         let [flag, both, jump, tag, unset] = run else {
+            return None;
+         };
+         let Op::Load {
+            base: task,
+            offset: second,
+            size: 1,
+            ..
+         } = flag.op
+         else {
+            return None;
+         };
+         let (
+            Op::Branch(over),
+            Op::CmpMem {
+               base,
+               offset: id,
+               size: 4,
+               value: 1,
+            },
+         ) = (jump.op, tag.op)
+         else {
+            return None;
+         };
+         let flags = matches!(both.native, Native::X86(iced_x86::Mnemonic::Test))
+            && matches!(x86_memory(ix, both), Some((base, first, 1))
+               if base == task && first.abs_diff(second) == 1);
+         let mut after = steps[at + 5..].iter().take(INLINED);
+         let reads_id = after.any(|step| {
+            matches!(step.op, Op::Load { base, offset, size: 8, .. }
+               if base == task && offset == id + 8)
+         });
+         (flags
+            && base == task
+            && unset.op == Op::Branch(over)
+            && reads_id
+            && after.any(|step| matches!(step.op, Op::Call(_))))
+         .then_some(jump.at)
+      })
+      .collect()
+}
+
+/// The function the forward dialog calls as Send is pressed to open the one
 /// destination's channel, patched to return at its entry.
 ///
 /// It reads the dialog's destinations as a `Vec`, and when there is exactly
@@ -50,7 +144,7 @@ const INLINED: usize = 32;
 /// The dialog is the function loading the "Message forwarded!" toast, or on
 /// macOS calling the outlined helper that loads it. It calls the switch three
 /// times, through an outlined stub on macOS.
-pub fn stay_after_forward(ix: &Index<'_>) -> Found<CodePatch> {
+fn switch_at_press(ix: &Index<'_>) -> Found<CodePatch> {
    let dialog = ix.isa.arg(0).ok_or("no first argument register")?;
    let loaders = ix.literal(TOAST);
    let mut dialogs = loaders.iter().copied().collect::<Vec<_>>();
@@ -381,4 +475,46 @@ fn opens_channel(ix: &Index<'_>, start: usize, dialog: Reg) -> bool {
       matches!(step.op, Op::Offset { reg, base, offset } if reg == dialog && base == dialog && offset > 0)
    });
    reads_ptr && offsets_dialog
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+   use crate::index::{
+      op,
+      test_image::{
+         BASE,
+         image,
+      },
+   };
+
+   #[test]
+   fn the_sending_tasks_switch_is_told_by_its_two_flags_and_its_channel() {
+      let found = |first: u8, unset: u8, id: u8, call: u8| {
+         let code = [
+            &[0x8A, 0x83, 0xF9, 5, 0, 0][..], // mov al, [rbx + 0x5F9]
+            &[0x84, 0x83, first, 5, 0, 0],    // test [rbx + first], al
+            &[0x0F, 0x84, 0x19, 0, 0, 0],     // je over
+            &[0x83, 0xBB, 0x20, 6, 0, 0, 1],  // cmp dword ptr [rbx + 0x620], 1
+            &[0x0F, 0x85, unset, 0, 0, 0],    // jne over
+            &[0x48, 0x8B, 0xB3, id, 6, 0, 0], // mov rsi, [rbx + id]
+            &[call, 0, 0, 0, 0],              // call over
+            &[0xC3],                          // over: ret
+         ]
+         .concat();
+         let end = BASE + code.len();
+         let image = image(Format::Elf, code);
+         let isa = Isa::X86_64 { win64: false };
+         jumps_over_switch(
+            &Index::new(&image, isa),
+            &op::decode(&image, isa, BASE, end),
+         )
+      };
+      assert_eq!(found(0xF8, 0x0C, 0x28, 0xE8), [BASE + 12]);
+      assert_eq!(found(0xF0, 0x0C, 0x28, 0xE8), [0; 0], "flags apart");
+      assert_eq!(found(0xF8, 0x07, 0x28, 0xE8), [0; 0], "two ways on");
+      assert_eq!(found(0xF8, 0x0C, 0x30, 0xE8), [0; 0], "another field");
+      // mov eax, 0
+      assert_eq!(found(0xF8, 0x0C, 0x28, 0xB8), [0; 0], "no call");
+   }
 }

@@ -14,8 +14,20 @@
 //!
 //! which steps the spring kept under `id` and copies it to `out`. Presence
 //! takes a leaving layer down once `out` says its spring finished.
+//!
+//! The veil behind a card is Mana's modal host's own, shared with the dialogs,
+//! where the window has one. Its spring takes another way than `animate`, and
+//! the layer host passes its value to the function drawing the card
+//! ([`settings_veil`]).
 
-use iced_x86::Mnemonic;
+use iced_x86::{
+   Decoder,
+   DecoderOptions,
+   Mnemonic,
+   OpKind,
+   Register,
+};
+use phoenix_hook::image::Format;
 
 use crate::{
    Found,
@@ -26,6 +38,7 @@ use crate::{
       Native,
       Op,
       Step,
+      Value,
       flow::{
          self,
          Val,
@@ -34,6 +47,7 @@ use crate::{
    },
    locate::{
       framed_steps,
+      memory_operand,
       regs_of,
       stack_arity,
    },
@@ -103,6 +117,107 @@ pub fn layer_fade(ix: &Index<'_>) -> Found<LayerFade> {
       value,
       finished,
       names,
+   })
+}
+
+/// The function that settles the card a layer sits on, for Linux x64, the one
+/// system it was looked at on.
+///
+/// ```text
+/// card(out, &layer, open, instant, window, cx, veil) -> out
+/// ```
+///
+/// `veil`, a float in `xmm0`, is how much of the shared veil shows, which it
+/// hands on at `out + 4`. A closed card stays up while any of the veil does,
+/// however still its own spring is. The layer host calls it with the settings
+/// open and once more for when they close, and nothing else does, so a dialog's
+/// veil never comes through here. None on the older builds without a card,
+/// which have no veil either.
+pub fn settings_veil(ix: &Index<'_>) -> Found<Option<usize>> {
+   if (ix.isa, ix.image.format) != (Isa::X86_64 { win64: false }, Format::Elf) {
+      return Err("the settings veil was looked for on Linux x64 alone".to_owned());
+   }
+   if ix.text(CARD[0]).is_empty() {
+      return Ok(None);
+   }
+   let (_, card) = named(ix, CARD[0])?;
+   let (_, host) = named(ix, PAGES)?;
+   if card
+      .callers()
+      .iter()
+      .any(|caller| caller.start != host.start)
+   {
+      return Err("more than the layer host draws the settings card".to_owned());
+   }
+   let steps = framed_steps(&host);
+   let regs = regs_of(ix, &steps);
+   let open = ix.isa.arg(2).ok_or("no third argument register")?;
+   let mut asked = steps
+      .iter()
+      .zip(&regs)
+      .filter(|(step, _)| step.op == Op::Call(card.start))
+      .map(|(_, regs)| imm_of(Value::Reg(open), regs))
+      .collect::<Vec<_>>();
+   asked.sort_unstable();
+   if asked != [Some(0), Some(1)] {
+      return Err(format!("the layer host asks for its card with {asked:?}"));
+   }
+   if stack_arity(ix, &card).is_some() || !hands_on_veil(ix, &card.steps()) {
+      return Err(format!("the card at {:#x} takes no veil", card.start));
+   }
+   Ok(Some(card.start))
+}
+
+/// Whether `steps` save `xmm0` as it came in and store it at `out + 4`.
+fn hands_on_veil(ix: &Index<'_>, steps: &[Step]) -> bool {
+   let insns = steps
+      .iter()
+      .filter_map(|step| ix.image.read(step.at, usize::from(step.len)))
+      .map(|code| Decoder::new(64, code, DecoderOptions::NONE).decode())
+      .collect::<Vec<_>>();
+   let Some(first) = insns
+      .iter()
+      .position(|insn| (0..insn.op_count()).any(|op| insn.op_register(op) == Register::XMM0))
+   else {
+      return false;
+   };
+   let into_memory = |insn: &iced_x86::Instruction| {
+      (insn.op0_kind() == OpKind::Memory && insn.op1_kind() == OpKind::Register)
+         .then(|| memory_operand(insn))?
+   };
+   let Some((frame, slot, _)) =
+      into_memory(&insns[first]).filter(|&(base, ..)| base == ix.isa.sp())
+   else {
+      return false;
+   };
+   if steps[..first]
+      .iter()
+      .any(|step| matches!(step.op, Op::Call(_)))
+   {
+      return false;
+   }
+   let Some(out) = steps.iter().find_map(|step| {
+      match step.op {
+         Op::Move { dst, src } if Some(src) == ix.isa.arg(0) => Some(dst),
+         _ => None,
+      }
+   }) else {
+      return false;
+   };
+   let mut veil = Register::None;
+   insns[first + 1..].iter().any(|insn| {
+      if let Some(to) = into_memory(insn) {
+         return to == (out, 4, 4) && insn.op1_register() == veil;
+      }
+      if insn.op0_kind() == OpKind::Register {
+         let from = memory_operand(insn).map(|(base, offset, _)| (base, offset));
+         if from == Some((frame, slot)) {
+            veil = insn.op0_register();
+         } else if insn.op0_register() == veil {
+            veil = Register::None;
+         }
+      }
+      false
    })
 }
 
@@ -288,4 +403,41 @@ fn a_bool_is_turned_around_by_its_own_register_alone() {
       let turned = |at: usize| flips(ix, &steps[at], 8);
       assert_eq!([turned(0), turned(1), turned(2)], [true, false, false]);
    });
+}
+
+#[test]
+fn a_card_hands_on_the_veil_it_was_called_with() {
+   use crate::index::{
+      op,
+      test_image::{
+         BASE,
+         image,
+      },
+   };
+
+   const SAVE: [u8; 5] = [0x0F, 0x29, 0x44, 0x24, 0x10]; // movaps [rsp + 0x10], xmm0
+
+   let hands_on = |save: [u8; 5], reload: u8, at: u8| {
+      let code = [
+         &save[..],
+         &[0x48, 0x89, 0xFB],               // mov rbx, rdi
+         &[0x0F, 0x57, 0xC0],               // xorps xmm0, xmm0
+         &[0x0F, 0x28, 0x54, 0x24, reload], // movaps xmm2, [rsp + reload]
+         &[0xF3, 0x0F, 0x11, 0x53, at],     // movss [rbx + at], xmm2
+         &[0xC3],
+      ]
+      .concat();
+      let end = BASE + code.len();
+      let image = image(Format::Elf, code);
+      let isa = Isa::X86_64 { win64: false };
+      hands_on_veil(
+         &Index::new(&image, isa),
+         &op::decode(&image, isa, BASE, end),
+      )
+   };
+   assert!(hands_on(SAVE, 0x10, 4));
+   assert!(!hands_on(SAVE, 0x20, 4), "another float");
+   assert!(!hands_on(SAVE, 0x10, 8), "another field");
+   let load = [0x0F, 0x28, 0x44, 0x24, 0x10]; // movaps xmm0, [rsp + 0x10]
+   assert!(!hands_on(load, 0x10, 4), "set here");
 }

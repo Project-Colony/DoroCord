@@ -2627,7 +2627,7 @@ fn run_action(action: ModalAction, app: *mut c_void) {
       ModalAction::Switch(_) | ModalAction::Select(_) | ModalAction::Thumb(_) => {},
       ModalAction::CopyCode => {
          if let Some(code) = read_field(app, FieldSlot::Code) {
-            match phoenix_ui_desktop::copy(&code) {
+            match crate::clipboard::copy(&code) {
                Ok(()) => phoenix_ui_desktop::toast("Copied plugin source"),
                Err(err) => phoenix_ui_desktop::toast(&format!("Copy failed: {err}")),
             }

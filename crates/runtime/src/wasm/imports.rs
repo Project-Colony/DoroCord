@@ -140,6 +140,8 @@ use crate::{
       },
       picks::PickHook,
       session::{
+         DELETE_WAIT,
+         LOCK_WAIT,
          Session,
          detach,
          exec,
@@ -1118,6 +1120,11 @@ pub fn before(event: EventId, name: &str, json: &str) -> Rewritten {
       return Rewritten::Kept(None);
    };
    let hooks = hooks_for(event, true, &parsed);
+   let wait = if name.starts_with("MESSAGE_DELETE") {
+      DELETE_WAIT
+   } else {
+      LOCK_WAIT
+   };
    let mut current = Doc::shared(parsed);
    let mut accepted = None::<String>;
    let mut vouched = Vouched::default();
@@ -1134,7 +1141,7 @@ pub fn before(event: EventId, name: &str, json: &str) -> Rewritten {
       }
       lock(&current).changed = false;
       let lease = Lease::new(&current, true);
-      let verdict = session.blocking(name, async |accessor, exports| {
+      let verdict = session.blocking_or_busy(Some(wait), name, async |accessor, exports| {
          let Some(handler) = exports.rewrite.as_ref() else {
             return Ok(Verdict::Keep);
          };
@@ -1150,6 +1157,7 @@ pub fn before(event: EventId, name: &str, json: &str) -> Rewritten {
          accessor.with(|mut access| access.get().table.delete(payload))?;
          verdict
       });
+      let verdict = verdict.ok().flatten();
       lease.end();
       if matches!(verdict, Some(Verdict::Drop)) {
          return Rewritten::Dropped;

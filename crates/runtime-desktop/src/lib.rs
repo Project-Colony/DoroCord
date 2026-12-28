@@ -18,6 +18,7 @@ mod channel_gate;
 mod channels;
 #[cfg(x86_desktop)] mod char_count;
 mod clients;
+mod clipboard;
 mod codecs;
 mod commands;
 mod completions;
@@ -596,6 +597,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    modal::install_redraw(&ix);
    #[cfg(any(x86_desktop, target_os = "macos"))]
    feature("targeted_redraw", || redraw::install(&image, &ix));
+   #[cfg(all(target_os = "linux", x86_desktop))]
+   clipboard::install(&ix);
    modal::install(&image, &ix);
    #[cfg(any(x86_desktop, target_os = "macos"))]
    feature("gpui_shortcuts", || gpui_shortcuts::install(&image, &ix));
@@ -1764,8 +1767,8 @@ impl Platform for Desktop {
                .then_some(())
                .ok_or_else(|| LookError::Failed("the loading screen isn't found".to_owned()))
          },
-         Look::DecorationSource { prefix, base } => {
-            decoration_source::set(id, prefix, base)
+         Look::DecorationSource { base } => {
+            decoration_source::set(id, base)
                .then_some(())
                .ok_or_else(|| LookError::Failed("Discord's picture fetch isn't found".to_owned()))
          },
@@ -1777,6 +1780,10 @@ impl Platform for Desktop {
       timestamps::release(id);
       loading_lines::release(id);
       decoration_source::release(id);
+   }
+
+   fn name_decoration(&self, look: u64, name: &str) -> bool {
+      decoration_source::name(look, name)
    }
 
    fn open_themes_folder(&self) -> Result<(), LookError> {
@@ -1833,8 +1840,10 @@ impl Platform for Desktop {
    }
 
    fn copy(&self, text: &str) -> Result<(), UiRefusal> {
-      phoenix_ui_desktop::copy(text).map_err(|err| {
+      clipboard::copy(text).map_err(|err| {
          log::warn!("copy: {err}");
+         // The plugin's `copy` returns nothing, so it says it copied.
+         phoenix_ui_desktop::toast(&format!("Nothing was copied: {err}"));
          UiRefusal::Failed
       })
    }

@@ -563,6 +563,56 @@ fn join(slot: *mut RawDiv) {
    });
 }
 
+/// The key of the search field's text, "Search Klipy" in English.
+#[cfg(x86_desktop)]
+const SEARCH_KEY: &[u8] = b"SEARCH_KLIPY";
+
+/// Names the provider picked in a plugin's select in the search field's text,
+/// which Discord has translated again on every draw.
+///
+/// # Safety
+///
+/// `key` holds `len` readable bytes, and `text` is what Discord's translate
+/// just made for it.
+#[cfg(x86_desktop)]
+pub unsafe fn name_provider(key: *const u8, len: usize, text: *mut gpui::SharedString) {
+   // SAFETY: the caller's `key` and `text`.
+   let made = unsafe {
+      if len != SEARCH_KEY.len() || std::slice::from_raw_parts(key, len) != SEARCH_KEY {
+         return;
+      }
+      gpui::shared_str(text)
+   };
+   let picked = lock(&BUTTONS)
+      .iter()
+      .find_map(|entry| entry.menu.iter().find(|row| row.on))
+      .map(|row| row.label.clone());
+   let Some(named) = made
+      .zip(picked)
+      .and_then(|(made, picked)| renamed(&made, &picked))
+   else {
+      return;
+   };
+   // SAFETY: the caller's `text`, whose owner drops the new one instead.
+   unsafe {
+      let made = text.replace(gpui::SharedString::from_str(&named));
+      crate::folds::release(&made);
+   }
+}
+
+/// `text` with `provider` where it names Klipy, `None` when it does not.
+#[cfg(any(x86_desktop, test))]
+fn renamed(text: &str, provider: &str) -> Option<String> {
+   const KLIPY: &str = "klipy";
+   // Discord's Spanish writes it "KLIPY".
+   let at = text.to_ascii_lowercase().find(KLIPY)?;
+   Some(format!(
+      "{}{provider}{}",
+      &text[..at],
+      &text[at + KLIPY.len()..]
+   ))
+}
+
 /// Replaces the div in `slot` with what `edit` makes of it.
 fn with_div(slot: *mut RawDiv, edit: impl FnOnce(RawDiv) -> RawDiv) {
    // The slot holds only Discord's own `Div`, smaller than `RawDiv` (0x88 of
@@ -655,4 +705,21 @@ unsafe fn select_changed(
          .spawn(move || phoenix_runtime::wasm::imports::menu_toggled(id, tag, true));
       accessories::invalidate_discord_windows();
    });
+}
+
+#[cfg(test)]
+mod tests {
+   use super::renamed;
+
+   #[test]
+   fn the_search_field_names_the_picked_provider() {
+      let named = |text| renamed(text, "Tenor");
+      assert_eq!(named("Search Klipy").as_deref(), Some("Search Tenor"));
+      assert_eq!(named("Buscar en KLIPY").as_deref(), Some("Buscar en Tenor"));
+      assert_eq!(
+         named("\u{641c}\u{7d22} Klipy").as_deref(),
+         Some("\u{641c}\u{7d22} Tenor")
+      );
+      assert_eq!(named("Search"), None);
+   }
 }

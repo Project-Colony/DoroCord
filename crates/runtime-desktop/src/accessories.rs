@@ -733,34 +733,61 @@ pub const fn argb_to_rgba(argb: u32) -> u32 {
    ((argb & 0x00FF_FFFF) << 8) | a
 }
 
+/// Redraws that share one run at most every `gap`, the first made right away.
+pub struct Throttle {
+   name:    &'static str,
+   gap:     Duration,
+   run:     fn(),
+   pending: AtomicBool,
+   worker:  OnceLock<mpsc::Sender<()>>,
+}
+
+impl Throttle {
+   /// `name` is the thread's, which `run` runs on.
+   pub const fn new(name: &'static str, gap: Duration, run: fn()) -> Self {
+      Self {
+         name,
+         gap,
+         run,
+         pending: AtomicBool::new(false),
+         worker: OnceLock::new(),
+      }
+   }
+
+   pub fn ask(&'static self) {
+      if self.pending.swap(true, Ordering::AcqRel) {
+         return;
+      }
+      let worker = self.worker.get_or_init(|| {
+         let (tx, rx) = mpsc::channel::<()>();
+         let _ = std::thread::Builder::new()
+            .name(self.name.to_owned())
+            .spawn(move || {
+               while rx.recv().is_ok() {
+                  self.pending.store(false, Ordering::Release);
+                  (self.run)();
+                  std::thread::sleep(self.gap);
+               }
+            });
+         tx
+      });
+      if worker.send(()).is_err() {
+         self.pending.store(false, Ordering::Release);
+         (self.run)();
+      }
+   }
+}
+
 /// Re-renders the Discord windows so changed decorations show. A forced
 /// redraw rebuilds every view on Discord's main thread, and decorations land
-/// in bursts (87 a second while a member list loads), so requests share one
-/// redraw at most every 100 ms, the first drawn right away.
+/// in bursts (87 a second while a member list loads).
 pub fn invalidate_discord_windows() {
-   const GAP: Duration = Duration::from_millis(100);
-   static PENDING: AtomicBool = AtomicBool::new(false);
-   static WORKER: OnceLock<mpsc::Sender<()>> = OnceLock::new();
-   if PENDING.swap(true, Ordering::AcqRel) {
-      return;
-   }
-   let worker = WORKER.get_or_init(|| {
-      let (tx, rx) = mpsc::channel::<()>();
-      let _ = std::thread::Builder::new()
-         .name("sunbird-redraw".to_owned())
-         .spawn(move || {
-            while rx.recv().is_ok() {
-               PENDING.store(false, Ordering::Release);
-               crate::modal::force_redraw();
-               std::thread::sleep(GAP);
-            }
-         });
-      tx
-   });
-   if worker.send(()).is_err() {
-      PENDING.store(false, Ordering::Release);
-      crate::modal::force_redraw();
-   }
+   static REDRAWS: Throttle = Throttle::new(
+      "sunbird-redraw",
+      Duration::from_millis(100),
+      crate::modal::force_redraw,
+   );
+   REDRAWS.ask();
 }
 
 pub fn redraw() {
@@ -1300,6 +1327,33 @@ unsafe extern "C" fn optimistic_delete_detour<const N: usize>(
 #[cfg(test)]
 mod tests {
    use super::*;
+
+   #[test]
+   fn redraws_asked_for_during_one_share_the_next() {
+      static RUNS: AtomicUsize = AtomicUsize::new(0);
+      static HOLD: AtomicBool = AtomicBool::new(true);
+      static REDRAWS: Throttle = Throttle::new("sunbird-test", Duration::ZERO, || {
+         RUNS.fetch_add(1, Ordering::Release);
+         while HOLD.load(Ordering::Acquire) {
+            std::thread::yield_now();
+         }
+      });
+      let wait_for = |runs| {
+         while RUNS.load(Ordering::Acquire) < runs {
+            std::thread::yield_now();
+         }
+      };
+      REDRAWS.ask();
+      wait_for(1);
+      for _ in 0..50 {
+         REDRAWS.ask();
+      }
+      HOLD.store(false, Ordering::Release);
+      wait_for(2);
+      REDRAWS.ask();
+      wait_for(3);
+      assert_eq!(RUNS.load(Ordering::Acquire), 3);
+   }
 
    #[test]
    fn message_pieces_keep_their_original_hits_and_styles() {

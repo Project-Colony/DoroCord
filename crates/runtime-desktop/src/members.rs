@@ -58,10 +58,18 @@ type NameChildFn = unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -
 
 #[derive(PartialEq, Eq)]
 enum CacheEntry {
-   Pending,
+   /// What was drawn last, shown until the worker draws it anew.
+   Pending(Vec<RenderedAccessory>),
    /// What JS plugins drew, shown while the worker asks wasm decorators.
    Partial(Vec<RenderedAccessory>),
    Ready(Vec<RenderedAccessory>),
+}
+
+impl CacheEntry {
+   fn shown(&self) -> &[RenderedAccessory] {
+      let (Self::Pending(items) | Self::Partial(items) | Self::Ready(items)) = self;
+      items
+   }
 }
 
 const MAX_CACHE_ENTRIES: usize = 8192;
@@ -88,6 +96,9 @@ impl Place {
                redraw::invalidate_or_fallback(&[Target::Members, Target::Dms, Target::Profiles]);
             } else {
                let _ = redraw::invalidate(&[Target::Dms, Target::Profiles]);
+               #[cfg(all(x86_desktop, target_os = "linux"))]
+               redraw::rebuild_rows();
+               #[cfg(not(all(x86_desktop, target_os = "linux")))]
                crate::accessories::invalidate_discord_windows();
             }
             #[cfg(not(any(x86_desktop, target_os = "macos")))]
@@ -185,6 +196,14 @@ impl Decorations {
       if self.active() {
          self.ensure_worker();
       }
+      // Redrawing the member list redraws all of Discord, and presences come
+      // for many people no row was drawn for or whose decoration stays.
+      if let (Some(id), Place::Members, true) = (id, self.place, self.active()) {
+         if self.draw_anew(id) {
+            let _ = self.ensure_worker().send(id);
+         }
+         return;
+      }
       if let Ok(mut map) = self.cache.write() {
          match id {
             Some(id) => map.remove(id),
@@ -192,6 +211,18 @@ impl Decorations {
          }
       }
       self.place.redraw();
+   }
+
+   /// Leaves `id` to the worker, still showing what was drawn last, so its row
+   /// is not bare meanwhile. False when nothing was drawn for it.
+   fn draw_anew(&self, id: u64) -> bool {
+      self.cache.write().is_ok_and(|mut map| {
+         let Some(shown) = map.get(id).map(|entry| entry.shown().to_vec()) else {
+            return false;
+         };
+         map.insert(id, CacheEntry::Pending(shown));
+         true
+      })
    }
 
    pub fn set_active_count(&'static self, count: usize) {
@@ -258,7 +289,7 @@ impl Decorations {
                      }
                      let Some((revision, partial)) = self.cache.read().ok().and_then(|map| {
                         let partial = match map.get(uid)? {
-                           CacheEntry::Pending => false,
+                           CacheEntry::Pending(_) => false,
                            CacheEntry::Partial(_) => true,
                            CacheEntry::Ready(_) => return None,
                         };
@@ -280,8 +311,7 @@ impl Decorations {
                               .map(|rendered| RenderedAccessory::from_wasm(&rendered, side)),
                         );
                      }
-                     let drawn = !items.is_empty();
-                     let published = self.cache.write().is_ok_and(|mut map| {
+                     let changed = self.cache.write().is_ok_and(|mut map| {
                         let mut items = match map.get(uid) {
                            Some(CacheEntry::Partial(js)) => {
                               js.iter().cloned().chain(items).collect()
@@ -289,10 +319,12 @@ impl Decorations {
                            _ => items,
                         };
                         items.sort_by_key(|a| a.priority);
-                        map.replace_at(uid, revision, CacheEntry::Ready(items))
-                           .is_some()
+                        let before = map.replace_at(uid, revision, CacheEntry::Ready(items));
+                        before.is_some_and(|before| {
+                           map.get(uid).map(CacheEntry::shown) != Some(before.shown())
+                        })
                      });
-                     if published && drawn {
+                     if changed {
                         drawn_since_flush += 1;
                         if drawn_since_flush >= FLUSH_EVERY {
                            drawn_since_flush = 0;
@@ -314,18 +346,14 @@ impl Decorations {
       if let Ok(map) = self.cache.read()
          && let Some(entry) = map.get(user_id)
       {
-         return match entry {
-            CacheEntry::Ready(items) | CacheEntry::Partial(items) if !items.is_empty() => {
-               Some(items.clone())
-            },
-            _ => None,
-         };
+         let shown = entry.shown();
+         return (!shown.is_empty()).then(|| shown.to_vec());
       }
       let queue = self.cache.write().is_ok_and(|mut map| {
          if map.contains_key(user_id) {
             return false;
          }
-         map.insert(user_id, CacheEntry::Pending);
+         map.insert(user_id, CacheEntry::Pending(Vec::new()));
          true
       });
       if !queue {
@@ -429,6 +457,10 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       && let Some(window) = row.window
    {
       install_member_capture(image, row.func, window);
+   }
+   #[cfg(all(x86_desktop, target_os = "linux"))]
+   if member.as_ref().is_ok_and(|row| row.window.is_none()) {
+      redraw::install_rebuild(ix);
    }
    #[cfg(x86_desktop)]
    if let Ok(MemberRow {
@@ -1277,5 +1309,27 @@ mod arm64 {
          decorate(row, user_id, DM_LEAD);
       }
       row
+   }
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn a_row_asked_for_anew_keeps_what_it_shows() {
+      static DRAWN: Decorations = Decorations::new(Place::Members);
+      let icon = RenderedAccessory {
+         text: "muted".to_owned(),
+         ..RenderedAccessory::default()
+      };
+      assert!(!DRAWN.draw_anew(1), "nobody drew 1 yet");
+      DRAWN
+         .cache
+         .write()
+         .unwrap()
+         .insert(1, CacheEntry::Ready(vec![icon.clone()]));
+      assert!(DRAWN.draw_anew(1));
+      assert_eq!(DRAWN.lookup(1), Some(vec![icon]));
    }
 }

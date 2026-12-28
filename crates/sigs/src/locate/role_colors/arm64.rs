@@ -50,7 +50,8 @@ const ARGS_REACH: usize = 12;
 /// Where markup keeps the styles and links of its text.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MentionRuns {
-   /// The chat layout and the painters, which all take `&Markup` first.
+   /// The chat layout, and on macOS the painters, which all take `&Markup` first
+   /// after their return slot.
    pub readers: Vec<usize>,
    /// Where markup keeps its runs' pointer, with their count 8 bytes on.
    pub runs:    isize,

@@ -199,7 +199,7 @@ pub(super) fn open_folder() {
 pub(super) fn export_list() {
    let copied = phoenix_runtime::plugin_list::export()
       .map_err(|err| err.to_string())
-      .and_then(|json| phoenix_ui_desktop::copy(&json).map_err(|err| err.to_string()));
+      .and_then(|json| crate::clipboard::copy(&json).map_err(|err| err.to_string()));
    match copied {
       Ok(()) => {
          phoenix_ui_desktop::toast(&format!(

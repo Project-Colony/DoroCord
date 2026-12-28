@@ -219,8 +219,8 @@ pub enum Tweak {
    /// Discord offers Listen Along on a free Spotify account.
    SpotifyFreeListenAlong,
    UnlockStreamQuality,
-   /// Wheel scrolling in the message and DM lists goes GPUI's line height per
-   /// line, as Settings does, in place of a fixed 53/3 px. Linux only.
+   /// Wheel scrolling in the message and DM lists grows with Discord's zoom
+   /// past 100%, in place of a fixed 53/3 px per line. Linux only.
    WheelLineHeight,
    /// A middle press scrolls the box under it toward the pointer until the
    /// next press, or until the button is let go after a drag. x86-64 and
@@ -1217,8 +1217,8 @@ pub enum Look {
    /// The loading screen shows one of `lines`, or with `keep` Discord's own
    /// half the time.
    LoadingLines { lines: Vec<String>, keep: bool },
-   /// Avatar decorations whose asset starts with `prefix` load from `base`.
-   DecorationSource { prefix: String, base: String },
+   /// The avatar decorations of [`Platform::name_decoration`] load from `base`.
+   DecorationSource { base: String },
 }
 
 /// A picker under the message box whose presses plugins take.
@@ -1832,6 +1832,12 @@ pub trait Platform: Sync {
    }
 
    fn drop_look(&self, _id: u64) {}
+
+   /// Has [`crate::decoration_number::of`] `name` stand for that picture of the
+   /// decoration source `look`. False when another source replaced it.
+   fn name_decoration(&self, _look: u64, _name: &str) -> bool {
+      false
+   }
 
    fn open_themes_folder(&self) -> Result<(), LookError> {
       Err(LookError::NotOnThisPlatform)

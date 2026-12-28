@@ -1,7 +1,8 @@
 //! User mentions in messages. Discord draws a role's mention in its color and
 //! a user's in none, so a user's mention style is handed over as a role's,
 //! and Discord works the text and pill out itself, keeping to the user's own
-//! role color setting.
+//! role color setting. The chat's own text on Linux looks its styles up
+//! elsewhere, see [`super::mention_runs`].
 
 use std::sync::OnceLock;
 
@@ -45,6 +46,8 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    }
 }
 
+/// Linux messages have [`super::mention_runs`].
+#[cfg(not(target_os = "linux"))]
 pub fn ready() -> bool {
    HOOK.get().is_some()
 }

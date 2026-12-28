@@ -79,6 +79,8 @@ pub trait DesktopOs {
 }
 
 #[cfg(target_os = "linux")] pub use linux::Linux as Os;
+#[cfg(all(target_os = "linux", x86_desktop))]
+pub use linux::on_x11;
 #[cfg(target_os = "macos")] pub use macos::Macos as Os;
 #[cfg(windows)] pub use windows::Windows as Os;
 
@@ -334,7 +336,10 @@ mod linux {
             Ordering,
          },
       },
-      time::Instant,
+      time::{
+         Duration,
+         Instant,
+      },
    };
 
    use phoenix_hook::{
@@ -396,6 +401,11 @@ mod linux {
    static WINDOWS: Mutex<Vec<Window>> = Mutex::new(Vec::new());
    static EPOCH: OnceLock<Instant> = OnceLock::new();
    static FORCE_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+   #[cfg(x86_desktop)]
+   pub fn on_x11() -> bool {
+      X11_SEEN.load(Ordering::Relaxed)
+   }
 
    thread_local! {
       /// Set by [`DesktopOs::frame_again`] during the frame running on this
@@ -490,6 +500,19 @@ mod linux {
       // SAFETY: `ping` is the `Ping`'s one word, its `Arc`, kept alive by
       // `remember`; pinging is calloop's cross-thread wake-up.
       unsafe { (frame.ping)(&raw const ping) };
+   }
+
+   fn request_wayland_frames() {
+      let Some(frame) = FRAME.get() else {
+         return;
+      };
+      let windows = WINDOWS
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .clone();
+      for window in windows {
+         request_frame(frame, window);
+      }
    }
 
    /// Builds clip pipelines without `vapostproc`, whose frames fail on some VA
@@ -908,22 +931,19 @@ mod linux {
 
       fn force_redraw(_update: Option<ForceUpdate>) {
          FORCE_UNTIL.store(now_ms() + FORCE_MS, Ordering::Release);
-         Self::request_frames();
+         request_wayland_frames();
          if X11_SEEN.load(Ordering::Relaxed) {
-            x11::expose();
+            x11::expose(Duration::ZERO);
          }
       }
 
+      /// On X11 a presented frame asks for no next one: GPUI stops its refresh
+      /// timer after a frame that leaves nothing to redraw, whatever
+      /// `needs_present` says. An `Expose` has it present the last scene.
       fn request_frames() {
-         let Some(frame) = FRAME.get() else {
-            return;
-         };
-         let windows = WINDOWS
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-         for window in windows {
-            request_frame(frame, window);
+         request_wayland_frames();
+         if X11_SEEN.load(Ordering::Relaxed) {
+            x11::expose(x11::KEEP_WINDOWS);
          }
       }
 
@@ -988,7 +1008,15 @@ mod linux {
             c_int,
             c_void,
          },
-         sync::OnceLock,
+         sync::{
+            Mutex,
+            OnceLock,
+            PoisonError,
+         },
+         time::{
+            Duration,
+            Instant,
+         },
       };
 
       type Connect = unsafe extern "C" fn(*const c_char, *mut c_int) -> *mut c_void;
@@ -1053,6 +1081,41 @@ mod linux {
       const WINDOW: u32 = 33;
       /// More windows than any screen holds means a reply was misread.
       const MOST: usize = 1 << 16;
+
+      /// How long an animation, which asks for a frame 60 times a second, goes
+      /// on with the windows found before: finding them asks the server about
+      /// every window it has.
+      pub const KEEP_WINDOWS: Duration = Duration::from_secs(1);
+
+      /// This process's windows and when they were found.
+      static OWN: Mutex<Known> = Mutex::new(Known {
+         at:      None,
+         windows: Vec::new(),
+      });
+
+      struct Known {
+         at:      Option<Instant>,
+         windows: Vec<u32>,
+      }
+
+      impl Known {
+         /// The windows found within `keep` before `now`, or what `find` finds.
+         fn get(
+            &mut self,
+            now: Instant,
+            keep: Duration,
+            find: impl FnOnce() -> Vec<u32>,
+         ) -> &[u32] {
+            if self
+               .at
+               .is_none_or(|at| now.saturating_duration_since(at) >= keep)
+            {
+               self.windows = find();
+               self.at = Some(now);
+            }
+            &self.windows
+         }
+      }
 
       static XCB: OnceLock<Option<Xcb>> = OnceLock::new();
       /// `None` once connecting failed, so it is not tried again.
@@ -1241,15 +1304,17 @@ mod linux {
             .collect()
       }
 
-      /// Sends each of this process's windows an `Expose`.
-      pub fn expose() {
+      /// Sends each of this process's windows an `Expose`, looking for the
+      /// windows again when they were found longer than `keep` ago.
+      pub fn expose(keep: Duration) {
          let Some(xcb) = xcb() else {
             return;
          };
          let Some(display) = DISPLAY.get_or_init(|| open(xcb)) else {
             return;
          };
-         for window in own_windows(xcb, display) {
+         let mut own = OWN.lock().unwrap_or_else(PoisonError::into_inner);
+         for &window in own.get(Instant::now(), keep, || own_windows(xcb, display)) {
             let mut event = [0_u8; 32];
             event[0] = EXPOSE;
             event[4..8].copy_from_slice(&window.to_ne_bytes());
@@ -1257,8 +1322,36 @@ mod linux {
             // this process.
             unsafe { (xcb.send_event)(display.conn, 0, window, 0, event.as_ptr()) };
          }
+         drop(own);
          // SAFETY: the live connection.
          unsafe { (xcb.flush)(display.conn) };
+      }
+
+      #[cfg(test)]
+      mod tests {
+         use super::*;
+
+         #[test]
+         fn an_animation_looks_for_its_windows_once_a_second() {
+            let mut known = Known {
+               at:      None,
+               windows: Vec::new(),
+            };
+            let start = Instant::now();
+            let frame = |n: u64| start + Duration::from_millis(16 * n);
+            let mut looks = 0;
+            for n in 0..63 {
+               let windows = known.get(frame(n), KEEP_WINDOWS, || {
+                  looks += 1;
+                  vec![7]
+               });
+               assert_eq!(windows, [7]);
+            }
+            assert_eq!(looks, 1);
+            assert_eq!(known.get(frame(63), KEEP_WINDOWS, || vec![7, 8]), [7, 8]);
+            // A forced redraw always looks, for a window opened since.
+            assert_eq!(known.get(frame(63), Duration::ZERO, || vec![9]), [9]);
+         }
       }
    }
 }

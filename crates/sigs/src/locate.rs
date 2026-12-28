@@ -1005,7 +1005,7 @@ pub const LOCATORS: &[Locator] = &[
    Locator {
       name:     "stay after forward",
       families: DESKTOP,
-      run:      |ix| forward::stay_after_forward(ix).map(|patch| format!("{patch:x?}")),
+      run:      |ix| forward::stay_after_forward(ix).map(|patches| format!("{patches:x?}")),
    },
    #[cfg(desktop_locators)]
    Locator {
@@ -1018,6 +1018,20 @@ pub const LOCATORS: &[Locator] = &[
             }
             role_colors::mention_style(ix).map(|found| format!("{found:x?}"))
          })
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "chat mentions",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa != (Isa::X86_64 { win64: false })
+            || ix.image.format != phoenix_hook::image::Format::Elf
+         {
+            return Ok("Linux x86-64 only".to_owned());
+         }
+         let style = role_colors::mention_style(ix)?;
+         role_colors::laid_out_runs(ix, &style).map(|found| format!("{found:x?}"))
       },
    },
    #[cfg(desktop_locators)]
@@ -1557,6 +1571,17 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "settings veil",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = layer_fade::settings_veil(ix).and_then(|card| {
+            card.map_or_else(|| Ok("no card".to_owned()), |card| hookable(ix, card))
+         });
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "loading lines",
       families: DESKTOP,
       run:      |ix| {
@@ -1653,6 +1678,22 @@ pub const LOCATORS: &[Locator] = &[
             Ok("arm64 not supported yet".to_owned())
          } else {
             selectable::copy_selection(ix).map(|copy| format!("{copy:#x}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "text copy",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf
+            && matches!(ix.isa, crate::index::Isa::X86_64 { win64: false })
+         {
+            selectable::copy_selection(ix)
+               .and_then(|selection| selectable::copy_text(ix, selection))
+               .map(|copy| format!("{copy:#x}"))
+         } else {
+            Ok("Linux x86-64 only".to_owned())
          }
       },
    },
@@ -1922,6 +1963,24 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "app-wide redraw",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf
+            && matches!(ix.isa, crate::index::Isa::X86_64 { win64: false })
+         {
+            // Only member rows no view of their own draws need it.
+            if rows::member_row(ix)?.window.is_some() {
+               return Ok("member rows are GPUI views".to_owned());
+            }
+            gpui::app_redraw(ix).map(|found| format!("{found:x?}"))
+         } else {
+            Ok("Linux x86-64 only".to_owned())
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "mana theme",
       families: DESKTOP,
       run:      |ix| {
@@ -2181,6 +2240,19 @@ pub const LOCATORS: &[Locator] = &[
          sounds::play(ix)
             .and_then(|play| hookable(ix, play))
             .map(|play| format!("play {play}"))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "ringtone volume",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa != (Isa::X86_64 { win64: false })
+            || ix.image.format != phoenix_hook::image::Format::Elf
+         {
+            return Ok("Linux x86-64 only".to_owned());
+         }
+         sounds::ringtone(ix).map(|found| format!("{found:x?}"))
       },
    },
    #[cfg(desktop_locators)]

@@ -1,8 +1,10 @@
-//! User mentions in messages on macOS. The current build looks a text
+//! User mentions in messages on macOS and Linux. The current build looks a text
 //! position's style up inline, so there is no one function to answer for a
 //! mention. A user's mention becomes a role's in the markup itself instead, as
-//! the chat layout or a painter is about to read it.
+//! the chat layout, or on macOS a painter, is about to read it.
 
+#[cfg(x86_desktop)]
+use std::sync::atomic::AtomicUsize;
 use std::sync::{
    OnceLock,
    atomic::{
@@ -12,13 +14,12 @@ use std::sync::{
    },
 };
 
-use phoenix_hook::{
-   arm64::{
-      self,
-      Regs,
-   },
-   image::Image,
+#[cfg(target_arch = "aarch64")]
+use phoenix_hook::arm64::{
+   self,
+   Regs,
 };
+use phoenix_hook::image::Image;
 use phoenix_runtime::RoleColorPlace;
 use phoenix_sigs::locate::role_colors::{
    self,
@@ -33,6 +34,7 @@ const MOST: usize = 16_384;
 
 struct Hook {
    found:    MentionRuns,
+   #[cfg(target_arch = "aarch64")]
    _readers: Vec<phoenix_hook::Observed>,
 }
 
@@ -40,6 +42,7 @@ static HOOK: OnceLock<Hook> = OnceLock::new();
 /// Whether a mention was ever colored, so markup may need putting back.
 static COLORED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(target_arch = "aarch64")]
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    let found = match crate::located::get("role_colors::mention_runs", || {
       role_colors::mention_runs(ix)
@@ -54,7 +57,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    for &reader in &found.readers {
       // SAFETY: the locator found each reader's entry, whose call the observer
       // leaves as it is.
-      match unsafe { arm64::observe(image, reader, reading, 0) } {
+      match unsafe { arm64::observe(image, reader, observed, 0) } {
          Ok(observed) => readers.push(observed),
          Err(err) => {
             log::warn!("role colors: mention hook failed: {err}");
@@ -72,11 +75,100 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    });
 }
 
+/// The chat layout's own code, which the shim goes on to.
+#[cfg(x86_desktop)]
+static LAYOUT: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(x86_desktop)]
+pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+   let found = match crate::located::get("role_colors::laid_out_runs", || {
+      let style = crate::located::get("role_colors::mention_style", || {
+         role_colors::mention_style(ix)
+      })?;
+      role_colors::laid_out_runs(ix, &style)
+   }) {
+      Ok(found) => found,
+      Err(err) => {
+         log::warn!("role colors: {err}, mentions in chat keep their color");
+         return;
+      },
+   };
+   let &[layout] = &found.readers[..] else {
+      return;
+   };
+   // SAFETY: runs before Discord's threads, and the shim leaves the layout's
+   // arguments as they are.
+   let hooked = unsafe {
+      crate::hook::<usize>(
+         image,
+         layout,
+         shim as *const () as usize,
+         "role colors: mentions in chat",
+      )
+   };
+   if let Some(original) = hooked {
+      LAYOUT.store(original, Ordering::Release);
+      let _ = HOOK.set(Hook { found });
+      log::info!("role colors: hooked mentions in chat @ {layout:#x}");
+   }
+}
+
+/// Has [`reading`] see the markup, the layout's second argument, with every
+/// argument register kept for the layout.
+#[cfg(x86_desktop)]
+#[unsafe(naked)]
+extern "C" fn shim() {
+   core::arch::naked_asm!(
+      "push rdi",
+      "push rsi",
+      "push rdx",
+      "push rcx",
+      "push r8",
+      "push r9",
+      "sub rsp, 136",
+      "movaps [rsp], xmm0",
+      "movaps [rsp + 16], xmm1",
+      "movaps [rsp + 32], xmm2",
+      "movaps [rsp + 48], xmm3",
+      "movaps [rsp + 64], xmm4",
+      "movaps [rsp + 80], xmm5",
+      "movaps [rsp + 96], xmm6",
+      "movaps [rsp + 112], xmm7",
+      "mov rdi, rsi",
+      "call {reading}",
+      "movaps xmm0, [rsp]",
+      "movaps xmm1, [rsp + 16]",
+      "movaps xmm2, [rsp + 32]",
+      "movaps xmm3, [rsp + 48]",
+      "movaps xmm4, [rsp + 64]",
+      "movaps xmm5, [rsp + 80]",
+      "movaps xmm6, [rsp + 96]",
+      "movaps xmm7, [rsp + 112]",
+      "add rsp, 136",
+      "pop r9",
+      "pop r8",
+      "pop rcx",
+      "pop rdx",
+      "pop rsi",
+      "pop rdi",
+      "jmp qword ptr [rip + {layout}]",
+      reading = sym reading,
+      layout = sym LAYOUT,
+   );
+}
+
 pub fn ready() -> bool {
    HOOK.get().is_some()
 }
 
-extern "C" fn reading(_: usize, regs: &Regs) {
+#[cfg(target_arch = "aarch64")]
+extern "C" fn observed(_: usize, regs: &Regs) {
+   if let Ok(markup) = usize::try_from(regs.x[0]) {
+      reading(markup);
+   }
+}
+
+extern "C" fn reading(markup: usize) {
    let Some(hook) = HOOK.get() else {
       return;
    };
@@ -84,7 +176,12 @@ extern "C" fn reading(_: usize, regs: &Regs) {
    if !shown && !COLORED.load(Ordering::Acquire) {
       return;
    }
+   #[cfg(target_arch = "aarch64")]
    let message = crate::accessories::current_rendering_message_id();
+   // Linux lays a message's text out as an element of its row, after the row's
+   // render has returned.
+   #[cfg(x86_desktop)]
+   let message = crate::accessories::last_rendered_message_id();
    if shown && message == 0 {
       return;
    }
@@ -94,11 +191,8 @@ extern "C" fn reading(_: usize, regs: &Regs) {
          .flatten()
          .map(|color| super::mention(color, message))
    };
-   let Ok(markup) = usize::try_from(regs.x[0]) else {
-      return;
-   };
-   // SAFETY: the locator found that every reader takes live markup first, and
-   // where markup keeps its runs and links.
+   // SAFETY: the locator found that every reader takes live markup, and where
+   // markup keeps its runs and links.
    unsafe {
       recolor(
          &hook.found,
@@ -213,6 +307,34 @@ mod tests {
       kind:    16,
       user:    6,
    };
+
+   #[cfg(x86_desktop)]
+   #[test]
+   #[expect(clippy::many_single_char_names, reason = "one per register")]
+   fn the_shim_hands_every_argument_on() {
+      type Layout = extern "C" fn(u64, u64, u64, u64, u64, u64, u64, f64, f64) -> f64;
+      extern "C" fn layout(
+         a: u64,
+         b: u64,
+         c: u64,
+         d: u64,
+         e: u64,
+         f: u64,
+         stacked: u64,
+         x: f64,
+         y: f64,
+      ) -> f64 {
+         assert_eq!([a, b, c, d, e, f, stacked], [1, 2, 3, 4, 5, 6, 7]);
+         x - y
+      }
+      LAYOUT.store(layout as *const () as usize, Ordering::Release);
+      // SAFETY: the shim takes what the layout it goes on to takes.
+      let shim = unsafe { std::mem::transmute::<*const (), Layout>(shim as *const ()) };
+      assert_eq!(
+         shim(1, 2, 3, 4, 5, 6, 7, 0.75, 0.5).to_bits(),
+         0.25_f64.to_bits()
+      );
+   }
 
    #[test]
    fn user_mentions_become_role_mentions_and_back() {

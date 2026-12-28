@@ -301,6 +301,9 @@ pub static KEYSTROKE_DISPATCH: Locator<gpui::KeystrokeDispatch> =
 #[cfg(all(target_os = "linux", x86_desktop))]
 pub static LINUX_EVENT_LOOP: Locator<gpui::LinuxEventLoop> =
    Locator::new("gpui::linux_event_loop", |ix| gpui::linux_event_loop(ix));
+#[cfg(all(target_os = "linux", x86_desktop))]
+pub static APP_REDRAW: Locator<gpui::AppRedraw> =
+   Locator::new("gpui::app_redraw", |ix| gpui::app_redraw(ix));
 pub static TEXT_FIELDS: Locator<TextFields> =
    Locator::new("fields::text_fields", |ix| fields::text_fields(ix));
 pub static ANIMATION_FRAME: Locator<usize> =
@@ -491,6 +494,11 @@ pub static SELECTABLE: Locator<Selectable> =
    Locator::new("selectable::selectable", |ix| selectable::selectable(ix));
 pub static SELECTION_COPY: Locator<usize> =
    Locator::new("selectable::copy_selection", |ix| selectable::copy_selection(ix));
+#[cfg(all(target_os = "linux", x86_desktop))]
+pub static TEXT_COPY: Locator<usize> =
+   Locator::new("selectable::copy_text", |ix| {
+      selectable::copy_text(ix, SELECTION_COPY.get(ix)?)
+   });
 pub static RAIL_LIST: Locator<List> = Locator::new("rail::list", |ix| rail::list(ix));
 pub static RAIL_ITEM: Locator<usize> = Locator::new("rail::item", |ix| rail::item(ix));
 pub static RAIL_FOLDERS: Locator<rail::Folders> =
@@ -684,6 +692,8 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       &UNREAD_BADGE,
       &SELECTABLE,
       &SELECTION_COPY,
+      #[cfg(all(target_os = "linux", x86_desktop))]
+      &TEXT_COPY,
       &RAIL_ITEM,
       &RAIL_FOLDERS,
       &DISMISS_STACK,

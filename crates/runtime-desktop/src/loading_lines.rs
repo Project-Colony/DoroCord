@@ -3,7 +3,8 @@
 //! The screen has its line translated again on every draw, so the hooks on the
 //! translates ([`phoenix_sigs::locate::loading_lines`]) answer with one of the
 //! plugin's lines when the key is a loading line's. Every other text goes on to
-//! Discord as it came.
+//! Discord as it came, but for the GIF picker's search field
+//! ([`crate::gif_picker`]).
 
 use std::{
    collections::hash_map::RandomState,
@@ -128,7 +129,9 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       Err(err) => {
          crate::health::missed(
             crate::health::LINUX_X64,
-            &format!("loading lines: {err}, the loading screen keeps Discord's"),
+            &format!(
+               "loading lines: {err}, the loading screen and the GIF search field keep Discord's"
+            ),
          );
          return;
       },
@@ -234,8 +237,13 @@ unsafe extern "C" fn translate(
       unsafe { out.write(text) };
       return out;
    }
-   // SAFETY: the call's own arguments.
-   unsafe { TRANSLATE.wait()(out, key, len, hash, default) }
+   // SAFETY: the call's own arguments, then its own key and the text it made.
+   unsafe {
+      let made = TRANSLATE.wait()(out, key, len, hash, default);
+      #[cfg(x86_desktop)]
+      crate::gif_picker::name_provider(key, len, out);
+      made
+   }
 }
 
 /// # Safety

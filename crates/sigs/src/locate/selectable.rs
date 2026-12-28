@@ -16,6 +16,7 @@ use iced_x86::{
    OpKind,
    Register,
 };
+use phoenix_hook::image::Format;
 
 use crate::{
    Found,
@@ -34,12 +35,15 @@ use crate::{
       },
    },
    layout,
-   locate::abi::{
-      Abi,
-      Arg::{
-         Ptr,
-         Scalar,
+   locate::{
+      abi::{
+         Abi,
+         Arg::{
+            Ptr,
+            Scalar,
+         },
       },
+      regs_of,
    },
 };
 
@@ -224,6 +228,93 @@ pub fn copy_selection(ix: &Index<'_>) -> Found<usize> {
       })
       .one("selection copy")
       .map(|copy| copy.start)
+}
+
+/// `fn(text: &String, _, _, cx: &mut App)`, a click listener of Discord's that
+/// copies the text it holds.
+///
+/// It clones that text, hands the copy to the platform's clipboard, and leaves
+/// the write running, which logs a failure. The event and the window between
+/// them stay unread.
+///
+/// The clipboard write is what `selection`, found by [`copy_selection`], calls
+/// once it has the selection's text. Discord has several listeners alike, and
+/// any of them does.
+pub fn copy_text(ix: &Index<'_>, selection: usize) -> Found<usize> {
+   if ix.image.format != Format::Elf || !matches!(ix.isa, Isa::X86_64 { win64: false }) {
+      return Err("requires Linux x86-64".to_owned());
+   }
+   let write = ix.func(selection)?.call(1)?.start;
+   let args = [arg(ix, 0)?, arg(ix, 1)?, arg(ix, 2)?, arg(ix, 3)?];
+   write_listener(ix, write, args)
+      .ok_or_else(|| format!("no listener only copies through {write:#x}"))
+}
+
+/// The first function making [`copy_text`]'s four calls and doing nothing else.
+fn write_listener(ix: &Index<'_>, clipboard: usize, args: [Reg; 4]) -> Option<usize> {
+   let [text, second, third, app] = args;
+   let on_stack = |val: Val| matches!(val, Val::Stack(_)).then_some(val);
+   let copies = |func: &Func<'_>| {
+      let steps = func.steps();
+      if steps
+         .iter()
+         .any(|step| matches!(step.op, Op::Jump(_) | Op::Branch(_)) || flow::jumps_away(step))
+      {
+         return None;
+      }
+      let calls = (0..steps.len())
+         .filter(|&at| flow::calls(&steps[at]))
+         .collect::<Vec<_>>();
+      let &[cloned, item, written, detached] = &calls[..] else {
+         return None;
+      };
+      let regs = regs_of(ix, &steps);
+      let reg = |at: usize, reg: Reg| regs[at][usize::from(reg)];
+      let held = args.map(|entry| holders(ix.isa, &steps, entry));
+      let holds = |at: usize, reg: Reg, entry: usize| held[entry][at] & 1 << reg != 0;
+      // The text is cloned from its pointer and length, so its capacity and
+      // its owner don't matter.
+      let Op::Call(clone) = steps[cloned].op else {
+         return None;
+      };
+      let mut fields = Vec::new();
+      flow::follow(ix.isa, &ix.func(clone).ok()?.steps(), second, |step, holds| {
+         if flow::base(step.op).is_some_and(holds) {
+            fields.push(match step.op {
+               Op::Load { offset, size: 8, .. } => offset,
+               _ => -1,
+            });
+         }
+      });
+      fields.sort_unstable();
+      let string = on_stack(reg(cloned, text))?;
+      let entry = on_stack(reg(item, text))?;
+      let task = on_stack(reg(written, text))?;
+      // The clone takes two arguments, so what the third still holds then is
+      // left over.
+      let untouched = |entry: usize| {
+         steps.iter().enumerate().all(|(at, step)| {
+            let passed = if at == cloned { &args[..2] } else { &args[..] };
+            flow::base(step.op).is_none_or(|base| !holds(at, base, entry))
+               && (!flow::calls(step) || passed.iter().all(|&arg| !holds(at, arg, entry)))
+         })
+      };
+      (fields == [8, 16]
+         && holds(cloned, second, 0)
+         && flow::dereferenced(ix.isa, &steps, text).is_none()
+         && reg(item, second) == string
+         && steps[written].op == Op::Call(clipboard)
+         && holds(written, second, 3)
+         && reg(written, third) == entry
+         && reg(detached, text) == task
+         && holds(detached, second, 3)
+         && matches!(reg(detached, third), Val::Addr(at) if ix.location_at(at).is_some())
+         && flow::dereferenced(ix.isa, &steps, app).is_none()
+         && untouched(1)
+         && untouched(2))
+      .then_some(func.start)
+   };
+   ix.funcs(ix.call_sites(clipboard)).iter().find_map(copies)
 }
 
 fn arg(ix: &Index<'_>, index: usize) -> Found<Reg> {
