@@ -676,6 +676,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "relationship-notifier"
+version = "1.0.0"
+dependencies = [
+ "sunbird-sdk",
+]
+
+[[package]]
 name = "reverse-image-search"
 version = "1.0.0"
 dependencies = [

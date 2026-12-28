@@ -76,6 +76,7 @@ members  = [
   "quick-delete",
   "quick-mention",
   "read-all",
+  "relationship-notifier",
   "reverse-image-search",
   "role-color-everywhere",
   "scroll-speed-fix",
