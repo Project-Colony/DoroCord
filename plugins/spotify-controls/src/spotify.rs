@@ -6,7 +6,10 @@ use std::cell::RefCell;
 use crate::{
    FromJson,
    sunbird::plugin::{
-      discord::get,
+      discord::{
+         RequestError,
+         get,
+      },
       host::{
          current_user,
          now,
@@ -27,6 +30,8 @@ const RETRY_MS: u32 = 30_000;
 /// Why Spotify did not do as asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
+   /// Discord started a moment ago: its account or session is not known yet.
+   SignedOut,
    NotLinked,
    Offline,
    /// Spotify takes player commands from Premium accounts alone.
@@ -40,6 +45,7 @@ pub enum Trouble {
 impl Trouble {
    pub fn text(self) -> String {
       match self {
+         Self::SignedOut => "Discord isn't signed in yet".to_owned(),
          Self::NotLinked => {
             "Link your Spotify account under Connections in Discord's settings first".to_owned()
          },
@@ -238,7 +244,12 @@ pub fn forget() {
 }
 
 async fn asked(path: String) -> Result<String, Trouble> {
-   let response = get(path).await.map_err(|_| Trouble::Offline)?;
+   let response = get(path).await.map_err(|err| {
+      match err {
+         RequestError::NoSessionYet => Trouble::SignedOut,
+         _ => Trouble::Offline,
+      }
+   })?;
    match response.status {
       200 => Ok(response.body),
       // Discord could not renew it: the link is gone or was revoked.
@@ -256,7 +267,7 @@ async fn renewed(id: &str) -> Result<String, Trouble> {
 /// The token in memory, else the one Discord has, `stale` being one Spotify
 /// refused.
 async fn token(stale: Option<&str>) -> Result<String, Trouble> {
-   let user = current_user().ok_or(Trouble::Offline)?;
+   let user = current_user().ok_or(Trouble::SignedOut)?;
    let known = LINK
       .with_borrow(Clone::clone)
       .filter(|link| link.user == user);

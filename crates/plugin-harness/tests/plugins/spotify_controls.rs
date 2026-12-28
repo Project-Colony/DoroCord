@@ -130,6 +130,17 @@ scenario!(shows_what_plays_above_the_account, |app| {
    );
 });
 
+scenario!(shows_what_plays_as_soon_as_the_account_is_known, |app| {
+   // The plugin started, and asked once, before Discord had a session.
+   app.reply_with(
+      connections(),
+      200,
+      &json!([{ "type": "spotify", "id": "me", "access_token": "first" }]),
+   );
+   app.web(PLAYER, 200, &song(true));
+   app.wait_until("the player shows", |app| app.panel().is_some());
+});
+
 scenario!(names_neither_itself_nor_dorocord_to_spotify, |app| {
    link(app, &song(true));
    app.press_panel("Next");

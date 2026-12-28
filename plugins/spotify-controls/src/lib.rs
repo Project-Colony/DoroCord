@@ -78,6 +78,8 @@ use crate::spotify::{
 /// How often Spotify is asked while it plays, and while it does not.
 const PLAYING_MS: u32 = 15_000;
 const QUIET_MS: u32 = 30_000;
+/// How often to look for the account while Discord starts.
+const SIGN_IN_MS: u32 = 1000;
 /// How often Discord is asked again for a linked account without one.
 const UNLINKED_MS: u32 = 300_000;
 /// How long Spotify takes to report what it was just told.
@@ -307,6 +309,7 @@ async fn run(turn: u32) {
             })
          },
          Err(Trouble::Wait(ms)) => ms.max(1000),
+         Err(Trouble::SignedOut) => SIGN_IN_MS,
          Err(Trouble::NotLinked) => UNLINKED_MS,
          Err(_) => QUIET_MS,
       };
@@ -613,7 +616,7 @@ struct SpotifyControls;
                  send a link to what you are playing. Asks api.spotify.com with the Spotify account \
                  linked to your Discord. The buttons need Spotify Premium. A paused player goes away \
                  after 5 minutes (Desktop)",
-   version: "0.1.1",
+   version: "0.1.2",
    // The first loader with the open-image WIT function.
    min_sunbird: "2026.12.20.1607",
    author: "MotherSphere, based on Vencord's SpotifyControls by Ven, afn, KraXen72, Av32000 and \
