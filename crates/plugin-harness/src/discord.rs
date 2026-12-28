@@ -110,6 +110,8 @@ pub struct Discord {
    language:  String,
    /// Messages Phoenix has flushed to SQLite, independent of gateway delivery.
    pub(crate) cached: BTreeMap<String, Vec<u8>>,
+   /// Rows a scenario wrote itself, over the ones the rest of this makes.
+   pub(crate) written: Vec<(Table, String, Vec<u8>)>,
    /// A message to save just after the next snapshot for a message query.
    pub(crate) late_message: Option<(String, Vec<u8>)>,
    last_said: u64,
@@ -505,6 +507,9 @@ impl Discord {
          }
       }
       rows.extend(self.state_rows()?);
+      for (table, key, json) in &self.written {
+         rows.push(Row(*table, key.clone(), json.clone()));
+      }
       Ok(rows)
    }
 

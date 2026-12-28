@@ -211,7 +211,8 @@ impl Host {
       Self::Windows,
    ];
 
-   const fn desktop(self) -> bool {
+   #[must_use]
+   pub const fn desktop(self) -> bool {
       match self {
          Self::Linux | Self::Macos | Self::Windows => true,
          Self::Android | Self::Ios => false,
@@ -860,6 +861,13 @@ impl Platform for Recorder {
 
    fn front_account(&self) -> FrontAccount {
       self.with(|state| FrontAccount::User(state.front))
+   }
+
+   fn signed_in(&self) -> Vec<u64> {
+      self.with(|state| {
+         let other = state.parallel.then_some(state.front + 1);
+         std::iter::once(state.front).chain(other).collect()
+      })
    }
 
    fn only_account(&self, user: u64) -> bool {
