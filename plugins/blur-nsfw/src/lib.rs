@@ -1,13 +1,18 @@
 use std::{
    cell::RefCell,
-   collections::HashSet,
+   collections::{
+      HashMap,
+      HashSet,
+   },
 };
 
 use exports::sunbird::plugin::rewrite_handler;
 use sunbird::plugin::{
    discord::{
+      Endpoint,
       Interceptor,
       Method,
+      Pattern,
       Request,
       Route,
    },
@@ -26,6 +31,7 @@ use sunbird::plugin::{
       subscribe,
    },
    host::current_user,
+   json::Value,
    log::{
       Level,
       write,
@@ -78,6 +84,8 @@ enum Hook {
    GuildCreate,
    ChannelCreate,
    ChannelUpdate,
+   ThreadCreate,
+   ThreadList,
    ChannelMessagesGet,
    ChannelMessagesPost,
    ChannelPinsGet,
@@ -93,6 +101,9 @@ thread_local! {
 
 struct State {
    nsfw:    HashSet<u64>,
+   /// The channel each thread or forum post is in, since only that channel is
+   /// marked age-restricted.
+   threads: HashMap<u64, u64>,
    self_id: Option<u64>,
 }
 
@@ -100,6 +111,7 @@ impl State {
    fn new() -> State {
       State {
          nsfw:    HashSet::new(),
+         threads: HashMap::new(),
          self_id: None,
       }
    }
@@ -114,6 +126,19 @@ impl State {
          self.nsfw.remove(&id);
       }
    }
+
+   fn record_threads(&mut self, threads: &[Value]) {
+      for thread in threads {
+         let id = |key: &str| thread.get(key)?.unsigned();
+         if let (Some(thread), Some(channel)) = (id("id"), id("parent_id")) {
+            self.threads.insert(thread, channel);
+         }
+      }
+   }
+}
+
+fn items(json: &Value, key: &str) -> Vec<Value> {
+   json.get(key).map(|list| list.items()).unwrap_or_default()
 }
 
 fn ext_after_dot(url: &str, exts: &[&str]) -> bool {
@@ -306,8 +331,16 @@ fn apply(message: &Message) -> bool {
    let Some(channel) = message.channel() else {
       return false;
    };
-   if !STATE.with_borrow(|state| state.nsfw.contains(&channel)) {
+   let restricted = STATE.with_borrow(|state| {
+      let channel = state.threads.get(&channel).unwrap_or(&channel);
+      state.nsfw.contains(channel)
+   });
+   if !restricted {
       return false;
+   }
+   // An old thread is told only by the message it was started from.
+   if let Some(thread) = message.json().get("thread") {
+      STATE.with_borrow_mut(|state| state.record_threads(&[thread]));
    }
    let replied = message
       .referenced()
@@ -346,7 +379,7 @@ struct BlurNsfw;
 #[sunbird_sdk::plugin(
       grants: [rewrite, discord_write],
    description: "Blurs images, videos, and GIFs in NSFW channels until clicked",
-   version: "0.3.1",
+   version: "0.3.2",
    author: "toxin.zero",
    tags: Hook,
    settings: Options,
@@ -372,6 +405,13 @@ impl Plugin for BlurNsfw {
       // Mobile Phoenix never passes READY through the gateway, and the
       // channel cache read below covers it there.
       hooks.extend(subscribe(Hook::Ready.into(), Event::Ready.name(), all).ok());
+      for (hook, event) in [
+         (Hook::ThreadList, "INITIAL_GUILD"),
+         (Hook::ThreadList, "THREAD_LIST_SYNC"),
+         (Hook::ThreadCreate, "THREAD_CREATE"),
+      ] {
+         hooks.extend(subscribe(hook.into(), event, all).ok());
+      }
       HOOKS.set(hooks);
 
       let responses = vec![
@@ -394,6 +434,14 @@ impl Plugin for BlurNsfw {
          intercept_responses(Hook::MessagePatch.into(), &Route {
             method:   Some(Method::Patch),
             endpoint: Api::Message.into(),
+         }),
+         // A forum's older posts, which no event tells.
+         intercept_responses(Hook::ThreadList.into(), &Route {
+            method:   Some(Method::Get),
+            endpoint: Endpoint::Path(Pattern {
+               prefix: "/channels/".to_owned(),
+               suffix: Some("/threads/search".to_owned()),
+            }),
          }),
       ];
 
@@ -436,16 +484,45 @@ impl Plugin for BlurNsfw {
          },
          _ => {},
       }
+      let json = payload.json();
+      let threads = match tag {
+         Hook::Ready => {
+            items(&json, "guilds")
+               .iter()
+               .flat_map(|guild| items(guild, "threads"))
+               .collect()
+         },
+         Hook::GuildCreate | Hook::ThreadList => items(&json, "threads"),
+         Hook::ThreadCreate => vec![json],
+         _ => return,
+      };
+      STATE.with_borrow_mut(|state| state.record_threads(&threads));
    }
 
    async fn discord_rewrite_response(
-      _tag: Hook,
+      tag: Hook,
       _request: Request,
       status: u16,
       body: &Body,
    ) -> Option<sunbird::plugin::discord::Response> {
       if !(200..300).contains(&status) {
          return None;
+      }
+      if matches!(tag, Hook::ThreadList | Hook::Search) {
+         let json = body.json()?;
+         // `search/tabs` holds a result per tab, each with the threads of the
+         // messages it found.
+         let tabs = json
+            .get("tabs")
+            .map(|tabs| tabs.entries())
+            .unwrap_or_default();
+         let threads = tabs
+            .iter()
+            .map(|(_, tab)| tab)
+            .chain([&json])
+            .flat_map(|found| items(found, "threads"))
+            .collect::<Vec<_>>();
+         STATE.with_borrow_mut(|state| state.record_threads(&threads));
       }
       for message in body.messages() {
          apply(&message);
