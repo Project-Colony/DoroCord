@@ -8,14 +8,18 @@ use serde_json::json;
 
 const KEK: &str = "<:kek:555555555555555555>";
 
-/// Server 10 with emoji `kek` and server 11 with emoji `mem`, for an account
-/// without Nitro.
-fn servers(app: &App, threads: &[u64]) {
+fn without_nitro(app: &App) {
    app.cache_row(
       "meta",
       "me",
       &json!({"id": "1", "username": "me", "premium_type": 0}),
    );
+}
+
+/// Server 10 with emoji `kek` and server 11 with emoji `mem`, for an account
+/// without Nitro.
+fn servers(app: &App, threads: &[u64]) {
+   without_nitro(app);
    app.gateway_json(Event::ReadySupplemental, "{}");
    let threads = threads
       .iter()
@@ -73,4 +77,25 @@ scenario!(leaves_code_and_paths_alone, |app| {
       2,
       "{two}"
    );
+});
+
+// What a first login looks like: Discord has written no server to its cache.
+scenario!(knows_the_emojis_ready_brings, |app| {
+   without_nitro(app);
+   let channel = app.dm().open();
+   let ready = json!({
+      "user": {"id": "1", "username": "me", "premium_type": 0},
+      "guilds": [
+         {
+            "id": "10", "channels": [{"id": channel.id().to_string()}],
+            "emojis": [{"id": "555555555555555555", "name": "kek"}],
+         },
+         {"id": "11", "emojis": [{"id": "666666666666666666", "name": "mem"}]},
+      ],
+   });
+   app.gateway_json(Event::Ready, &ready.to_string());
+   app.gateway_json(Event::ReadySupplemental, "{}");
+   let linked = sent(app, "<:mem:666666666666666666>");
+   assert!(linked.contains("/emojis/666666666666666666."), "{linked}");
+   assert_eq!(sent(app, KEK), KEK);
 });

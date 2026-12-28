@@ -3,8 +3,9 @@
 //! same European Union Public Licence 1.2 as this repository.
 //!
 //! Changed from the upstream copy: the server of a thread is known, so its own
-//! emojis are not sent as links there, and code and paths like `std::mem::swap`
-//! are left as typed.
+//! emojis are not sent as links there, code and paths like `std::mem::swap`
+//! are left as typed, and the emojis and stickers READY brings are known at
+//! once.
 
 use std::{
    borrow::Cow,
@@ -297,7 +298,9 @@ struct Account {
 
 #[derive(sunbird_sdk::FromJson)]
 struct Ready {
-   user: Option<Account>,
+   user:   Option<Account>,
+   #[json(default)]
+   guilds: Vec<Value>,
 }
 
 #[derive(sunbird_sdk::ToJson)]
@@ -409,6 +412,10 @@ impl State {
    fn add_guild(&mut self, guild: u64, blob: &Guild) {
       self.add_emojis(guild, &blob.emojis);
       self.add_stickers(guild, &blob.stickers);
+      let channels = blob.channels.iter().chain(&blob.threads);
+      for channel in channels.filter_map(|channel| channel.id) {
+         self.channel_guild.insert(channel, guild);
+      }
    }
 
    /// The server `channel` is in. The channel on screen can be a thread that
@@ -1801,7 +1808,7 @@ struct Fakenitro;
    grants: [rewrite, discord_write, messages],
    description: "Unlocks Nitro stream quality, themes and app icons, sends custom emojis and \
                  stickers as links, and renders fake emojis, stickers, and GIFs as real ones",
-   version: "0.7.11",
+   version: "0.7.12",
    author: "mantikafasi",
 )]
 impl Plugin for Fakenitro {
@@ -1933,13 +1940,7 @@ impl Plugin for Fakenitro {
             }) else {
                return;
             };
-            STATE.with_borrow_mut(|state| {
-               state.add_guild(id, &guild);
-               let channels = guild.channels.iter().chain(&guild.threads);
-               for channel in channels.filter_map(|channel| channel.id) {
-                  state.channel_guild.insert(channel, id);
-               }
-            });
+            STATE.with_borrow_mut(|state| state.add_guild(id, &guild));
          },
          Hook::ChannelCreate => {
             if let Some(channel) = Guild::from_json(payload.json())
@@ -1949,11 +1950,22 @@ impl Plugin for Fakenitro {
             }
          },
          Hook::Ready => {
-            if let Some(Ready {
-               user: Some(account),
-            }) = Ready::from_json(payload.json())
-            {
+            let Some(ready) = Ready::from_json(payload.json()) else {
+               return;
+            };
+            if let Some(account) = ready.user {
                apply_user(&account);
+            }
+            // The cache lacks a first login's servers for a while.
+            for (at, guild) in ready.guilds.into_iter().enumerate() {
+               if let Some(guild) = Guild::from_json(guild)
+                  && let Some(id) = guild.id
+               {
+                  STATE.with_borrow_mut(|state| state.add_guild(id, &guild));
+               }
+               if at % PARSE_CHUNK == PARSE_CHUNK - 1 {
+                  sleep(0).await;
+               }
             }
          },
          Hook::UserUpdate => {
