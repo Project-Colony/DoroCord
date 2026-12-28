@@ -8,6 +8,7 @@ use std::{
       BTreeMap,
       BTreeSet,
    },
+   mem,
 };
 
 use exports::sunbird::plugin::rewrite_handler::Verdict;
@@ -66,6 +67,7 @@ use sunbird::plugin::{
       sql,
    },
    types::Place,
+   ui::current_place,
 };
 use sunbird_sdk::{
    Api,
@@ -76,13 +78,30 @@ use sunbird_sdk::{
 enum Hook {
    /// A payload with people on screen, whom Decor is asked about.
    Seen,
-   /// One with people who may not be, who only get what is known already.
+   /// A message, whose people are on screen in the open channel alone.
+   Message,
+   /// The user read a channel, whose newest messages Discord may have drawn
+   /// without loading them.
+   Read,
+   /// A payload with people who may not be on screen, who only get what is
+   /// known already.
    Known,
    Ask,
    Site,
 }
 
+/// Whether the people in a payload are on screen.
+#[derive(Clone, Copy)]
+enum Screen {
+   Shown,
+   /// When this channel is the open one.
+   In(u64),
+   Unknown,
+}
+
 const SITE: &str = "https://decor.fieryflames.dev/";
+/// Sent in place of the runtime's own, which names this client.
+const AGENT: &str = "Mozilla/5.0";
 const USERS: &str = "https://decor.fieryflames.dev/api/users?ids=";
 const PICTURES: &str = "https://ugc.decor.fieryflames.dev/";
 /// What tells Decor's decorations from Discord's on a user object.
@@ -96,6 +115,8 @@ const FRESH: u64 = 4 * 3600;
 const REST: u64 = 5 * 60;
 /// How long ids are gathered into one request, in milliseconds.
 const GATHER: u32 = 1500;
+/// Messages of a channel that was read whose authors count as on screen.
+const SCREENFUL: usize = 50;
 /// People per request, which keeps its address under 1500 characters.
 const BATCH: usize = 50;
 /// Deep enough for a member list update's `ops[].items[].member.user`.
@@ -128,9 +149,10 @@ const KEYS: [&str; 21] = [
    "added_members",
 ];
 
-const EVENTS: [(Hook, &str); 14] = [
-   (Hook::Seen, Event::MessageCreate.name()),
-   (Hook::Seen, Event::MessageUpdate.name()),
+const EVENTS: [(Hook, &str); 15] = [
+   (Hook::Message, Event::MessageCreate.name()),
+   (Hook::Message, Event::MessageUpdate.name()),
+   (Hook::Read, Event::MessageAck.name()),
    (Hook::Seen, "GUILD_MEMBER_LIST_UPDATE"),
    (Hook::Known, Event::Ready.name()),
    (Hook::Known, "INITIAL_GUILD"),
@@ -176,6 +198,10 @@ struct State {
    people:       BTreeMap<u64, Answer>,
    /// People seen whom Decor was not asked about yet.
    wanted:       BTreeSet<u64>,
+   /// The channel and people of messages that came in, and the channel read
+   /// last, until [`look`] tells which channel is open.
+   heard:        BTreeSet<(u64, u64)>,
+   read:         Option<u64>,
    asking:       bool,
    /// Decor is not asked before this second.
    rest:         u64,
@@ -254,21 +280,31 @@ impl State {
       }
    }
 
-   /// Notes that `user` is on screen, for the next request.
-   fn want(&mut self, user: u64) {
+   /// Notes `user` for the next request if they are on screen.
+   fn want(&mut self, user: u64, screen: Screen) {
       let time = seconds();
       let known = self
          .people
          .get(&user)
          .is_some_and(|answer| u64::try_from(answer.until).is_ok_and(|until| until > time));
-      if !known && time >= self.rest {
-         self.wanted.insert(user);
+      if known || time < self.rest {
+         return;
       }
+      match screen {
+         Screen::Shown => self.wanted.insert(user),
+         Screen::In(channel) => self.heard.insert((channel, user)),
+         Screen::Unknown => false,
+      };
    }
 
-   /// Starts asking Decor about the people wanted, unless it is being asked.
+   /// Whether there may be someone to ask Decor about.
+   fn wonders(&self) -> bool {
+      !self.wanted.is_empty() || !self.heard.is_empty() || self.read.is_some()
+   }
+
+   /// Starts asking Decor about the people on screen, unless it is being asked.
    fn ask(&mut self) {
-      if !self.wanted.is_empty() && !self.asking {
+      if self.wonders() && !self.asking {
          self.asking = true;
          defer(Hook::Ask.into(), 0);
       }
@@ -277,14 +313,14 @@ impl State {
    /// Puts the decorations known on every user object in `value`, following
    /// only the keys that hold people. Returns who the object itself is, or
    /// whose message or membership, and whether they were dressed.
-   fn walk(&mut self, value: &Value, hook: Hook, depth: u8) -> Option<bool> {
+   fn walk(&mut self, value: &Value, screen: Screen, depth: u8) -> Option<bool> {
       if depth > DEPTH_MAX {
          return None;
       }
       match value.kind() {
          Kind::Array => {
             for item in value.items() {
-               self.walk(&item, hook, depth + 1);
+               self.walk(&item, screen, depth + 1);
             }
             None
          },
@@ -296,8 +332,8 @@ impl State {
             {
                // Bots, and webhooks among them, have no account with Decor.
                let bot = bot.as_ref().and_then(Value::boolean) == Some(true);
-               if hook == Hook::Seen && !bot {
-                  self.want(id);
+               if !bot {
+                  self.want(id, screen);
                }
                let asset = self
                   .people
@@ -312,7 +348,7 @@ impl State {
             let mut whose = None;
             for (key, child) in KEYS.iter().zip(fields).skip(3) {
                let Some(child) = child else { continue };
-               let found = self.walk(&child, hook, depth + 1);
+               let found = self.walk(&child, screen, depth + 1);
                match *key {
                   "author" | "user" => whose = found,
                   "member" | "guild_member" => member = Some(child),
@@ -365,7 +401,7 @@ async fn wearers(users: &[u64]) -> Result<BTreeMap<u64, String>, String> {
    let response = fetch(Request {
       method:  Method::Get,
       url:     format!("{USERS}%5B{ids}%5D"),
-      headers: Vec::new(),
+      headers: vec![("User-Agent".to_owned(), AGENT.to_owned())],
       body:    None,
    })
    .await?;
@@ -427,20 +463,73 @@ async fn refresh(user: u64) {
    }
 }
 
+/// Who wrote the newest messages Discord holds of `channel`, bots aside.
+async fn writers(channel: u64) -> Vec<u64> {
+   let rows = sql(
+      format!(
+         "SELECT DISTINCT json_extract(m, '$.author.id') FROM (SELECT CAST(v AS TEXT) AS m FROM \
+          messages WHERE k BETWEEN ? AND ? ORDER BY k DESC LIMIT {SCREENFUL}) WHERE \
+          json_extract(m, '$.author.bot') IS NOT 1"
+      ),
+      vec![format!("{channel:020}:"), format!("{channel:020}:~")],
+   )
+   .await;
+   rows
+      .map_or_default(|rows| rows.rows)
+      .into_iter()
+      .filter_map(|row| {
+         match row.into_iter().next()? {
+            Cell::Text(id) => id.parse().ok(),
+            _ => None,
+         }
+      })
+      .collect()
+}
+
+/// Wants those of the people heard of since the last look whose channel is
+/// open, and forgets the others.
+async fn look() {
+   let (heard, read) =
+      STATE.with_borrow_mut(|state| (mem::take(&mut state.heard), state.read.take()));
+   if heard.is_empty() && read.is_none() {
+      return;
+   }
+   let Some(open) = current_place().channel else {
+      return;
+   };
+   let mut shown = heard
+      .into_iter()
+      .filter(|&(channel, _)| channel == open)
+      .map(|(_, user)| user)
+      .collect::<Vec<_>>();
+   if read == Some(open) {
+      shown.extend(writers(open).await);
+   }
+   STATE.with_borrow_mut(|state| {
+      for user in shown {
+         state.want(user, Screen::Shown);
+      }
+   });
+}
+
 /// Asks about everyone wanted, a batch at a time, until no one is left.
 async fn ask_all() {
    loop {
       sleep(GATHER).await;
+      look().await;
       let batch = STATE.with_borrow_mut(|state| {
+         state.asking = state.wonders();
          let batch = state.wanted.iter().copied().take(BATCH).collect::<Vec<_>>();
          for user in &batch {
             state.wanted.remove(user);
          }
-         state.asking = !batch.is_empty();
-         batch
+         state.asking.then_some(batch)
       });
-      if batch.is_empty() {
+      let Some(batch) = batch else {
          return;
+      };
+      if batch.is_empty() {
+         continue;
       }
       match wearers(&batch).await {
          Ok(found) => {
@@ -468,7 +557,7 @@ async fn ask_all() {
 fn want_me() {
    STATE.with_borrow_mut(|state| {
       if let Some(me) = current_user() {
-         state.want(me);
+         state.want(me, Screen::Shown);
       }
       state.ask();
    });
@@ -480,15 +569,16 @@ struct Decor;
    platform: "desktop",
    grants: [rewrite, discord_write, http],
    description: "Shows the avatar decorations people picked on Decor, in place of the ones they wear \
-                 on Discord. Someone new gets theirs a few seconds after their first message, member \
-                 list or profile shows. Picking your own needs a sign-in with Decor, which this \
-                 plugin leaves out: /decor opens Decor's site. After you turn it off, the people it \
-                 changed show no decoration until Discord loads them again. Made for Linux x64, may \
-                 do nothing on other systems",
+                 on Discord. Someone new gets theirs a few seconds after they show in the open \
+                 channel, a member list or a profile. Picking your own needs a sign-in with Decor, \
+                 which this plugin leaves out: /decor opens Decor's site. Don't use it with \
+                 no-profile-themes, which takes these decorations off again. After you turn it off, \
+                 the people it changed show no decoration until Discord loads them again. Made for \
+                 Linux x64, may do nothing on other systems",
    version: "0.1.0",
    min_sunbird: "2026.12.28.1300",
    author: "MotherSphere, after Vencord's Decor",
-   warning: "Sends the Discord ids of the people you see, and your own, to decor.fieryflames.dev, and loads pictures from ugc.decor.fieryflames.dev. Both also get your IP address.",
+   warning: "Sends the Discord ids of the people in the channels, member lists, profiles and search results you open, and your own, to decor.fieryflames.dev, and loads pictures from ugc.decor.fieryflames.dev. Both also get your IP address.",
    restart: true,
    tags: Hook,
 )]
@@ -513,7 +603,7 @@ impl Plugin for Decor {
                write(
                   Level::Warn,
                   &format!("no decorations from {event}: {err:?}"),
-               )
+               );
             },
          }
       }
@@ -551,10 +641,19 @@ impl Plugin for Decor {
 
    fn rewrite(tag: Hook, payload: &Payload) -> Verdict {
       STATE.with_borrow_mut(|state| {
-         if tag == Hook::Seen || !state.people.is_empty() {
-            state.walk(&payload.json(), tag, 0);
-            state.ask();
-         }
+         let screen = match tag {
+            Hook::Read => {
+               state.read = payload.channel();
+               state.ask();
+               return;
+            },
+            Hook::Seen => Screen::Shown,
+            Hook::Message => payload.channel().map_or(Screen::Unknown, Screen::In),
+            _ if state.people.is_empty() => return,
+            _ => Screen::Unknown,
+         };
+         state.walk(&payload.json(), screen, 0);
+         state.ask();
       });
       Verdict::Keep
    }
@@ -568,8 +667,13 @@ impl Plugin for Decor {
       if (200..300).contains(&status)
          && let Some(json) = body.json()
       {
+         let screen = if tag == Hook::Seen {
+            Screen::Shown
+         } else {
+            Screen::Unknown
+         };
          STATE.with_borrow_mut(|state| {
-            state.walk(&json, tag, 0);
+            state.walk(&json, screen, 0);
             state.ask();
          });
       }

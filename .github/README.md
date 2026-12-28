@@ -213,7 +213,7 @@ DoroCord contacts:
 - the sites of the themes, icon packs and plugins you import from a link, when you import them. Themes are fetched again at each start if "Auto-update themes" is on.
 - the plugin repositories you add, when you open Plugin Catalog, install from them or check for updates. DoroCord's signature does not cover their plugins.
 
-Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address. `decor` sends the Discord IDs of the people whose messages, member lists and profiles you see, and your own, to decor.fieryflames.dev, and loads their avatar decorations from ugc.decor.fieryflames.dev. Both see your IP address.
+Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address. `decor` sends the Discord IDs of the people in the channels, member lists, profiles and search results you open, and your own, to decor.fieryflames.dev, and loads their avatar decorations from ugc.decor.fieryflames.dev. Both see your IP address.
 
 The Linux and macOS launchers make no network request when they start Discord. No file in a release names a Sunbird server: the release build fails when one does (`colony/guard.sh`).
 
