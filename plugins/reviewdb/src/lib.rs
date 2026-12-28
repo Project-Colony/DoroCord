@@ -3,8 +3,8 @@
 //! same European Union Public Licence 1.2 as this repository.
 //!
 //! Changed from the upstream copy: the 500 character limit counts characters
-//! instead of bytes, requests do not name DoroCord, and the plugin's card says
-//! what it contacts.
+//! instead of bytes, requests do not name DoroCord, the plugin's card says what
+//! it contacts, and dates name their month.
 
 use std::{
    cell::RefCell,
@@ -62,6 +62,9 @@ const PAGE_SIZE: u32 = 50;
 const MAX_LENGTH: usize = 500;
 const ERROR_COLOR: u32 = 0xF23F42;
 const TAB_TAG: u32 = 0x1000;
+const MONTHS: [&str; 12] = [
+   "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 #[derive(sunbird_sdk::FromJson, Clone, Debug)]
 struct Sender {
@@ -488,6 +491,8 @@ async fn fetch(
    Ok((page, rating.rating, vote_map))
 }
 
+/// `5 Dec 2026`, which reads the same everywhere: Discord's language is only in
+/// its cache, and the right to read that is the right to read every message.
 fn date(timestamp: u64) -> String {
    if timestamp == 0 {
       return String::new();
@@ -510,7 +515,7 @@ fn date(timestamp: u64) -> String {
    if month <= 2 {
       year += 1;
    }
-   format!("{day:02}.{month:02}.{year:04}")
+   format!("{day} {} {year}", MONTHS[month as usize - 1])
 }
 
 /// Image links in a review, shown as pictures, and the text without a lone
@@ -1414,7 +1419,7 @@ struct ReviewDb;
                  profile tab on phones",
    warning: "Asks manti.vendicated.dev for reviews. Pictures in reviews load from the sites that \
              host them, which see your IP address.",
-   version: "0.3.2",
+   version: "0.3.3",
    author: "mantikafasi",
    // The SDK this plugin pins is newer than the workspace's: its hover row
    // and markup nodes load only on Sunbird built from that commit on.
