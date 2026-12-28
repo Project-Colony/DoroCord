@@ -66,6 +66,7 @@ members  = [
   "no-reply-mention",
   "notification-volume",
   "one-ping-per-dm",
+  "petpet",
   "pin-dms",
   "preview-message",
   "questify",
@@ -116,3 +117,15 @@ lto           = true
 opt-level     = "z"
 panic         = "abort"
 strip         = true
+
+# Drawing pictures at "z" takes several times as long.
+[profile.release.package.color_quant]
+opt-level = 3
+[profile.release.package.gif]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.petpet]
+opt-level = 3
+[profile.release.package.weezl]
+opt-level = 3
