@@ -1,6 +1,7 @@
 use phoenix_runtime::Decoration;
 use plugin_harness::{
    App,
+   Event,
    User,
    scenario,
 };
@@ -53,4 +54,44 @@ scenario!(leaves_the_member_list_alone_when_switched_off, |app| {
    app.setting("memberList").switch(false);
 
    assert!(after_name(app, user).is_empty());
+});
+
+scenario!(finds_a_nickname_stored_after_the_first_look, |app| {
+   let (first, later) = (app.user(), app.user());
+   let server = app.server();
+   server.member(first).nickname("Nick");
+   assert_eq!(after_name(app, first), [first.username()]);
+
+   server.member(later).nickname("Late");
+
+   assert_eq!(after_name(app, later), [later.username()]);
+});
+
+scenario!(finds_a_nickname_stored_after_they_were_drawn, |app| {
+   let user = app.user();
+   let member = app.server().member(user);
+   assert!(after_name(app, user).is_empty());
+
+   member.nickname("Nick");
+
+   app.wait_until("another look", |app| !after_name(app, user).is_empty());
+   assert_eq!(after_name(app, user), [user.username()]);
+});
+
+scenario!(shows_the_username_once_someone_gets_a_nickname, |app| {
+   let user = app.user();
+   let server = app.server();
+   server.member(user);
+   assert!(after_name(app, user).is_empty());
+
+   app.gateway_json(
+      Event::GuildMemberUpdate,
+      &format!(
+         r#"{{"guild_id":"{}","nick":"Nick","user":{{"id":"{}"}}}}"#,
+         server.id(),
+         user.id()
+      ),
+   );
+
+   assert_eq!(after_name(app, user), [user.username()]);
 });
