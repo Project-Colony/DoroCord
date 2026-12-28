@@ -327,7 +327,7 @@ struct AlwaysSuper;
    settings: Options,
    grants: [discord_write, gateway],
    description: "Sends every reaction you add as a super reaction",
-   version: "1.0.1",
+   version: "1.0.2",
    author: "Vimjoyer",
 )]
 impl Plugin for AlwaysSuper {
@@ -430,8 +430,11 @@ impl Plugin for AlwaysSuper {
       }
    }
 
-   async fn setting_changed(_key: OptionsKey, options: Options) {
-      set(options.enabled);
+   async fn setting_changed(key: OptionsKey, options: Options) {
+      // The chat bar button may have switched it since the setting did.
+      if matches!(key, OptionsKey::Enabled) {
+         set(options.enabled);
+      }
       show_button(options.show_button);
    }
 

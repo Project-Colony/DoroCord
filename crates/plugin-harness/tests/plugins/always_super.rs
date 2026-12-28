@@ -94,3 +94,16 @@ scenario!(stays_off_after_a_restart_once_pressed_off, |app| {
    );
    assert_eq!(app.tweaks(), []);
 });
+
+scenario!(stays_off_when_another_setting_changes, |app| {
+   if matches!(app.host(), Host::Android | Host::Ios) {
+      return;
+   }
+   app.button(MountSlot::ComposerActions).press();
+
+   app.setting("fallback").switch(false);
+   assert_eq!(app.tweaks(), []);
+
+   app.setting("show_button").switch(false);
+   assert_eq!(app.tweaks(), []);
+});
