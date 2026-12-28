@@ -3,7 +3,7 @@
  * @description Light. Cream paper, white cards in pink frames, rounder corners. Fan-made, unofficial.
  * @author DoroCord
  * @mode light
- * @version 1.0.1
+ * @version 1.0.2
  */
 
 :root,
@@ -46,7 +46,7 @@
     --background-modifier-active: #ffe3f0 !important;
     --background-modifier-selected: #ffe3f0 !important;
     --background-modifier-accent: #f7d3e5 !important;
-    --background-mod-subtle: #fff0f6 !important;
+    --background-mod-subtle: #ffe8f2 !important;
     --background-mod-normal: #ffe3f0 !important;
     --background-mod-strong: #ffd3e7 !important;
     --background-mod-muted: #fff7fb !important;

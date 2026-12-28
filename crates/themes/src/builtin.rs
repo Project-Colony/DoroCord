@@ -168,6 +168,47 @@ mod tests {
       }
    }
 
+   /// Discord draws the server list's add and discover buttons, its folders
+   /// and the home button on `background-mod-subtle`.
+   #[test]
+   fn the_server_lists_buttons_stand_out_on_light_themes() {
+      let light = FILES.iter().filter(|(_, text)| text.contains("@mode light"));
+      let made = [
+         ("client-theme", ".theme-light { --background-secondary: #aff0c0; }"),
+         (
+            "desktop-themes",
+            ":root { --bg-tertiary: #dce0e8; --bg-secondary: #e6e9ef; --bg-primary: #eff1f5; \
+             --bg-elevated: #ccd0da; }",
+         ),
+      ];
+      for &(name, css) in light.chain(&made) {
+         let tokens = ThemeSpec::parse_css(css).resolve(crate::ThemeMode::Light).tokens;
+         let (list, button) = (tokens["background-base-lowest"], tokens["background-mod-subtle"]);
+         if list.a == 0 {
+            // A wallpaper is behind the list.
+            continue;
+         }
+         let apart = u32::from(button.a)
+            * [(list.r, button.r), (list.g, button.g), (list.b, button.b)]
+               .map(|(list, button)| u32::from(list.abs_diff(button)))
+               .iter()
+               .sum::<u32>()
+            / 255;
+         assert!(apart > 15, "{name}: {apart} apart, 32 in Discord's own");
+      }
+   }
+
+   /// `transparent` is black without alpha, no color to make the veil of.
+   #[test]
+   fn a_clear_list_keeps_a_light_themes_buttons_light() {
+      for list in ["transparent", "rgba(0, 0, 0, 0.05)"] {
+         let css = format!(":root {{ --bg-tertiary: {list}; --bg-primary: #ffffff; }}");
+         let tokens = ThemeSpec::parse_css(&css).resolve(crate::ThemeMode::Light).tokens;
+         let button = tokens["background-mod-subtle"];
+         assert!(button.r > 200, "{list}: {button:?}");
+      }
+   }
+
    #[test]
    fn a_file_takes_the_place_of_the_built_in_theme_it_has_the_name_of() {
       let count = |files: &[&str]| {

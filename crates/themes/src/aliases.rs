@@ -87,7 +87,13 @@ fn expand_surfaces(
       let highest = elevated.shift_lightness(0.04 * step);
       let hover = primary.shift_lightness(0.04 * step);
       let active = primary.shift_lightness(0.07 * step);
-      let subtle = primary.mix(elevated, 0.55);
+      // Discord draws the server list's buttons on this veil. A light theme's
+      // list is darker than `primary`, so its veil has to be darker than that,
+      // unless a picture shows through the list.
+      let subtle = match mode {
+         ThemeMode::Light if tertiary.a == 255 => tertiary.shift_lightness(-0.09),
+         _ => primary.mix(elevated, 0.55),
+      };
 
       for (name, color) in [
          ("background-base-lowest", tertiary),
