@@ -57,14 +57,14 @@ On Linux x86-64, the `shader-background` plugin puts a Doro button in the messag
 
 When you turn the plugin on, DoroCord asks whether it may run native code. Allow it and restart Discord: neither the walks nor the wallpaper below show before that. An update that changes that code asks again.
 
-You bring the two animations, since the repository includes neither. They go in [the stickers folder](#the-stickers-folder):
+Both animations come with DoroCord. To use your own, put them in [the stickers folder](#the-stickers-folder):
 
 | File | What it is |
 |---|---|
 | `walker.gif` | the walk, drawn at its own size |
 | `walker-react.gif` | what she does when she stops |
 
-Each is a GIF of at most 32 MB, 512 px a side and 64 frames, read again for every walk. Until you add `walker.gif`, the button shows why Doro can't walk.
+Each is a GIF of at most 32 MB, 512 px a side and 64 frames, read again for every walk.
 
 ## Themes
 
@@ -79,9 +79,9 @@ Two themes are made for DoroCord. Discord's settings list the Themes page only w
 | Theme | Link to paste |
 |---|---|
 | **Doro · Sticker book**, the first picture on this page. Cream paper, white cards in pink frames, rounder corners. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-sticker-book.theme.css` |
-| **Doro · Wallpaper**, the picture above. The same colours, with your own picture behind them. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-wallpaper.theme.css` |
+| **Doro · Wallpaper**, the picture above. The same colours over a wallpaper, Doro's or your own. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-wallpaper.theme.css` |
 
-The wallpaper is a picture of yours, named `background.webp` in [the stickers folder](#the-stickers-folder). Despite the name it can be a PNG, JPEG, WebP or GIF (first frame only), up to 32 MB, 8192 px a side and 40 million pixels. The `shader-background` plugin draws it, so it shows on Linux x86-64 only. Without a picture you get cream paper with pink dots. Without the plugin it is plain cream.
+The wallpaper comes with DoroCord too. A picture of yours named `background.webp` in [the stickers folder](#the-stickers-folder) replaces it. Despite the name it can be a PNG, JPEG, WebP or GIF (first frame only), up to 32 MB, 8192 px a side and 40 million pixels. The `shader-background` plugin draws it, so it shows on Linux x86-64 only. Without the plugin the theme is plain cream.
 
 Other `.theme.css` files and ZIP themes can be imported from a link or a file. [docs/element-rules.md](../docs/element-rules.md) explains how to write your own.
 
@@ -158,7 +158,9 @@ Your own pictures, animations and pointers go in a folder named `stickers`, whic
 
 ### Mouse pointer
 
-DoroCord can use your own animated pointer over its window, on Windows, Linux and macOS. Put a Windows cursor pack's `.ani` or `.cur` files in `stickers/cursor/` and restart. A pointer without a file stays your system's, and the repository includes none. A Wayland desktop has to support the cursor-shape protocol, as Hyprland and KDE Plasma 6 do.
+Turn on "Doro mouse pointer" on the DoroCord page of the settings and restart Discord to get Doro's animated pointers over its window, on Windows, Linux and macOS. On Wayland, the desktop has to support the cursor-shape protocol, as Hyprland and KDE Plasma 6 do.
+
+For your own, put a Windows cursor pack's `.ani` or `.cur` files in `stickers/cursor/` and restart. They come before Doro's, and a pointer without a file stays your system's.
 
 <details>
 <summary>How to name the files</summary>
@@ -264,5 +266,7 @@ sh ../DoroCord/colony/guard.sh *
 DoroCord and Sunbird are both under the European Union Public Licence 1.2, in [LICENSE](../LICENSE). The mod, its runtime and most of its plugins are the work of [Sunbird](https://github.com/sunbird-tools/sunbird)'s contributors. DoroCord started from Sunbird v0.8.1 and merges its later versions.
 
 The background drawer in `crates/shader-background` comes from the `shader-background` plugin in [sunbird-tools/plugins](https://github.com/sunbird-tools/plugins) v0.3.0, written by acasamit and mantikafasi under the same licence.
+
+The wallpaper, the animations and the pointers of Doro in `colony/stickers` are fan art and are not under the EUPL. The pointers are the pack "NIKKE Doro" from VSThemes. If one of them is yours and you want a credit or its removal, open an issue.
 
 Doro and GODDESS OF VICTORY: NIKKE belong to SHIFT UP. DoroCord is a fan project, unaffiliated with SHIFT UP, Discord or Sunbird.
