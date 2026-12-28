@@ -2095,17 +2095,25 @@ impl App {
          .collect()
    }
 
-   /// Dispatches all global bindings for the chord and waits for their handlers.
+   /// The replies and edits the plugin started, with the message of each.
+   #[must_use]
+   pub fn gestures(&self) -> Vec<(u64, Gesture)> {
+      RECORDER.gestures()
+   }
+
+   /// Dispatches every binding for the chord, global or in Discord's window,
+   /// and waits for their handlers.
    pub fn press(&self, keys: &Keys) {
       let held = RECORDER
          .global_shortcuts()
          .into_iter()
+         .chain(RECORDER.local_shortcuts())
          .filter(|(_, held)| *held == keys.0)
          .map(|(id, _)| id)
          .collect::<Vec<u64>>();
       assert!(
          !held.is_empty(),
-         "no global shortcut on {keys:?} as {}, the plugin called:\n{}",
+         "no shortcut on {keys:?} as {}, the plugin called:\n{}",
          self.host,
          self.session.trace().join("\n")
       );
