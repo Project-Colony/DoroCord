@@ -67,6 +67,7 @@ members  = [
   "no-reply-mention",
   "notification-volume",
   "one-ping-per-dm",
+  "permissions-viewer",
   "pin-dms",
   "platform-indicators",
   "preview-message",
