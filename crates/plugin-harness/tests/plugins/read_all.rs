@@ -3,6 +3,7 @@ use phoenix_runtime::{
    MountSlot,
 };
 use plugin_harness::scenario;
+use serde_json::json;
 
 scenario!(reads_a_server_whose_ping_is_in_a_muted_channel, |app| {
    let quiet = app.server();
@@ -113,6 +114,32 @@ scenario!(leaves_out_a_channel_the_account_cannot_see, |app| {
    assert!(!open.unread());
    assert_eq!(app.toasts(), [
       "Marked 1 server as read",
+      "No unread servers",
+   ]);
+});
+
+scenario!(leaves_out_a_channel_closed_by_a_permission, |app| {
+   let half = app.server();
+   let (closed, open) = (half.channel().unopened(), half.channel());
+   // What the account may do in each, View Channel being 1024.
+   for (channel, may) in [(closed, 2049_u64 << 40), (open, 2049 << 40 | 1024)] {
+      app.cache_row(
+         "channel_access",
+         &format!("{:020}:{:020}", half.id(), channel.id()),
+         &json!([may, may, null, 0, false]),
+      );
+      channel.message();
+   }
+   let unlisted = app.server();
+   unlisted.channel().message();
+
+   app.button(MountSlot::ServerList).press();
+   // Discord's Mark As Read leaves the closed channel as it was.
+   closed.message();
+   app.button(MountSlot::ServerList).press();
+
+   assert_eq!(app.toasts(), [
+      "Marked 2 servers as read",
       "No unread servers",
    ]);
 });

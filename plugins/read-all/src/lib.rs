@@ -97,6 +97,12 @@ const UNREAD: &str = "SELECT json_extract(CAST(c.v AS TEXT), '$.guild_id') FROM 
                       1420070400000) * 4194304) OR json_extract(CAST(r.v AS TEXT), \
                       '$.mention_count') > 0)";
 
+/// Leaves out of [`UNREAD`] the channels a permission alone closes, which keep
+/// flags of 0. Discord's own table starts each channel's row with what the
+/// account may do there, and 1024 is View Channel.
+const VISIBLE: &str = " AND NOT EXISTS (SELECT 1 FROM channel_access a WHERE a.k = c.k AND \
+                       json_extract(CAST(a.v AS TEXT), '$[0]') & 1024 = 0)";
+
 /// Servers muted until a time still to come, or for good.
 const MUTED: &str = "SELECT k FROM user_guild_settings WHERE json_extract(CAST(v AS TEXT), \
                      '$.muted') = 1 AND coalesce(json_extract(CAST(v AS TEXT), \
@@ -120,7 +126,11 @@ async fn ids(query: &str) -> Result<Vec<Option<u64>>, String> {
 }
 
 async fn read_all() -> Result<(), String> {
-   let unread = ids(UNREAD).await?;
+   let unread = match ids(&format!("{UNREAD}{VISIBLE}")).await {
+      Ok(unread) => unread,
+      // A build without that table, or with other rows in it.
+      Err(_) => ids(UNREAD).await?,
+   };
    let dms = unread.iter().filter(|server| server.is_none()).count();
    let mut servers = unread.into_iter().flatten().collect::<Vec<u64>>();
    servers.sort_unstable();

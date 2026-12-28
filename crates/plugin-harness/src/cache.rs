@@ -29,10 +29,13 @@ pub enum Table {
    GuildSettings,
    Relationships,
    Settings,
+   /// What the account may do in each channel. There only once a test writes a
+   /// row to it, since the plugins have to do without it too.
+   ChannelAccess,
 }
 
 impl Table {
-   pub const ALL: [Self; 10] = [
+   pub const ALL: [Self; 11] = [
       Self::Meta,
       Self::Guilds,
       Self::Channels,
@@ -43,6 +46,7 @@ impl Table {
       Self::GuildSettings,
       Self::Relationships,
       Self::Settings,
+      Self::ChannelAccess,
    ];
 
    pub const fn name(self) -> &'static str {
@@ -57,6 +61,7 @@ impl Table {
          Self::GuildSettings => "user_guild_settings",
          Self::Relationships => "relationships",
          Self::Settings => "user_settings_proto",
+         Self::ChannelAccess => "channel_access",
       }
    }
 
@@ -115,7 +120,7 @@ impl Table {
          Self::ReadStates => parse::<ReadState>(row, &mut seen)?,
          Self::GuildSettings => parse::<GuildSettings>(row, &mut seen)?,
          Self::Relationships => parse::<Relationship>(row, &mut seen)?,
-         Self::Meta | Self::Messages | Self::Settings => {},
+         Self::Meta | Self::Messages | Self::Settings | Self::ChannelAccess => {},
       }
       Ok(extra)
    }
@@ -255,9 +260,14 @@ pub fn write(database: &Path, rows: &[Row]) -> rusqlite::Result<()> {
    let all = cache.transaction()?;
    for table in Table::ALL {
       let name = table.name();
+      all.execute_batch(&format!("DROP TABLE IF EXISTS {name};"))?;
+      if matches!(table, Table::ChannelAccess)
+         && !rows.iter().any(|row| matches!(row.0, Table::ChannelAccess))
+      {
+         continue;
+      }
       all.execute_batch(&format!(
-         "DROP TABLE IF EXISTS {name}; CREATE TABLE {name} (k TEXT PRIMARY KEY NOT NULL, v BLOB \
-          NOT NULL) WITHOUT ROWID;"
+         "CREATE TABLE {name} (k TEXT PRIMARY KEY NOT NULL, v BLOB NOT NULL) WITHOUT ROWID;"
       ))?;
    }
    for Row(table, key, value) in rows {
