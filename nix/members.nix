@@ -94,6 +94,7 @@ let
           ../crates/loader/winres.rs
           ../crates/ui-desktop/src/tools.sunbird.Sunbird.png
         ]
+        ++ lib.optional (has "phoenix-themes") ../colony/themes
         ++ lib.optional (tests && has "phoenix-themes") ../docs/element-rules.md
         ++
           lib.optionals (has "plugin-harness" && builtins.pathExists ../crates/plugin-harness/src/calls.rs)

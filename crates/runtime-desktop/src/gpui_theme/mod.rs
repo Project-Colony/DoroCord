@@ -9,6 +9,12 @@
 use std::path::Path;
 
 use phoenix_hook::image::Image;
+use phoenix_themes::{
+   InstalledTheme,
+   ThemeMode,
+   builtin,
+   list_themes,
+};
 
 mod geometry;
 pub mod radius;
@@ -39,30 +45,56 @@ pub fn clear() {
    crate::mana_theme::restore_persisted();
 }
 
-/// A `.theme.css` or `.theme.json` file in the themes folder.
+/// A `.theme.css` or `.theme.json` file in the themes folder, or a built-in
+/// theme.
 pub struct ThemeFile {
    pub file:        String,
    pub name:        String,
    pub description: Option<String>,
    pub author:      Option<String>,
+   /// The mode it asks for. One that names none follows Discord's.
+   pub mode:        Option<ThemeMode>,
    /// Whether it gives settings with `@param` tags.
    pub settings:    bool,
+   /// Whether it is in the folder, which a built-in theme is once the user
+   /// turned it on or edited it.
+   pub saved:       bool,
+}
+
+impl ThemeFile {
+   fn new(entry: InstalledTheme, saved: bool) -> Self {
+      Self {
+         file: entry.file,
+         name: entry.meta.name,
+         description: entry.meta.description,
+         author: entry.meta.author,
+         mode: entry.meta.mode,
+         settings: !entry.meta.params.is_empty(),
+         saved,
+      }
+   }
 }
 
 /// `*.theme.css` and `*.theme.json` files in `dir`, named by their metadata.
 #[must_use]
 pub fn list(dir: &Path) -> Vec<ThemeFile> {
-   phoenix_themes::list_themes(dir)
+   list_themes(dir)
       .into_iter()
-      .map(|entry| {
-         ThemeFile {
-            file:        entry.file,
-            name:        entry.meta.name,
-            description: entry.meta.description,
-            author:      entry.meta.author,
-            settings:    !entry.meta.params.is_empty(),
-         }
-      })
+      .map(|entry| ThemeFile::new(entry, true))
+      .collect()
+}
+
+/// [`list`]'s files, then the built-in themes none of them has the name of.
+#[must_use]
+pub fn list_all(dir: &Path) -> Vec<ThemeFile> {
+   let files = list_themes(dir);
+   let missing: Vec<ThemeFile> = builtin::missing(&files)
+      .map(|entry| ThemeFile::new(entry.clone(), false))
+      .collect();
+   files
+      .into_iter()
+      .map(|entry| ThemeFile::new(entry, true))
+      .chain(missing)
       .collect()
 }
 

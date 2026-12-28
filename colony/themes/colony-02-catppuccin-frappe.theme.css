@@ -1,0 +1,75 @@
+/**
+ * @name Catppuccin · Frappé
+ * @description Catppuccin, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #303446 !important;
+    --background-secondary: #292c3c !important;
+    --background-secondary-alt: #292c3c !important;
+    --background-tertiary: #292c3c !important;
+    --background-floating: #292c3c !important;
+    --background-nested-floating: #292c3c !important;
+    --deprecated-card-bg: #292c3c !important;
+    --background-base-lowest: #292c3c !important;
+    --background-base-lower: #292c3c !important;
+    --background-base-low: #303446 !important;
+    --app-frame-background: #292c3c !important;
+    --chat-background: #303446 !important;
+    --chat-background-default: #303446 !important;
+    --home-background: #303446 !important;
+    --background-surface-high: #292c3c !important;
+    --background-surface-higher: #414559 !important;
+    --background-surface-highest: #51576d !important;
+    --bg-surface-raised: #292c3c !important;
+    --card-background-default: #292c3c !important;
+    --modal-background: #292c3c !important;
+    --modal-footer-background: #292c3c !important;
+    --channeltextarea-background: #414559 !important;
+    --input-background: #414559 !important;
+    --background-code: #414559 !important;
+    --background-mod-subtle: #414559 !important;
+    --background-mod-normal: #414559 !important;
+    --background-mod-muted: #51576d !important;
+    --background-mod-strong: #51576d !important;
+    --background-modifier-hover: #414559 !important;
+    --background-modifier-selected: #51576d !important;
+    --background-modifier-active: #51576d !important;
+    --background-modifier-accent: #414559 !important;
+    --text-primary: #c6d0f5 !important;
+    --text-secondary: #b5bfe2 !important;
+    --text-normal: #c6d0f5 !important;
+    --text-default: #c6d0f5 !important;
+    --text-muted: #a5adce !important;
+    --header-primary: #c6d0f5 !important;
+    --header-secondary: #b5bfe2 !important;
+    --channels-default: #a5adce !important;
+    --interactive-normal: #b5bfe2 !important;
+    --interactive-hover: #c6d0f5 !important;
+    --interactive-active: #c6d0f5 !important;
+    --interactive-muted: #949cbb !important;
+    --text-link: #8caaee !important;
+    --brand-experiment: #8caaee !important;
+    --brand-500: #8caaee !important;
+    --brand-560: #8caaee !important;
+    --brand-360: #8caaee !important;
+    --control-brand-foreground: #8caaee !important;
+    --text-brand: #8caaee !important;
+    --status-positive: #a6d189 !important;
+    --status-warning: #e5c890 !important;
+    --status-danger: #e78284 !important;
+    --text-positive: #a6d189 !important;
+    --text-warning: #e5c890 !important;
+    --text-danger: #e78284 !important;
+    --info-danger-foreground: #e78284 !important;
+}

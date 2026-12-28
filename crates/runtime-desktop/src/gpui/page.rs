@@ -71,7 +71,10 @@ pub(super) fn render(
          let installed: HashSet<String> = all.iter().map(|plugin| plugin.name.clone()).collect();
          catalog::render_tab(b, column, &installed, ui, search)
       },
-      Tab::Themes => themes::render_tab(b, column),
+      Tab::Themes => {
+         let search = crate::modal::theme_search_field(app, window);
+         themes::render_tab(b, column, search)
+      },
       Tab::General => general::render_tab(b, column),
       Tab::Updater => b.push_div(column, general::updater_card(b)),
    };
@@ -176,7 +179,7 @@ fn hero(b: &Builder, all: &[PluginInfo]) -> RawDiv {
 /// The tab row shown when the native sidebar cannot host Sunbird's pages.
 fn tabs(b: &Builder, ui: &UiState) -> RawDiv {
    let mut bar = b.h_row(8.0, false);
-   for tab in Tab::ALL.into_iter().filter(|tab| tab.shown()) {
+   for tab in Tab::ALL {
       let variant = if ui.tab == tab {
          BtnVariant::Primary
       } else {
@@ -203,6 +206,22 @@ pub(super) struct Dropdown {
    pub(super) options: Vec<(&'static str, bool, Action)>,
 }
 
+/// Puts a search box at the top of toolbar `bar`. Returns what it holds.
+pub(super) fn push_search(
+   b: &Builder,
+   bar: RawDiv,
+   search: Option<PageField>,
+) -> (RawDiv, String) {
+   if let Some(mut field) = search {
+      let mut wrap = b.raw_div();
+      b.style_div(&mut wrap, |s| s.length(s.at.size[0], W_FULL));
+      if b.push_any(&mut wrap, &mut field.element) {
+         return (b.push_div(bar, wrap), field.text);
+      }
+   }
+   (bar, String::new())
+}
+
 /// The toolbar: search, then the filter picker with `actions` beside it.
 /// Returns what the search box holds.
 pub(super) fn toolbar(
@@ -212,16 +231,7 @@ pub(super) fn toolbar(
    dropdown: &Dropdown,
    actions: RawDiv,
 ) -> (RawDiv, String) {
-   let mut bar = b.card(10.0, 12.0, 10.0, 0.22);
-   let mut query = String::new();
-   if let Some(mut field) = search {
-      let mut wrap = b.raw_div();
-      b.style_div(&mut wrap, |s| s.length(s.at.size[0], W_FULL));
-      if b.push_any(&mut wrap, &mut field.element) {
-         bar = b.push_div(bar, wrap);
-         query = field.text;
-      }
-   }
+   let (mut bar, query) = push_search(b, b.card(10.0, 12.0, 10.0, 0.22), search);
 
    let mut row = b.h_row(10.0, true);
    // Discord's own select, where this build has one.

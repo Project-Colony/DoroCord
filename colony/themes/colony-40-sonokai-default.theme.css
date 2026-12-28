@@ -1,0 +1,75 @@
+/**
+ * @name Sonokai · Default
+ * @description Sonokai, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #2c2e34 !important;
+    --background-secondary: #242529 !important;
+    --background-secondary-alt: #33353f !important;
+    --background-tertiary: #242529 !important;
+    --background-floating: #33353f !important;
+    --background-nested-floating: #33353f !important;
+    --deprecated-card-bg: #33353f !important;
+    --background-base-lowest: #242529 !important;
+    --background-base-lower: #242529 !important;
+    --background-base-low: #2c2e34 !important;
+    --app-frame-background: #242529 !important;
+    --chat-background: #2c2e34 !important;
+    --chat-background-default: #2c2e34 !important;
+    --home-background: #2c2e34 !important;
+    --background-surface-high: #33353f !important;
+    --background-surface-higher: #3b3e48 !important;
+    --background-surface-highest: #414550 !important;
+    --bg-surface-raised: #33353f !important;
+    --card-background-default: #33353f !important;
+    --modal-background: #2c2e34 !important;
+    --modal-footer-background: #2c2e34 !important;
+    --channeltextarea-background: #33353f !important;
+    --input-background: #33353f !important;
+    --background-code: #33353f !important;
+    --background-mod-subtle: #3b3e48 !important;
+    --background-mod-normal: #3b3e48 !important;
+    --background-mod-muted: #3b3e48 !important;
+    --background-mod-strong: #414550 !important;
+    --background-modifier-hover: #3b3e48 !important;
+    --background-modifier-selected: #3b3e48 !important;
+    --background-modifier-active: #414550 !important;
+    --background-modifier-accent: #33353f !important;
+    --text-primary: #e2e2e3 !important;
+    --text-secondary: #ccccd0 !important;
+    --text-normal: #e2e2e3 !important;
+    --text-default: #e2e2e3 !important;
+    --text-muted: #a8a8b0 !important;
+    --header-primary: #e2e2e3 !important;
+    --header-secondary: #ccccd0 !important;
+    --channels-default: #a8a8b0 !important;
+    --interactive-normal: #ccccd0 !important;
+    --interactive-hover: #e2e2e3 !important;
+    --interactive-active: #e2e2e3 !important;
+    --interactive-muted: #8c8c96 !important;
+    --text-link: #76cce0 !important;
+    --brand-experiment: #76cce0 !important;
+    --brand-500: #76cce0 !important;
+    --brand-560: #76cce0 !important;
+    --brand-360: #76cce0 !important;
+    --control-brand-foreground: #76cce0 !important;
+    --text-brand: #76cce0 !important;
+    --status-positive: #9ed072 !important;
+    --status-warning: #e7c664 !important;
+    --status-danger: #fc5d7c !important;
+    --text-positive: #9ed072 !important;
+    --text-warning: #e7c664 !important;
+    --text-danger: #fc5d7c !important;
+    --info-danger-foreground: #fc5d7c !important;
+}

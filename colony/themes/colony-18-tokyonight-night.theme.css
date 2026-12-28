@@ -1,0 +1,75 @@
+/**
+ * @name Tokyo Night · Night
+ * @description Tokyo Night, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #1a1b26 !important;
+    --background-secondary: #16161e !important;
+    --background-secondary-alt: #292e42 !important;
+    --background-tertiary: #16161e !important;
+    --background-floating: #292e42 !important;
+    --background-nested-floating: #292e42 !important;
+    --deprecated-card-bg: #292e42 !important;
+    --background-base-lowest: #16161e !important;
+    --background-base-lower: #16161e !important;
+    --background-base-low: #1a1b26 !important;
+    --app-frame-background: #16161e !important;
+    --chat-background: #1a1b26 !important;
+    --chat-background-default: #1a1b26 !important;
+    --home-background: #1a1b26 !important;
+    --background-surface-high: #292e42 !important;
+    --background-surface-higher: #3b4261 !important;
+    --background-surface-highest: #414868 !important;
+    --bg-surface-raised: #292e42 !important;
+    --card-background-default: #292e42 !important;
+    --modal-background: #1a1b26 !important;
+    --modal-footer-background: #1a1b26 !important;
+    --channeltextarea-background: #292e42 !important;
+    --input-background: #292e42 !important;
+    --background-code: #292e42 !important;
+    --background-mod-subtle: #3b4261 !important;
+    --background-mod-normal: #3b4261 !important;
+    --background-mod-muted: #2d3f76 !important;
+    --background-mod-strong: #414868 !important;
+    --background-modifier-hover: #3b4261 !important;
+    --background-modifier-selected: #2d3f76 !important;
+    --background-modifier-active: #414868 !important;
+    --background-modifier-accent: #292e42 !important;
+    --text-primary: #c0caf5 !important;
+    --text-secondary: #a9b1d6 !important;
+    --text-normal: #c0caf5 !important;
+    --text-default: #c0caf5 !important;
+    --text-muted: #8890b0 !important;
+    --header-primary: #c0caf5 !important;
+    --header-secondary: #a9b1d6 !important;
+    --channels-default: #8890b0 !important;
+    --interactive-normal: #a9b1d6 !important;
+    --interactive-hover: #c0caf5 !important;
+    --interactive-active: #c0caf5 !important;
+    --interactive-muted: #737aa2 !important;
+    --text-link: #7aa2f7 !important;
+    --brand-experiment: #7aa2f7 !important;
+    --brand-500: #7aa2f7 !important;
+    --brand-560: #7aa2f7 !important;
+    --brand-360: #7aa2f7 !important;
+    --control-brand-foreground: #7aa2f7 !important;
+    --text-brand: #7aa2f7 !important;
+    --status-positive: #9ece6a !important;
+    --status-warning: #e0af68 !important;
+    --status-danger: #f7768e !important;
+    --text-positive: #9ece6a !important;
+    --text-warning: #e0af68 !important;
+    --text-danger: #f7768e !important;
+    --info-danger-foreground: #f7768e !important;
+}

@@ -51,7 +51,7 @@ Released builds of the `shader-background` plugin load `libshader_background.so`
 
 5. Allow the plugin's native code when DoroCord asks, then restart when it asks again. The library adds a Vulkan layer before Discord's own code runs, so it draws from the next start on.
 
-6. Put a picture at `<home>/stickers/background.webp`, copy `colony/themes/doro-wallpaper.theme.css` into `<home>/themes/`, and pick Doro · Wallpaper in the Themes tab. The library reads the format from the file's contents, so any PNG, JPEG, WebP or GIF (first frame only) works under that name, up to 32 MB, 8192 px a side and 40 million pixels. Without one the theme draws cream paper with pink dots.
+6. Put a picture at `<home>/stickers/background.webp` and turn on Doro · Wallpaper on the Themes page. The library reads the format from the file's contents, so any PNG, JPEG, WebP or GIF (first frame only) works under that name, up to 32 MB, 8192 px a side and 40 million pixels. Without one the theme draws cream paper with pink dots.
 
 Every new build of the library has a new hash, so DoroCord asks about its native code again. Once a release ships the plugin, the Updater may offer the released copy in place of the local one.
 

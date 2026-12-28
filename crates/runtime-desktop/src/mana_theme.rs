@@ -725,6 +725,26 @@ pub fn set_css(css: &str) -> bool {
 /// (used by JS `phoenix.themes.apply`).
 pub fn apply_file(file: &str) -> Result<(), String> {
    let mut showing = showing();
+   let theme = load(file)?;
+   STATE
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .config
+      .active = Some(file.to_owned());
+   showing.set(Some(theme));
+   let saved = persist(&showing);
+   drop(showing);
+   saved
+}
+
+/// Says why [`apply_file`] would refuse `file`, and changes nothing.
+pub fn check_file(file: &str) -> Result<(), String> {
+   load(file).map(drop)
+}
+
+/// Reads `file` and refuses it when it themes nothing with what is picked for
+/// it.
+fn load(file: &str) -> Result<ThemeFile, String> {
    let (themes_dir, picked) = {
       let state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
       let home = state
@@ -742,15 +762,7 @@ pub fn apply_file(file: &str) -> Result<(), String> {
       }
       return Err(format!("theme {file} sets no supported tokens"));
    }
-   STATE
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .config
-      .active = Some(file.to_owned());
-   showing.set(Some(theme));
-   let saved = persist(&showing);
-   drop(showing);
-   saved
+   Ok(theme)
 }
 
 /// Drops the saved active theme from `themes.json`, keeping quick CSS, so a
@@ -1912,6 +1924,7 @@ pub(crate) mod tests {
       STATE,
       ThemeMode,
       apply_file,
+      check_file,
       flush_pending_inner,
       handle_set_global,
       layout_within_bounds,
@@ -2321,6 +2334,7 @@ pub(crate) mod tests {
       set_quick_css(":root { --radius-scale: 1.5; }").expect("set quick css");
 
       for file in ["inert.theme.css", "missing.theme.css"] {
+         assert!(check_file(file).is_err(), "{file}");
          assert!(apply_file(file).is_err(), "{file}");
          assert_eq!(radius_scale(), Some(1.5), "{file}");
          let saved = load_config(&tmp.join("themes.json"));

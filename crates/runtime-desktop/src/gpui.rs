@@ -573,16 +573,6 @@ impl Tab {
       }
    }
 
-   /// Whether the tab is listed: Themes only while a theme plugin is on.
-   pub(crate) fn shown(self) -> bool {
-      self != Self::Themes || crate::looks::themes_shown()
-   }
-
-   /// The tab, or General in place of one that is hidden.
-   fn or_general(self) -> Self {
-      if self.shown() { self } else { Self::General }
-   }
-
    pub(crate) const fn id(self) -> &'static str {
       match self {
          Self::General => "sunbird-settings",
@@ -595,11 +585,7 @@ impl Tab {
 }
 
 pub fn selected_tab() -> Tab {
-   UI_STATE
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .tab
-      .or_general()
+   UI_STATE.lock().unwrap_or_else(PoisonError::into_inner).tab
 }
 
 pub fn select_tab(tab: Tab) {
@@ -1012,7 +998,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::ImportThemeFile => themes::import_file(),
          Action::ImportThemeUrl => themes::import_url(),
          Action::DeleteTheme(file) => themes::confirm_delete(&file),
-         Action::EditTheme(file) => themes::edit(&file),
+         Action::EditTheme(file) => themes::edit(file),
          Action::ThemeSettings(file) => themes::open_settings(file),
          Action::OpenIconPack(folder) => themes::open_icon_pack(&folder),
          Action::DeleteIconPack(folder) => themes::confirm_delete_icon_pack(&folder),
@@ -3257,11 +3243,10 @@ pub fn render_sunbird_page(
       .unwrap_or_else(PoisonError::into_inner)
       .clear();
 
-   let mut ui = UI_STATE
+   let ui = UI_STATE
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .clone();
-   ui.tab = ui.tab.or_general();
    let plugins = phoenix_runtime::plugins();
    page::render(&b, &ui, &plugins, sret, window, app);
    true

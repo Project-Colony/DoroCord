@@ -1,6 +1,6 @@
 //! Who set Discord's theme and fonts, from plugins of either engine, so a
 //! plugin stopping takes back only what it set itself, and whether a theme
-//! plugin is on for the Themes tab and the saved theme to show.
+//! plugin is on for the saved theme to show.
 
 use std::{
    path::PathBuf,
@@ -75,6 +75,15 @@ pub fn active_file() -> Option<String> {
       .map_or_else(mana_theme::active_file, |theme| theme.file.clone())
 }
 
+/// [`active_file`], unless it stays hidden because no theme plugin is on.
+pub fn showing_file() -> Option<String> {
+   let plugin_look = THEME
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .is_some();
+   (plugin_look || themes_shown()).then(active_file).flatten()
+}
+
 pub fn owns_file(owner: &Owner) -> bool {
    THEME
       .lock()
@@ -114,7 +123,7 @@ pub fn release(owner: &Owner) {
 /// shader-background imports none of it and reads `themes.json` itself.
 const THEME_PLUGINS: [&str; 2] = ["desktop-themes", "shader-background"];
 
-/// Whether the Themes tab shows, which it does while a theme plugin is on.
+/// Whether a theme plugin is on, without which the saved theme stays hidden.
 pub fn themes_shown() -> bool {
    mana_theme::saved_shown()
 }
@@ -131,9 +140,8 @@ const fn saved_showing(theme: Option<&Owner>) -> bool {
    !matches!(theme, Some(Owner::Js(_) | Owner::Wasm(_)))
 }
 
-/// Shows or hides the Themes tab and the theme `themes.json` keeps by whether
-/// a theme plugin is on, so a theme never stays with no switch to take it
-/// off. Runs at start and whenever a plugin is switched, installed or removed.
+/// Shows or hides the theme `themes.json` keeps by whether a theme plugin is
+/// on. Runs at start and whenever a plugin is switched, installed or removed.
 pub fn follow_theme_plugins() {
    let themed = any_theme_plugin(
       phoenix_runtime::plugins()

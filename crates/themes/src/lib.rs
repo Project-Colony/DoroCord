@@ -5,6 +5,7 @@
 
 pub mod aliases;
 pub mod archive;
+pub mod builtin;
 pub mod color;
 pub mod css;
 pub mod elements;

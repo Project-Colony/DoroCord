@@ -1,0 +1,76 @@
+/**
+ * @name Stellar Blade · Enya
+ * @description Enya, light. White ceramic, ice-blue sheen. Fan-made, unofficial.
+ * @author SphereCord
+ * @mode light
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #eef0f3 !important;
+    --background-secondary: #d5dae1 !important;
+    --background-secondary-alt: #ffffff !important;
+    --background-tertiary: #d5dae1 !important;
+    --background-floating: #ffffff !important;
+    --background-nested-floating: #ffffff !important;
+    --deprecated-card-bg: #ffffff !important;
+    --background-base-lowest: #d5dae1 !important;
+    --background-base-lower: #d5dae1 !important;
+    --background-base-low: #eef0f3 !important;
+    --app-frame-background: #d5dae1 !important;
+    --chat-background: #eef0f3 !important;
+    --chat-background-default: #eef0f3 !important;
+    --home-background: #eef0f3 !important;
+    --background-surface-high: #ffffff !important;
+    --background-surface-higher: #e4e8ee !important;
+    --background-surface-highest: #d9dfe7 !important;
+    --bg-surface-raised: #ffffff !important;
+    --card-background-default: #ffffff !important;
+    --modal-background: #e9ecf0 !important;
+    --modal-footer-background: #e9ecf0 !important;
+    --channeltextarea-background: #e2e6ec !important;
+    --input-background: #e2e6ec !important;
+    --background-code: #e2e6ec !important;
+    --background-mod-subtle: #e4e8ee !important;
+    --background-mod-normal: #e4e8ee !important;
+    --background-mod-muted: #dce3ec !important;
+    --background-mod-strong: #d9dfe7 !important;
+    --background-modifier-hover: #e4e8ee !important;
+    --background-modifier-selected: #dce3ec !important;
+    --background-modifier-active: #d9dfe7 !important;
+    --background-modifier-accent: #c2cad4 !important;
+    --text-primary: #171c23 !important;
+    --text-secondary: #3f4a58 !important;
+    --text-normal: #171c23 !important;
+    --text-default: #171c23 !important;
+    --text-muted: #66727f !important;
+    --header-primary: #171c23 !important;
+    --header-secondary: #3f4a58 !important;
+    --channels-default: #66727f !important;
+    --interactive-normal: #3f4a58 !important;
+    --interactive-hover: #171c23 !important;
+    --interactive-active: #171c23 !important;
+    --interactive-muted: #8d97a3 !important;
+    --text-link: #3e90c9 !important;
+    --brand-experiment: #3e90c9 !important;
+    --brand-500: #3e90c9 !important;
+    --brand-560: #3e90c9 !important;
+    --brand-360: #3e90c9 !important;
+    --control-brand-foreground: #3e90c9 !important;
+    --text-brand: #3e90c9 !important;
+    --status-positive: #2f9e5c !important;
+    --status-warning: #c8861e !important;
+    --status-danger: #d5493c !important;
+    --text-positive: #2f9e5c !important;
+    --text-warning: #c8861e !important;
+    --text-danger: #d5493c !important;
+    --info-danger-foreground: #d5493c !important;
+}
