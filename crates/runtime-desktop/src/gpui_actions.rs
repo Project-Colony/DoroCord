@@ -92,6 +92,21 @@ fn pending() -> MutexGuard<'static, Vec<Pending>> {
 /// Hands the main window the unit action `name` and returns once it has it.
 /// Its handlers run when the window's update ends.
 pub fn dispatch(name: &str) -> Result<(), DiscordError> {
+   let name = name.to_owned();
+   // SAFETY: the main window's live Window and App.
+   with_window(move |window, app| unsafe { dispatch_in(&name, window, app) })
+}
+
+/// [`dispatch`] from a render of `window`.
+///
+/// # Safety
+///
+/// `window` and `app` are that render's live `&mut Window` and `&mut App`.
+pub unsafe fn dispatch_in(
+   name: &str,
+   window: *mut c_void,
+   app: *mut c_void,
+) -> Result<(), DiscordError> {
    let (actions, dispatch) = ACTIONS.get().ok_or(DiscordError::NotInBuild {
       what: "GPUI's action dispatch",
    })?;
@@ -101,20 +116,18 @@ pub fn dispatch(name: &str) -> Result<(), DiscordError> {
          what: "a unit action by that name",
       })?
       .vtable;
-   with_window(move |window, app| {
-      // SAFETY: the caller's live Window and App. A unit's box is a dangling
-      // pointer and its vtable, which reports size 0, so the window owns and
-      // later drops a box that holds no allocation.
-      unsafe {
-         dispatch(
-            window,
-            NonNull::<u8>::dangling().as_ptr().cast(),
-            ptr::with_exposed_provenance(vtable),
-            app,
-         );
-      }
-      Ok(())
-   })
+   // SAFETY: the caller's live Window and App. A unit's box is a dangling
+   // pointer and its vtable, which reports size 0, so the window owns and
+   // later drops a box that holds no allocation.
+   unsafe {
+      dispatch(
+         window,
+         NonNull::<u8>::dangling().as_ptr().cast(),
+         ptr::with_exposed_provenance(vtable),
+         app,
+      );
+   }
+   Ok(())
 }
 
 /// Runs one action in the main window's next overlay render.

@@ -1849,6 +1849,9 @@ impl Platform for Desktop {
    }
 
    fn open_url(&self, url: &str) -> Result<(), UiRefusal> {
+      if opens_after_page(url) {
+         return Ok(());
+      }
       open_url(url)
    }
 
@@ -2935,6 +2938,21 @@ fn open_url(url: &str) -> Result<(), UiRefusal> {
    phoenix_ui_desktop::open_url(url).map_err(|err| {
       log::warn!("open URL: {err}");
       UiRefusal::Failed
+   })
+}
+
+/// Opens a plugin's Discord link once the page it is on and Settings are
+/// closed, which would cover what it leads to. False for any other link, or
+/// without a page on screen.
+fn opens_after_page(url: &str) -> bool {
+   if !url.starts_with("discord://") {
+      return false;
+   }
+   let link = url.to_owned();
+   modal::leave_page(move || {
+      if open_url(&link).is_err() {
+         phoenix_ui_desktop::toast("Couldn't open this link.");
+      }
    })
 }
 

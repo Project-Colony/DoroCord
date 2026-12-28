@@ -739,6 +739,10 @@ static ORIG_SETTINGS_LAYER: OnceLock<SettingsLayerFn> = OnceLock::new();
 /// last frame otherwise), so deciding this per frame made the modal flash
 /// between the two.
 static IN_SETTINGS: AtomicBool = AtomicBool::new(false);
+/// Set by [`leave_page`] for Settings to close at a render of its own.
+static LEAVING: Mutex<Option<Leaving>> = Mutex::new(None);
+/// How long [`leave_page`] gives a page to fade and Settings to close.
+const LEAVE_WAIT: Duration = Duration::from_secs(2);
 /// When Settings last rendered, in ms since [`gpui::now_ms`]'s start.
 static SETTINGS_AT: AtomicU64 = AtomicU64::new(0);
 /// Settings this recently rendered may still be open: the press that opens a
@@ -2985,6 +2989,84 @@ pub fn close_page(id: u64) -> bool {
    false
 }
 
+#[cfg_attr(
+   not(any(x86_desktop, target_os = "macos")),
+   expect(
+      dead_code,
+      reason = "Settings closes through a GPUI action, which these have not"
+   )
+)]
+struct Leaving {
+   /// Whether Settings has rendered since the page was gone.
+   page_gone: bool,
+   closed:    mpsc::Sender<()>,
+}
+
+fn leaving() -> MutexGuard<'static, Option<Leaving>> {
+   LEAVING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Closes the page on screen as its user would, and Settings when it is under
+/// it, then runs `then` on a thread of its own. False without a page.
+pub fn leave_page(then: impl FnOnce() + Send + 'static) -> bool {
+   let Some((page, _)) = page_shown() else {
+      return false;
+   };
+   let settings =
+      cfg!(any(x86_desktop, target_os = "macos")) && IN_SETTINGS.load(Ordering::Acquire);
+   let closed = settings.then(|| {
+      let (closed, wait) = mpsc::channel();
+      *leaving() = Some(Leaving {
+         page_gone: false,
+         closed,
+      });
+      wait
+   });
+   let on_close = take_on_close(page);
+   close_page(page);
+   if let Some(on_close) = on_close {
+      dismiss_page(move || on_close());
+   }
+   std::thread::spawn(move || {
+      if let Some(closed) = closed {
+         let _ = closed.recv_timeout(LEAVE_WAIT);
+         // Settings opened later must not close at once.
+         *leaving() = None;
+      }
+      then();
+   });
+   true
+}
+
+/// Closes Settings for [`leave_page`] as Escape does, from a render of it that
+/// drew no modal. Does nothing when no page is being left.
+///
+/// # Safety
+///
+/// `window` and `app` are Settings' live Window and App in its render.
+#[cfg(any(x86_desktop, target_os = "macos"))]
+unsafe fn leave_settings(window: *mut c_void, app: *mut c_void) {
+   let mut leaving = leaving();
+   let Some(state) = leaving.as_mut() else {
+      return;
+   };
+   // The page's own entry in mana's dismiss stack comes before Settings and
+   // lasts until this frame is drawn.
+   if !std::mem::replace(&mut state.page_gone, true) {
+      schedule_next_frame(window, app);
+      return;
+   }
+   let state = leaving.take();
+   drop(leaving);
+   // SAFETY: forwarded from the caller.
+   if let Err(err) = unsafe { crate::gpui_actions::dispatch_in("nav::Dismiss", window, app) } {
+      log::warn!("desktop modal: {err}, Settings stays open over the link");
+   }
+   if let Some(state) = state {
+      let _ = state.closed.send(());
+   }
+}
+
 /// Opens a native GPUI multiline code editor modal for `plugin`.
 pub fn open_code_editor(plugin: String, initial_source: String) {
    resolve_pending_choice();
@@ -4125,6 +4207,11 @@ unsafe extern "C" fn settings_layer_detour(
          let notices = unsafe { crate::notices::build(window, app) };
          (scrim, notices)
       });
+      #[cfg(any(x86_desktop, target_os = "macos"))]
+      if scrim.is_none() {
+         // SAFETY: as above.
+         unsafe { leave_settings(window, app) };
+      }
       if scrim.is_none() && notices.is_none() {
          return;
       }
@@ -7366,6 +7453,69 @@ mod tests {
 
       super::clear_modal_selects();
       assert!(super::lookup_modal_action(id).is_none());
+   }
+
+   #[test]
+   fn a_page_is_closed_before_what_leaves_it_runs() {
+      use std::{
+         sync::mpsc,
+         time::{
+            Duration,
+            Instant,
+         },
+      };
+
+      use super::{
+         ActiveModal,
+         PageModalSpec,
+         active_modal,
+         leave_page,
+         page_shown,
+      };
+
+      let open = || {
+         active_modal().open(
+            ActiveModal::Page {
+               id:   u64::MAX,
+               spec: PageModalSpec {
+                  title:    String::new(),
+                  sections: Vec::new(),
+                  frames:   Vec::new(),
+               },
+            },
+            Instant::now(),
+         );
+      };
+      let (opened, link) = mpsc::channel();
+      let leave = || {
+         let opened = opened.clone();
+         leave_page(move || {
+            let _ = opened.send(page_shown().is_none());
+         })
+      };
+      assert!(!leave(), "there is no page to leave");
+      open();
+      assert!(leave());
+      assert_eq!(link.recv_timeout(Duration::from_secs(10)), Ok(true));
+
+      // Over Settings, the link waits for its second render without the page.
+      #[cfg(any(x86_desktop, target_os = "macos"))]
+      {
+         open();
+         super::IN_SETTINGS.store(true, super::Ordering::Release);
+         assert!(leave());
+         let render = || {
+            // SAFETY: a test locates nothing of Discord's that would read the
+            // window or the app.
+            unsafe { super::leave_settings(std::ptr::null_mut(), std::ptr::null_mut()) };
+         };
+         render();
+         assert!(super::leaving().is_some());
+         assert!(link.try_recv().is_err());
+         render();
+         assert!(super::leaving().is_none());
+         assert_eq!(link.recv_timeout(Duration::from_secs(10)), Ok(true));
+      }
    }
 
    #[test]
