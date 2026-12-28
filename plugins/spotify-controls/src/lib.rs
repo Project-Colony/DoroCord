@@ -3,7 +3,10 @@
 
 mod spotify;
 
-use std::cell::RefCell;
+use std::{
+   cell::RefCell,
+   collections::VecDeque,
+};
 
 use exports::sunbird::plugin::ui_handler::Event;
 use sunbird::plugin::{
@@ -15,6 +18,11 @@ use sunbird::plugin::{
       OptionValue,
       Outcome,
       declare_command,
+   },
+   discord_write::{
+      Write,
+      WriteMethod,
+      send,
    },
    host::{
       current_user,
@@ -104,13 +112,29 @@ enum Hook {
    ShareArtist,
 }
 
+#[derive(sunbird_sdk::ToJson)]
+struct Message<'a> {
+   content: &'a str,
+}
+
+#[derive(sunbird_sdk::FromJson)]
+struct Refusal {
+   message: String,
+}
+
+/// A `/track`, `/album` or `/artist` to answer in `channel` as account `me`.
+struct Share {
+   tag:     Hook,
+   message: String,
+   channel: u64,
+   me:      u64,
+}
+
 #[derive(Default)]
 struct State {
    panel:    Option<UserPanel>,
    commands: Vec<Command>,
    player:   Option<Player>,
-   /// When Spotify last answered.
-   read_at:  u64,
    /// Since when the player is paused.
    paused:   Option<u64>,
    /// The running loop, raised to end it and start another.
@@ -118,6 +142,8 @@ struct State {
    /// The last slider step, so an earlier one of the same drag is dropped.
    drag:     u32,
    dialog:   Option<(Mounted, Track)>,
+   /// What `deferred` has yet to send.
+   shares:   VecDeque<Share>,
 }
 
 thread_local! {
@@ -245,7 +271,6 @@ async fn read() -> Result<(), Trouble> {
                _ => None,
             };
             state.player = player;
-            state.read_at = now();
             Ok(())
          },
          // What was read last still holds.
@@ -520,12 +545,8 @@ async fn dragged(tag: Hook, value: &str, track: Track) {
 
 /// The `/track`, `/album` or `/artist` link, or why there is none.
 async fn link(tag: Hook) -> Result<String, String> {
-   let recent = STATE.with_borrow(|state| {
-      state.player.is_some() && now().saturating_sub(state.read_at) < u64::from(QUIET_MS)
-   });
-   if !recent {
-      read().await.map_err(Trouble::text)?;
-   }
+   // What the panel shows may be a song behind, and a sent link stays.
+   read().await.map_err(Trouble::text)?;
    let track = STATE
       .with_borrow(|state| state.player.as_ref().map(|player| player.track.clone()))
       .ok_or("Nothing is playing on Spotify")?;
@@ -538,6 +559,32 @@ async fn link(tag: Hook) -> Result<String, String> {
       .ok_or("A podcast has no artist to share")?
       .url
       .ok_or_else(|| "That is a file of yours, which has no page on Spotify".to_owned())
+}
+
+async fn post(share: Share) -> Result<(), String> {
+   let link = link(share.tag).await?;
+   // Requests go out as whichever account is in front.
+   if current_user() != Some(share.me) {
+      return Err("You switched accounts, so nothing was sent".to_owned());
+   }
+   let text = format!("{} {link}", share.message.trim());
+   let message = Message {
+      content: text.trim_start(),
+   };
+   let response = send(Write {
+      method: WriteMethod::Post,
+      path:   format!("/channels/{}/messages", share.channel),
+      body:   Some(message.to_json()),
+   })
+   .await
+   .map_err(|_| "Discord didn't answer, so the link may not have been sent")?;
+   if (200..300).contains(&response.status) {
+      return Ok(());
+   }
+   Err(match Refusal::parse(&response.body) {
+      Some(refusal) => format!("Discord refused it: {}", refusal.message),
+      None => format!("Discord refused it ({})", response.status),
+   })
 }
 
 fn share(tag: Hook, name: &str, what: &str) -> Option<Command> {
@@ -561,7 +608,7 @@ struct SpotifyControls;
 
 #[sunbird_sdk::plugin(
    platform: "desktop",
-   grants: [discord_read, http],
+   grants: [discord_write, http],
    description: "Puts a Spotify player above your account, and adds /track, /album and /artist to \
                  send a link to what you are playing. Asks api.spotify.com with the Spotify account \
                  linked to your Discord. The buttons need Spotify Premium. A paused player goes away \
@@ -596,8 +643,14 @@ impl Plugin for SpotifyControls {
       Ok(())
    }
 
-   async fn deferred(_tag: Hook, _id: u64) {
-      restart(0).await;
+   async fn deferred(tag: Hook, _id: u64) {
+      if tag == Hook::Start {
+         restart(0).await;
+      } else if let Some(share) = STATE.with_borrow_mut(|state| state.shares.pop_front())
+         && let Err(why) = post(share).await
+      {
+         toast(&why);
+      }
    }
 
    async fn account_switched(_user: u64) {
@@ -621,7 +674,10 @@ impl Plugin for SpotifyControls {
       }
    }
 
-   async fn invoked(tag: Hook, invocation: Invocation, _place: Place) -> Outcome {
+   async fn invoked(tag: Hook, invocation: Invocation, place: Place) -> Outcome {
+      let (Some(channel), Some(me)) = (place.channel, current_user()) else {
+         return Outcome::Reply("Open a channel to send it in".to_owned());
+      };
       let message = invocation
          .arguments
          .into_iter()
@@ -632,10 +688,18 @@ impl Plugin for SpotifyControls {
             }
          })
          .unwrap_or_default();
-      match link(tag).await {
-         Ok(link) => Outcome::Send(format!("{} {link}", message.trim()).trim_start().to_owned()),
-         Err(why) => Outcome::Reply(why),
-      }
+      STATE.with_borrow_mut(|state| {
+         state.shares.push_back(Share {
+            tag,
+            message,
+            channel,
+            me,
+         });
+      });
+      // JavaScript plugins stand still until a command returns, so Spotify is
+      // asked after this one has.
+      defer(tag.into(), 0);
+      Outcome::None
    }
 }
 

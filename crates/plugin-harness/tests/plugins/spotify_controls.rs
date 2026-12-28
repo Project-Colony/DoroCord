@@ -82,9 +82,23 @@ fn orders(app: &App) -> Vec<String> {
       .collect()
 }
 
+/// The contents of the messages the plugin asked Discord to post.
+fn posted(app: &App) -> Vec<String> {
+   app.raw_requests()
+      .into_iter()
+      .filter(|request| request.url.ends_with("/messages"))
+      .map(|request| {
+         let body = serde_json::from_slice::<Value>(&request.body).expect("JSON");
+         body["content"].as_str().expect("content").to_owned()
+      })
+      .collect()
+}
+
 /// Why `/track` sent nothing.
 fn refused(app: &App) -> String {
+   let _ = app.server().channel().open();
    assert_eq!(app.command("track", ""), CommandOutcome::Nothing);
+   assert_eq!(posted(app), [""; 0]);
    app.toasts().pop().expect("a reason")
 }
 
@@ -236,27 +250,55 @@ scenario!(asks_nothing_of_spotify_without_a_linked_account, |app| {
 });
 
 scenario!(sends_the_links_of_what_plays, |app| {
+   let links = [
+      "https://open.spotify.com/track/2",
+      "https://open.spotify.com/album/1",
+      "listen to https://open.spotify.com/artist/1",
+   ];
    link(app, &song(true));
-   let before = app.fetched().len();
-   let sent = |name: &str| app.command(name, "");
+   let channel = app.server().channel().open().id();
+   for content in links {
+      let content = content.to_owned();
+      app.reply(Api::SendMessage { channel, content }, 200);
+   }
+   // Another song, started elsewhere since the panel last asked.
+   let mut next = song(true);
+   next["item"]["external_urls"]["spotify"] = json!(links[0]);
+   app.web(PLAYER, 200, &next);
 
-   assert_eq!(
-      sent("track"),
-      CommandOutcome::Send("https://open.spotify.com/track/1".to_owned())
-   );
-   assert_eq!(
-      sent("album"),
-      CommandOutcome::Send("https://open.spotify.com/album/1".to_owned())
-   );
+   assert_eq!(app.command("track", ""), CommandOutcome::Nothing);
+   assert_eq!(app.command("album", ""), CommandOutcome::Nothing);
    assert_eq!(
       app.command_with("artist", vec![Argument {
          name:  "message".to_owned(),
          value: Given::Text("listen to".to_owned()),
       }]),
-      CommandOutcome::Send("listen to https://open.spotify.com/artist/1".to_owned())
+      CommandOutcome::Nothing
    );
-   // The panel's own reads are recent enough.
-   assert_eq!(app.fetched().len(), before);
+   assert_eq!(posted(app), links);
+   assert_eq!(app.toasts(), [""; 0]);
+});
+
+scenario!(says_why_a_link_was_not_sent, |app| {
+   link(app, &song(true));
+   let channel = app.server().channel().open().id();
+   app.reply_with(
+      Api::SendMessage {
+         channel,
+         content: "https://open.spotify.com/track/1".to_owned(),
+      },
+      403,
+      &json!({ "message": "Missing Permissions" }),
+   );
+   assert_eq!(app.command("track", ""), CommandOutcome::Nothing);
+   app.web(PLAYER, 429, &json!({}));
+   assert_eq!(app.command("track", ""), CommandOutcome::Nothing);
+
+   assert_eq!(posted(app).len(), 1);
+   assert_eq!(app.toasts(), [
+      "Discord refused it: Missing Permissions",
+      "Spotify is getting too many requests. Try again in a moment",
+   ]);
 });
 
 scenario!(says_when_there_is_nothing_to_share, |app| {
