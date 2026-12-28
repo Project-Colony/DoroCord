@@ -94,3 +94,35 @@ scenario!(draws_nothing_when_discord_refuses, |app| {
    assert!(drawn(app).is_empty());
    assert_eq!(app.requests().len(), 1);
 });
+
+scenario!(waits_out_a_rate_limit_without_starting_over, |app| {
+   app.draw_message(
+      &Message::new(900)
+         .reacted("👍", None, 1)
+         .reacted("blob", Some(77), 1),
+   );
+   app.reply_with(reactors("%F0%9F%91%8D"), 200, &[WITH_AVATAR]);
+   app.reply_with(
+      reactors("blob%3A77"),
+      429,
+      &serde_json::json!({ "retry_after": 1.0 }),
+   );
+   app.wait_until("the second reaction is refused", |app| {
+      drop(drawn(app));
+      app.requests().len() == 2
+   });
+
+   app.reply_with(reactors("blob%3A77"), 200, &[WITH_AVATAR]);
+
+   app.wait_until("both reactions are drawn", |app| drawn(app).len() == 2);
+   assert_eq!(app.requests().len(), 3);
+});
+
+scenario!(asks_again_once_the_connection_is_back, |app| {
+   app.draw_message(&Message::new(900).reacted("👍", None, 1));
+   assert!(drawn(app).is_empty());
+
+   app.reply_with(reactors("%F0%9F%91%8D"), 200, &[WITH_AVATAR]);
+
+   app.wait_until("the reactor is drawn", |app| !drawn(app).is_empty());
+});

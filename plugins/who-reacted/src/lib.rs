@@ -16,7 +16,11 @@ use std::{
 };
 
 use sunbird::plugin::{
-   discord::get,
+   discord::{
+      RequestError,
+      Response,
+      get,
+   },
    gateway::{
       Filter,
       Payload,
@@ -53,6 +57,8 @@ const SHOWN: u64 = 3;
 const MOST_REACTIONS: usize = 10;
 /// Between two requests, in milliseconds.
 const GAP_MS: u32 = 300;
+/// Before asking again after a lost connection or an outage, in milliseconds.
+const RETRY_MS: u32 = 5_000;
 /// Messages kept.
 const MOST_KEPT: usize = 500;
 const EVENTS: [Event; 4] = [
@@ -144,6 +150,25 @@ fn avatar(user: &Value) -> Option<Glyph> {
    })
 }
 
+/// Discord's answer to `path`, once it is no rate limit.
+async fn ask(path: String) -> Result<Response, RequestError> {
+   loop {
+      let response = get(path.clone()).await?;
+      if response.status != 429 {
+         return Ok(response);
+      }
+      let wait = Value::parse(&response.body)
+         .and_then(|body| body.get("retry_after")?.number())
+         .unwrap_or(1.0);
+      #[expect(
+         clippy::cast_possible_truncation,
+         clippy::cast_sign_loss,
+         reason = "clamped"
+      )]
+      sleep((wait * 1000.0).clamp(0.0, 60_000.0) as u32 + GAP_MS).await;
+   }
+}
+
 /// One piece per reaction of message `id`, empty past the ones fetched.
 async fn build(id: u64) -> Result<Vec<Piece>, String> {
    let message = find_message(id).await.ok_or("message not found")?;
@@ -174,7 +199,17 @@ async fn build(id: u64) -> Result<Vec<Piece>, String> {
          "/channels/{channel}/messages/{id}/reactions/{}?limit={SHOWN}&type=0",
          reaction.route
       );
-      let response = get(path).await.map_err(|err| err.name().to_owned())?;
+      let answer = ask(path).await;
+      if !matches!(
+         answer,
+         Ok(Response { status: ..500, .. }) | Err(RequestError::BadPath)
+      ) {
+         // Says nothing about the message, so `remember` keeps nothing and the
+         // next draw asks again.
+         STATE.with_borrow_mut(|state| state.fetching = None);
+         sleep(RETRY_MS).await;
+      }
+      let response = answer.map_err(|err| err.name().to_owned())?;
       if response.status != 200 {
          return Err(format!("HTTP {}", response.status));
       }
@@ -251,7 +286,7 @@ struct WhoReacted;
    platform: ["windows-x86_64", "linux-x86_64"],
    grants: [discord_read, gateway],
    description: "Shows the avatars of who reacted inside each reaction",
-   version: "0.1.0",
+   version: "0.1.1",
    min_sunbird: "2026.12.27.0229",
    author: "komeniki",
    enabled: false,
