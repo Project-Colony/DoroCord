@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use plugin_harness::{
    App,
    Event,
@@ -137,4 +139,41 @@ scenario!(keeps_the_spacing_and_letters_around_an_arrow, |app| {
    crowd_says(app, "Café tips: Give >You more", 5);
 
    assert_eq!(titles(app), ["Café tips: Give You more"]);
+});
+
+scenario!(asks_again_about_a_video_after_a_failed_request, |app| {
+   let other = "https://www.youtube.com/watch?v=9bZkp7q19f0";
+   // No answer yet, as offline, then an error of DeArrow's own.
+   assert_eq!(titles(app), ["YOU WON'T BELIEVE THIS"]);
+   app.web(BRANDING, 503, &());
+   let second = Message::new(901).video(other, "CLICK");
+   assert_eq!(titles_after(app, Event::MessageCreate, &second), ["CLICK"]);
+
+   crowd_says(app, "A Song From 1987", 12);
+   app.elapse(Duration::from_secs(10));
+   let both = Message::new(902).video(VIDEO, "WOW").video(other, "CLICK");
+   assert_eq!(titles_after(app, Event::MessageCreate, &both), [
+      "A Song From 1987",
+      "A Song From 1987"
+   ]);
+});
+
+scenario!(asks_less_often_while_dearrow_stays_down, |app| {
+   app.web(BRANDING, 503, &());
+   assert_eq!(titles(app), ["YOU WON'T BELIEVE THIS"]);
+   app.elapse(Duration::from_secs(10));
+   assert_eq!(titles(app), ["YOU WON'T BELIEVE THIS"]);
+   assert_eq!(app.fetched().len(), 2);
+
+   app.elapse(Duration::from_secs(10));
+   assert_eq!(titles(app), ["YOU WON'T BELIEVE THIS"]);
+   assert_eq!(app.fetched().len(), 2);
+});
+
+scenario!(asks_once_about_a_video_dearrow_does_not_know, |app| {
+   app.web(BRANDING, 404, &());
+
+   assert_eq!(titles(app), ["YOU WON'T BELIEVE THIS"]);
+   assert_eq!(titles(app), ["YOU WON'T BELIEVE THIS"]);
+   assert_eq!(app.fetched().len(), 1);
 });
