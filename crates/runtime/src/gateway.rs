@@ -1151,6 +1151,7 @@ unsafe fn run_detour(
    match (name, data()) {
       ("READY_SUPPLEMENTAL", Some(json)) => crate::presence::ready_supplemental(json),
       ("PRESENCE_UPDATE", Some(json)) => crate::presence::presence_update(json),
+      ("RELATIONSHIP_REMOVE", Some(json)) => crate::presence::relationship_removed(json),
       _ => {},
    }
 

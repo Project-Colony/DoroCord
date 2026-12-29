@@ -3,7 +3,11 @@ use std::{
    collections::BTreeMap,
 };
 
-use sunbird_sdk::Event;
+use sunbird_sdk::{
+   Event,
+   USER_SETTINGS,
+   UserSettings,
+};
 
 use crate::sunbird::plugin::{
    gateway::{
@@ -11,6 +15,7 @@ use crate::sunbird::plugin::{
       Subscription,
       subscribe,
    },
+   host::sleep,
    json::Value,
    log::{
       Level,
@@ -38,6 +43,9 @@ const NAMED_SERVERS: usize = 3;
 /// Carries the user's settings, folders included, when they change. The SDK's
 /// `Event` does not name it.
 const SETTINGS_UPDATE: &str = "USER_SETTINGS_PROTO_UPDATE";
+/// Discord writes its cache every 2.5 s or so (3.8 s at the 90th percentile),
+/// so a read sooner than this after an event can miss what it brought.
+const CACHE_LAG_MS: u32 = 5000;
 
 #[derive(Clone, Copy, sunbird_sdk::Tag)]
 pub(super) enum Hook {
@@ -108,8 +116,25 @@ struct Listed {
    guilds: Vec<String>,
 }
 
-/// Every folder in `settings`. Entries without an id are servers outside any
-/// folder.
+/// Every folder in the account's settings protobuf. Entries without an id are
+/// servers outside any folder.
+fn folders_of(proto: &[u8]) -> Vec<Listed> {
+   UserSettings::new(proto)
+      .folders()
+      .filter_map(|folder| {
+         Some(Listed {
+            id:     folder.id()?,
+            name:   folder
+               .name()
+               .filter(|name| !name.trim().is_empty())
+               .map(str::to_owned),
+            guilds: folder.servers().map(|server| server.to_string()).collect(),
+         })
+      })
+      .collect()
+}
+
+/// Every folder in `settings`, the JSON row a build may keep them in instead.
 fn folders_in(settings: &Value) -> Vec<Listed> {
    let Some(list) = settings.get("guild_folders") else {
       return Vec::new();
@@ -151,7 +176,14 @@ async fn server_names() -> Result<BTreeMap<String, String>, String> {
       .collect())
 }
 
-async fn read_folders() -> Result<Vec<Folder>, String> {
+async fn listed() -> Result<Vec<Listed>, String> {
+   let rows = sql(USER_SETTINGS.to_owned(), Vec::new()).await?;
+   if let Some(Cell::Blob(proto)) = rows.rows.first().and_then(|row| row.first()) {
+      let folders = folders_of(proto);
+      if !folders.is_empty() {
+         return Ok(folders);
+      }
+   }
    let rows = sql(
       "SELECT CAST(v AS TEXT) FROM user_settings_proto WHERE k = ?".to_owned(),
       vec!["settings.v2".to_owned()],
@@ -164,7 +196,11 @@ async fn read_folders() -> Result<Vec<Folder>, String> {
    let settings = text(row.first())
       .and_then(|json| Value::parse(&json))
       .ok_or("the cached settings are not JSON")?;
-   let found = folders_in(&settings);
+   Ok(folders_in(&settings))
+}
+
+async fn read_folders() -> Result<Vec<Folder>, String> {
+   let found = listed().await?;
    let names = if found.iter().any(|folder| folder.name.is_none()) {
       server_names().await?
    } else {
@@ -284,6 +320,16 @@ pub(super) async fn refresh() {
       },
    }
    apply();
+}
+
+/// [`refresh`] now and once the cache has what the event brought, with a last
+/// one for a slow start.
+pub(super) async fn follow() {
+   refresh().await;
+   for wait in [CACHE_LAG_MS, 5 * CACHE_LAG_MS] {
+      sleep(wait).await;
+      refresh().await;
+   }
 }
 
 pub(super) async fn init() {

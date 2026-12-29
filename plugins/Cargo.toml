@@ -6,6 +6,8 @@ members  = [
   "anonymise-file-names",
   "audio-spectrum",
   "better-folders",
+  "better-gif-picker",
+  "better-upload-button",
   "better-youtube-embeds",
   "bigger-stream-preview",
   "block-keywords",
@@ -16,6 +18,7 @@ members  = [
   "clear-urls",
   "client-theme",
   "clip-upload",
+  "clone-emojis",
   "collapse-channels",
   "copy-user-urls",
   "ctrl-enter-send",
@@ -24,6 +27,7 @@ members  = [
   "custom-sounds",
   "custom-timestamps",
   "dearrow",
+  "decor",
   "desktop-themes",
   "disable-call-idle",
   "double-click-voice-channel",
@@ -31,6 +35,7 @@ members  = [
   "emoji-spam",
   "example",
   "fake-profile-themes",
+  "fakenitro",
   "favorite-anything",
   "fix-embeds",
   "font-changer",
@@ -38,6 +43,7 @@ members  = [
   "gif-links",
   "gif-names",
   "gif-paste",
+  "gif-provider-switcher",
   "gif-shuffle",
   "global-badges",
   "hide-composer-buttons",
@@ -45,9 +51,12 @@ members  = [
   "horizontal-server-list",
   "ignore-calls",
   "image-zoom",
+  "keyword-notify",
+  "loading-quotes",
   "magnet-links",
   "member-count",
   "message-latency",
+  "message-logger",
   "message-tags",
   "middle-click-autoscroll",
   "more-quick-reactions",
@@ -66,16 +75,24 @@ members  = [
   "no-reply-mention",
   "notification-volume",
   "one-ping-per-dm",
+  "permissions-viewer",
+  "petpet",
   "pin-dms",
+  "platform-indicators",
   "preview-message",
   "questify",
   "quick-delete",
   "quick-mention",
+  "quick-reply",
   "read-all",
+  "relationship-notifier",
   "reverse-image-search",
+  "reviewdb",
+  "role-color-everywhere",
   "scroll-speed-fix",
   "send-and-forget",
   "send-timestamps",
+  "server-details",
   "server-list-indicators",
   "session-notifier",
   "shortcut-screenshare",
@@ -84,6 +101,7 @@ members  = [
   "silent-message-toggle",
   "silent-typing",
   "spoiler-mode",
+  "spotify-controls",
   "spotify-tweaks",
   "stream-codec-selector",
   "taptap",
@@ -114,3 +132,15 @@ lto           = true
 opt-level     = "z"
 panic         = "abort"
 strip         = true
+
+# Drawing pictures at "z" takes several times as long.
+[profile.release.package.color_quant]
+opt-level = 3
+[profile.release.package.gif]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.petpet]
+opt-level = 3
+[profile.release.package.weezl]
+opt-level = 3

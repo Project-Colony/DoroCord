@@ -30,9 +30,12 @@ pub fn embed(kind: Kind, file_name: &str, description: &str, manifest: Option<&s
    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
       return;
    }
-   let version = env::var("CARGO_PKG_VERSION").expect("cargo sets CARGO_PKG_VERSION");
+   // DoroCord's own, not the crates', which is Sunbird's.
+   const VERSION: &str = "../../colony/version.txt";
+   println!("cargo:rerun-if-changed={VERSION}");
+   let version = fs::read_to_string(VERSION).expect("reading DoroCord's version");
    let mut parts = [0u16; 4];
-   for (part, text) in parts.iter_mut().zip(version.split('.')) {
+   for (part, text) in parts.iter_mut().zip(version.trim().split('.')) {
       *part = text.parse().unwrap_or(0);
    }
    let version = format!("{}.{}.{}.{}", parts[0], parts[1], parts[2], parts[3]);

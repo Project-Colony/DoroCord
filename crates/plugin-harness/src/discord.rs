@@ -35,6 +35,8 @@ struct Channel {
    mentions:   u32,
    kind:       u8,
    recipients: Vec<u64>,
+   /// The account can't see it.
+   hidden:     bool,
    /// The newest message's id.
    last:       Option<u64>,
    cached:     Cached,
@@ -58,6 +60,10 @@ struct Server {
    members:  Vec<(u64, Member)>,
    /// How many members it has, and how many of them are online.
    counts:   (u64, u64),
+   /// Its invites are paused.
+   paused:   bool,
+   /// What the account may do there, as Discord numbers permissions.
+   allowed:  u64,
 }
 
 #[derive(Default)]
@@ -110,6 +116,8 @@ pub struct Discord {
    language:  String,
    /// Messages Phoenix has flushed to SQLite, independent of gateway delivery.
    pub(crate) cached: BTreeMap<String, Vec<u8>>,
+   /// Rows a scenario wrote itself, over the ones the rest of this makes.
+   pub(crate) written: Vec<(Table, String, Vec<u8>)>,
    /// A message to save just after the next snapshot for a message query.
    pub(crate) late_message: Option<(String, Vec<u8>)>,
    last_said: u64,
@@ -125,6 +133,9 @@ struct Counted {
    id:                         String,
    approximate_member_count:   u64,
    approximate_presence_count: u64,
+   owner:                      bool,
+   permissions:                String,
+   features:                   Vec<&'static str>,
 }
 
 /// The one switch in the account's settings the harness keeps.
@@ -197,19 +208,29 @@ pub fn shown_in(proto: &[u8]) -> Option<bool> {
    )
 }
 
-/// A protobuf field of wire type 2, `bytes` under `number`.
-fn field(number: u8, bytes: &[u8]) -> Vec<u8> {
-   let mut out = vec![number << 3 | 2];
-   let mut len = bytes.len();
+/// A protobuf field of wire type 0, `value` under `number`.
+fn varint_field(number: u8, mut value: u64) -> Vec<u8> {
+   let mut out = vec![number << 3];
    loop {
-      let [low, ..] = len.to_le_bytes();
-      len >>= 7;
-      if len == 0 {
+      let [low, ..] = value.to_le_bytes();
+      value >>= 7;
+      if value == 0 {
          out.push(low & 0x7F);
-         break;
+         return out;
       }
       out.push(low | 0x80);
    }
+}
+
+/// A protobuf field of wire type 1, `value` under `number`.
+fn fixed(number: u8, value: u64) -> Vec<u8> {
+   [&[number << 3 | 1][..], &value.to_le_bytes()].concat()
+}
+
+/// A protobuf field of wire type 2, `bytes` under `number`.
+fn field(number: u8, bytes: &[u8]) -> Vec<u8> {
+   let mut out = varint_field(number, bytes.len() as u64);
+   out[0] |= 2;
    out.extend_from_slice(bytes);
    out
 }
@@ -221,6 +242,16 @@ impl Discord {
 
    pub const fn open(&self) -> Option<u64> {
       self.open
+   }
+
+   /// The server of the open channel, none for a DM.
+   pub fn open_server(&self) -> Option<u64> {
+      let open = self.open?;
+      self
+         .servers
+         .iter()
+         .find(|(_, server)| server.channels.contains(&open))
+         .map(|(id, _)| *id)
    }
 
    /// Makes `user` a friend who is online.
@@ -284,6 +315,18 @@ impl Discord {
       }
    }
 
+   pub fn pause_invites(&mut self, server: u64) {
+      if let Some((_, server)) = self.servers.iter_mut().find(|(id, _)| *id == server) {
+         server.paused = true;
+      }
+   }
+
+   pub fn allow(&mut self, server: u64, permissions: u64) {
+      if let Some((_, server)) = self.servers.iter_mut().find(|(id, _)| *id == server) {
+         server.allowed = permissions;
+      }
+   }
+
    /// What `GET /users/@me/guilds?with_counts=true` answers.
    pub fn counted_reply(&self) -> Vec<u8> {
       let servers = self
@@ -294,6 +337,13 @@ impl Discord {
                id:                         id.to_string(),
                approximate_member_count:   server.counts.0,
                approximate_presence_count: server.counts.1,
+               owner:                      false,
+               permissions:                server.allowed.to_string(),
+               features:                   if server.paused {
+                  vec!["COMMUNITY", "INVITES_DISABLED"]
+               } else {
+                  vec!["COMMUNITY"]
+               },
             }
          })
          .collect::<Vec<Counted>>();
@@ -374,6 +424,8 @@ impl Discord {
          channels: Vec::new(),
          members:  Vec::new(),
          counts:   (0, 0),
+         paused:   false,
+         allowed:  0,
       }));
       id
    }
@@ -484,7 +536,8 @@ impl Discord {
             } else {
                u8::from(server.is_none())
             },
-            flags:           0,
+            // OBFUSCATED.
+            flags:           u64::from(channel.hidden) << 17,
             position:        0,
             last_message_id: listed.map(|last| last.to_string()),
             recipient_ids:   channel.recipients.iter().map(u64::to_string).collect(),
@@ -505,6 +558,9 @@ impl Discord {
          }
       }
       rows.extend(self.state_rows()?);
+      for (table, key, json) in &self.written {
+         rows.push(Row(*table, key.clone(), json.clone()));
+      }
       Ok(rows)
    }
 
@@ -547,33 +603,22 @@ impl Discord {
             },
          )?);
       }
-      if !self.folders.is_empty() {
-         #[derive(Serialize)]
-         struct Folder {
-            id: u64,
-         }
-         #[derive(Serialize)]
-         struct Settings {
-            guild_folders: Vec<Folder>,
-         }
-         rows.push(Row::new(
-            Table::Settings,
-            "settings.v2".to_owned(),
-            &Settings {
-               guild_folders: self.folders.iter().map(|&id| Folder { id }).collect(),
-            },
-         )?);
-      }
       rows.push(Row(
          Table::Settings,
          cache::PRELOADED.to_owned(),
          self.preloaded(),
       ));
+      // Discord writes this one too, and keeps nothing in it.
+      rows.push(Row(
+         Table::Settings,
+         "settings.v2".to_owned(),
+         b"{}".to_vec(),
+      ));
       Ok(rows)
    }
 
-   /// The account's `PreloadedUserSettings`: `status.show_current_game` and
-   /// `localization.locale`.
+   /// The account's `PreloadedUserSettings`: `status.show_current_game`,
+   /// `localization.locale` and the server folders.
    fn preloaded(&self) -> Vec<u8> {
       let locale = if self.language.is_empty() {
          "en-US"
@@ -582,10 +627,21 @@ impl Discord {
       };
       let shown = field(3, &[1 << 3, u8::from(!self.hidden)]);
       let previews_off = field(10, &[1 << 3, u8::from(self.go_live.previews_off)]);
+      // A server outside every folder is an entry without an id.
+      let outside = field(1, &fixed(1, 9000));
+      let folders = self.folders.iter().flat_map(|&id| {
+         let folder = [
+            fixed(1, 9001),
+            fixed(1, 9002),
+            field(2, &varint_field(1, id)),
+         ];
+         field(1, &folder.concat())
+      });
       [
          field(5, &previews_off),
          field(11, &shown),
          field(12, &field(1, &field(1, locale.as_bytes()))),
+         field(14, &outside.into_iter().chain(folders).collect::<Vec<_>>()),
       ]
       .concat()
    }
@@ -664,6 +720,12 @@ impl Discord {
    pub fn mute_channel(&mut self, id: u64) {
       if let Some(channel) = self.channel_mut(id) {
          channel.muted = true;
+      }
+   }
+
+   pub fn hide_channel(&mut self, id: u64) {
+      if let Some(channel) = self.channel_mut(id) {
+         channel.hidden = true;
       }
    }
 

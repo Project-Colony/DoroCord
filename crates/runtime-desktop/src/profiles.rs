@@ -1,8 +1,9 @@
 //! Member name decorations (`Decoration::MemberName`) beside the display name
 //! in profiles (mini-profile popouts, the DM side profile, the full profile
-//! modal) and in the friends widget (`overlay-friends-widget`, not the
-//! Friends page, which renders its rows elsewhere). Both views register as
-//! [`Target::Profiles`], which [`crate::members::Place::redraw`] repaints.
+//! modal), their icons alone, and in the friends widget
+//! (`overlay-friends-widget`, not the Friends page, which renders its rows
+//! elsewhere). Both views register as [`Target::Profiles`], which
+//! [`crate::members::Place::redraw`] repaints.
 
 use std::{
    ffi::c_void,
@@ -20,6 +21,7 @@ use phoenix_sigs::locate::{
 };
 
 use crate::{
+   accessories::RenderedAccessory,
    members::{
       MEMBERS,
       MIN_SNOWFLAKE,
@@ -166,6 +168,13 @@ unsafe fn capture(frame: *const u8, window: Option<usize>) {
    }
 }
 
+/// What of `drawn` a profile shows. Discord writes the username right under the
+/// name there, which text after the name would repeat.
+fn beside_name(mut drawn: Vec<RenderedAccessory>) -> Vec<RenderedAccessory> {
+   drawn.retain(|item| !item.icons.is_empty());
+   drawn
+}
+
 unsafe extern "C" fn profile_detour(
    node: *mut c_void,
    child: *mut c_void,
@@ -198,10 +207,8 @@ unsafe extern "C" fn profile_detour(
    let Ok(Some(drawn)) = std::panic::catch_unwind(|| MEMBERS.lookup(user_id)) else {
       return node;
    };
-   if drawn
-      .iter()
-      .all(|item| item.text.is_empty() && item.icons.is_empty())
-   {
+   let drawn = beside_name(drawn);
+   if drawn.is_empty() {
       return node;
    }
    // SAFETY: `items_center` takes the node's handle and returns the one to
@@ -243,4 +250,30 @@ unsafe extern "C" fn friend_detour(
       let _ = std::panic::catch_unwind(|| decorate(row, user_id, FRIEND_LEAD));
    }
    row
+}
+
+#[cfg(test)]
+mod tests {
+   use super::*;
+   use crate::gpui::Icon;
+
+   #[test]
+   fn a_profile_shows_icons_and_no_second_username() {
+      let username = RenderedAccessory {
+         text: "juniper".to_owned(),
+         ..RenderedAccessory::default()
+      };
+      let badge = RenderedAccessory {
+         text: "muted".to_owned(),
+         icons: vec![Icon {
+            frames:   ["muted.svg"].into(),
+            frame_ms: 0,
+            color:    None,
+            uri:      None,
+            radius:   0,
+         }],
+         ..RenderedAccessory::default()
+      };
+      assert_eq!(beside_name(vec![username, badge.clone()]), [badge]);
+   }
 }

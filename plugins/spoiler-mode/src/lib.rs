@@ -25,7 +25,9 @@ use sunbird::plugin::{
    messages::{
       SendHook,
       hook_send,
+      is_preview,
    },
+   settings,
    storage,
    types::{
       Icon,
@@ -38,6 +40,7 @@ use sunbird::plugin::{
       Component,
       Mounted,
       Node,
+      copy,
       mount,
       toast,
    },
@@ -111,22 +114,107 @@ fn look(on: bool) -> Component {
    })
 }
 
-fn wrap_text(text: &str) -> Option<String> {
-   if text.trim().is_empty() || text.contains("||") {
-      return None;
-   }
-   if text.len() + 4 > LIMIT {
-      toast("Message too long to wrap in spoilers");
-      return None;
-   }
-   Some(format!("||{text}||"))
+/// The first spoiler in `text` as Discord reads one, which ends at the next
+/// `||`, between what stands before it and after it.
+fn split_spoiler(text: &str) -> Option<(&str, &str, &str)> {
+   let start = text.find("||")?;
+   let second = start + 2 + text[start + 2..].chars().next()?.len_utf8();
+   let end = second + text[second..].find("||")? + 2;
+   Some((&text[..start], &text[start..end], &text[end..]))
 }
 
-fn spoilerize(message: &Message) {
-   if let Some(content) = message.content()
-      && let Some(wrapped) = wrap_text(&content)
-   {
-      let _ = message.set_content(&wrapped);
+/// A spoiler around `text`, with the whitespace at its ends left outside. Its
+/// own bars are escaped where they would end it, and a space keeps a link or
+/// an @ off the bars after it, which DoroCord would read as part of the link.
+fn cover(text: &str) -> String {
+   let core = text.trim();
+   let Some((lead, tail)) = text.split_once(core).filter(|_| !core.is_empty()) else {
+      return text.to_owned();
+   };
+   let gap = if core.ends_with(['|', '@']) || !links(core).is_empty() {
+      " "
+   } else {
+      ""
+   };
+   let core = if core.contains("||") {
+      core.replace('|', r"\|")
+   } else {
+      core.to_owned()
+   };
+   format!("{lead}||{core}{gap}||{tail}")
+}
+
+/// Each link in `text`, up to the next space.
+fn links(text: &str) -> Vec<&str> {
+   text
+      .split_whitespace()
+      .filter_map(|word| {
+         let lower = word.to_ascii_lowercase();
+         let schemes = ["http:", "https:"].into_iter();
+         let start = schemes.filter_map(|scheme| lower.find(scheme)).min()?;
+         Some(&word[start..])
+      })
+      .collect()
+}
+
+/// `text` with all of it in spoilers, the user's own kept as they are, or why
+/// it cannot be hidden.
+fn hide(text: &str) -> Result<String, &'static str> {
+   let mut hidden = String::new();
+   let mut rest = text;
+   while let Some((before, spoiler, after)) = split_spoiler(rest) {
+      hidden += &cover(before);
+      hidden += spoiler;
+      rest = after;
+   }
+   hidden += &cover(rest);
+   if hidden == text {
+      return Ok(hidden);
+   }
+   // Bars in code are no spoiler, and one read from them would cut the code up.
+   if text.contains('`') {
+      hidden = cover(text);
+   }
+   // DoroCord refuses an edit that changes a link, and sends the text as typed.
+   // After a bare "https:" it looks further on for the host, up to an @.
+   let bare = |link: &&str| link.trim_end_matches(['/', '\\']).ends_with([':', '@']);
+   let misread = text.contains("||") && text.contains('@') && links(text).iter().any(bare);
+   if misread || links(&hidden) != links(text) {
+      return Err("a link in it can't be hidden as a spoiler");
+   }
+   // Only Nitro accounts can type more than the limit, and theirs is twice it.
+   let nitro = text.chars().count() > LIMIT;
+   let limit = if nitro { 2 * LIMIT } else { LIMIT };
+   if hidden.chars().count() > limit {
+      return Err("too long to hide as a spoiler");
+   }
+   Ok(hidden)
+}
+
+/// Says why `text` is not sent. Desktop keeps it in the chat as a failed
+/// message, and phones empty the message box.
+fn hold_back(text: &str, why: &str) {
+   if desktop() || is_preview() {
+      toast(&format!("Not sent: {why}"));
+   } else {
+      copy(text);
+      toast(&format!("Not sent: {why}. The text is copied"));
+   }
+}
+
+/// Whether all of `message` is hidden now.
+fn spoilerize(message: &Message) -> bool {
+   if let Some(content) = message.content() {
+      match hide(&content) {
+         Ok(hidden) if hidden != content => {
+            let _ = message.set_content(&hidden);
+         },
+         Ok(_) => {},
+         Err(why) => {
+            hold_back(&content, why);
+            return false;
+         },
+      }
    }
    for attachment in message.attachments() {
       let Some(filename) = attachment.filename() else {
@@ -136,6 +224,7 @@ fn spoilerize(message: &Message) {
          let _ = attachment.set_filename(&format!("SPOILER_{filename}"));
       }
    }
+   true
 }
 
 struct Toggle {
@@ -157,9 +246,6 @@ struct State {
 impl State {
    fn set(&mut self, on: bool) {
       self.on = on;
-      if let Err(err) = storage::set(KEY, if on { "true" } else { "false" }) {
-         write(Level::Warn, &format!("saving {KEY}: {}", err.name()));
-      }
       if let Some(button) = &self.button {
          let _ = button.node.update(&look(on));
       }
@@ -176,11 +262,17 @@ thread_local! {
 
 struct SpoilerMode;
 
-#[sunbird_sdk::plugin(settings: Options, grants: [discord_write, messages], description: "Adds a toggle to automatically spoiler everything you send", version: "1.4.0", author: "cmdr-chara")]
+#[sunbird_sdk::plugin(settings: Options, grants: [discord_write, messages], description: "Adds a toggle to automatically spoiler everything you send", version: "1.4.1", author: "cmdr-chara")]
 impl Plugin for SpoilerMode {
    async fn init() -> Result<(), String> {
-      let saved = storage::get(KEY).is_some_and(|json| json == "true");
-      let on = Options::load().enabled || saved;
+      let mut on = Options::load().enabled;
+      // Up to 1.4.0 the button saved here, and the mode started on when either
+      // this or the setting was.
+      if let Some(saved) = storage::get(KEY) {
+         on |= saved == "true";
+         settings::set(KEY, &settings::Value::Switch(on));
+         storage::delete(KEY);
+      }
       STATE.with_borrow_mut(|state| state.on = on);
 
       let node = Node::create(0, &look(on))?;
@@ -213,9 +305,12 @@ impl Plugin for SpoilerMode {
       if !on {
          return messages_handler::Verdict::Keep;
       }
-      match wrap_text(&text) {
-         Some(wrapped) => messages_handler::Verdict::Replace(wrapped),
-         None => messages_handler::Verdict::Keep,
+      match hide(&text) {
+         Ok(hidden) => messages_handler::Verdict::Replace(hidden),
+         Err(why) => {
+            hold_back(&text, why);
+            messages_handler::Verdict::Drop
+         },
       }
    }
 
@@ -228,10 +323,11 @@ impl Plugin for SpoilerMode {
       if !on {
          return discord_write_handler::RequestVerdict::Keep;
       }
-      for message in body.messages() {
-         spoilerize(&message);
+      if body.messages().iter().all(spoilerize) {
+         discord_write_handler::RequestVerdict::Keep
+      } else {
+         discord_write_handler::RequestVerdict::Drop
       }
-      discord_write_handler::RequestVerdict::Keep
    }
 
    async fn setting_changed(_key: OptionsKey, options: Options) {
@@ -240,8 +336,7 @@ impl Plugin for SpoilerMode {
 
    async fn ui_event(_tag: u32, event: ui_handler::Event, _place: Place) {
       if let ui_handler::Event::Press = event {
-         let on = STATE.with_borrow(|state| state.on);
-         STATE.with_borrow_mut(|state| state.set(!on));
+         settings::set(KEY, &settings::Value::Switch(!Options::load().enabled));
       }
    }
 }

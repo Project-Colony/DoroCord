@@ -1,6 +1,8 @@
 use phoenix_runtime::{
    Chosen,
    Decoration,
+   discord,
+   gateway,
 };
 use plugin_harness::{
    App,
@@ -189,4 +191,81 @@ scenario!(an_edit_before_the_first_draw_keeps_older_edits, |app| {
    app.restart();
    let history = under(app, 900).join("");
    assert!(history.contains("first") && history.contains("second"));
+});
+
+scenario!(lets_silent_files_through, |app| {
+   // Uploads can take longer than the nonce's grace period.
+   let old = |id| Message::new(id).nonce(100_000_000_000 << 22).silent();
+   for message in [
+      old(900).file("a.mp4"),
+      old(901).sticker(),
+      old(902).forwarding(Message::new(1).saying("hi")),
+   ] {
+      assert!(app.receive(Event::MessageCreate, &message).is_some());
+   }
+   assert!(app.toasts().is_empty());
+});
+
+scenario!(
+   turning_it_off_hands_discord_the_deletes_it_held_back,
+   |app| {
+      let message = Message::new(900).saying("secret");
+      assert!(app.receive(Event::MessageCreate, &message).is_some());
+      assert!(app.receive(Event::MessageDelete, &message).is_none());
+      assert!(app.edited().is_none());
+      app.turn(false);
+      assert!(app.edited().is_some());
+   }
+);
+
+scenario!(
+   puts_back_a_picture_an_edit_removed_but_not_one_another_plugin_hid,
+   |app| {
+      let (shown, bare) = (
+         Message::new(900).saying("one").file("a.png"),
+         Message::new(900).saying("two"),
+      );
+      let _ = app.receive(Event::MessageCreate, &shown);
+      app.draw_message(&shown);
+      let edited = app.receive(Event::MessageUpdate, &bare).unwrap();
+      assert_eq!(edited.files(), ["a.png"]);
+      assert!(under(app, 900).join("").contains("Removed"));
+
+      if !app.host().desktop() {
+         return;
+      }
+      let hidden = |text| Message::new(901).saying(text);
+      let _ = app.receive(Event::MessageCreate, &hidden("one").file("b.png"));
+      app.draw_message(&hidden("one"));
+      let edited = app.receive(Event::MessageUpdate, &hidden("two")).unwrap();
+      assert!(edited.files().is_empty());
+      assert!(!under(app, 901).join("").contains("Removed"));
+   }
+);
+
+scenario!(keeps_a_message_deleted_while_it_reads_a_channel, |app| {
+   let message = Message::new(900).saying("secret");
+   assert!(app.receive(Event::MessageCreate, &message).is_some());
+   let embed = serde_json::json!({
+      "title": "A page", "fields": vec![serde_json::json!({"name": "a", "value": "b"}); 20],
+   });
+   let page = (1000..1050)
+      .map(|id: u64| {
+         serde_json::json!({
+            "id": id.to_string(), "channel_id": "1", "content": "hi",
+            "timestamp": "2026-01-01T00:00:00.000000+00:00",
+            "author": {"id": "2", "username": "someone"},
+            "embeds": [embed, embed],
+         })
+      })
+      .collect::<serde_json::Value>()
+      .to_string()
+      .into_bytes();
+   let url = "https://discord.com/api/v9/channels/1/messages?limit=50";
+   let watched = discord::watch_response("GET", url).expect("it reads channels");
+   let reading = std::thread::spawn(move || discord::run_response_hooks(watched, 200, page));
+   // The page keeps the plugin busy longer than other hooks wait for it.
+   while !reading.is_finished() {
+      assert!(gateway::check_optimistic_delete(1, 900), "Discord took the delete");
+   }
 });

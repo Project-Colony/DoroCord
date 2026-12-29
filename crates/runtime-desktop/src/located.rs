@@ -301,6 +301,9 @@ pub static KEYSTROKE_DISPATCH: Locator<gpui::KeystrokeDispatch> =
 #[cfg(all(target_os = "linux", x86_desktop))]
 pub static LINUX_EVENT_LOOP: Locator<gpui::LinuxEventLoop> =
    Locator::new("gpui::linux_event_loop", |ix| gpui::linux_event_loop(ix));
+#[cfg(all(target_os = "linux", x86_desktop))]
+pub static APP_REDRAW: Locator<gpui::AppRedraw> =
+   Locator::new("gpui::app_redraw", |ix| gpui::app_redraw(ix));
 pub static TEXT_FIELDS: Locator<TextFields> =
    Locator::new("fields::text_fields", |ix| fields::text_fields(ix));
 pub static ANIMATION_FRAME: Locator<usize> =
@@ -456,6 +459,10 @@ pub static PANE_COMMANDS: Locator<PaneCommands> =
 #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
 pub static RECORD_VOICE: Locator<usize> =
    Locator::new("chat::record_voice", |ix| chat::record_voice(ix));
+#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+pub static VOICE_RECORDER: Locator<usize> = Locator::new("chat::voice_recorder", |ix| {
+   chat::voice_recorder(ix, RECORD_VOICE.get(ix)?)
+});
 pub static AVATAR_VIEWER: Locator<AvatarViewer> =
    Locator::new("media_viewer::avatar_viewer", |ix| {
       media_viewer::avatar_viewer(ix)
@@ -491,6 +498,11 @@ pub static SELECTABLE: Locator<Selectable> =
    Locator::new("selectable::selectable", |ix| selectable::selectable(ix));
 pub static SELECTION_COPY: Locator<usize> =
    Locator::new("selectable::copy_selection", |ix| selectable::copy_selection(ix));
+#[cfg(all(target_os = "linux", x86_desktop))]
+pub static TEXT_COPY: Locator<usize> =
+   Locator::new("selectable::copy_text", |ix| {
+      selectable::copy_text(ix, SELECTION_COPY.get(ix)?)
+   });
 pub static RAIL_LIST: Locator<List> = Locator::new("rail::list", |ix| rail::list(ix));
 pub static RAIL_ITEM: Locator<usize> = Locator::new("rail::item", |ix| rail::item(ix));
 pub static RAIL_FOLDERS: Locator<rail::Folders> =
@@ -667,6 +679,8 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       &PANE_COMMANDS,
       #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
       &RECORD_VOICE,
+      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+      &VOICE_RECORDER,
       &SCENE_DRAW,
       #[cfg(all(windows, x86_desktop))]
       &PICTURE_DRAW,
@@ -684,6 +698,8 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       &UNREAD_BADGE,
       &SELECTABLE,
       &SELECTION_COPY,
+      #[cfg(all(target_os = "linux", x86_desktop))]
+      &TEXT_COPY,
       &RAIL_ITEM,
       &RAIL_FOLDERS,
       &DISMISS_STACK,
@@ -702,6 +718,7 @@ pub fn prefetch(ix: &LazyIndex<'_>) {
       #[cfg(x86_desktop)]
       &ZOOM,
       // Reads the server list entry's body, which `server_list` hooks.
+      &RAIL_TOOLTIPS,
       &FOLDER_GRID,
       &FOLDER_OPEN,
       &FOLDER_TOGGLE,

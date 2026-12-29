@@ -56,25 +56,31 @@ fn next(minutes: u64) -> Option<u64> {
    if at > now { Some(at) } else { utc(today + DAY_MS) }
 }
 
-/// `text` with every `` `13:37` `` span as a Discord timestamp.
+/// `text` with every `` `13:37` `` span as a Discord timestamp. A run of
+/// backticks closes at the next one as long, and only a single one can hold a
+/// time, so code blocks go out as typed.
 fn stamp(text: &str) -> Option<String> {
    let mut out = String::with_capacity(text.len());
    let mut rest = text;
    let mut changed = false;
    while let Some(open) = rest.find('`') {
-      let after = &rest[open + 1..];
-      let Some(close) = after.find('`') else {
-         break;
-      };
+      let after = rest[open..].trim_start_matches('`');
+      let fence = &rest[open..rest.len() - after.len()];
       out.push_str(&rest[..open]);
-      match minutes(&after[..close]).and_then(next) {
+      let Some(close) = after.find(fence) else {
+         out.push_str(fence);
+         rest = after;
+         continue;
+      };
+      let time = if fence.len() == 1 { minutes(&after[..close]) } else { None };
+      match time.and_then(next) {
          Some(at) => {
             out.push_str(&format!("<t:{}:t>", at / 1000));
             changed = true;
          },
-         None => out.push_str(&rest[open..=open + 1 + close]),
+         None => out.push_str(&rest[open..open + close + 2 * fence.len()]),
       }
-      rest = &after[close + 1..];
+      rest = &after[close + fence.len()..];
    }
    out.push_str(rest);
    changed.then_some(out)
@@ -85,7 +91,7 @@ struct SendTimestamps;
 #[sunbird_sdk::plugin(
    grants: [messages],
    description: "Turns a time in backticks, like `13:37` or `1:37pm`, into a Discord timestamp when you send it",
-   version: "1.0.0",
+   version: "1.0.1",
    author: "amaanq",
 )]
 impl Plugin for SendTimestamps {

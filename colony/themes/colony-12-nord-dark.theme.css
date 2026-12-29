@@ -1,0 +1,75 @@
+/**
+ * @name Nord · Dark mode
+ * @description Nord, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #2e3440 !important;
+    --background-secondary: #252b37 !important;
+    --background-secondary-alt: #3b4252 !important;
+    --background-tertiary: #252b37 !important;
+    --background-floating: #3b4252 !important;
+    --background-nested-floating: #3b4252 !important;
+    --deprecated-card-bg: #3b4252 !important;
+    --background-base-lowest: #252b37 !important;
+    --background-base-lower: #252b37 !important;
+    --background-base-low: #2e3440 !important;
+    --app-frame-background: #252b37 !important;
+    --chat-background: #2e3440 !important;
+    --chat-background-default: #2e3440 !important;
+    --home-background: #2e3440 !important;
+    --background-surface-high: #3b4252 !important;
+    --background-surface-higher: #434c5e !important;
+    --background-surface-highest: #4c566a !important;
+    --bg-surface-raised: #3b4252 !important;
+    --card-background-default: #3b4252 !important;
+    --modal-background: #2e3440 !important;
+    --modal-footer-background: #2e3440 !important;
+    --channeltextarea-background: #3b4252 !important;
+    --input-background: #3b4252 !important;
+    --background-code: #3b4252 !important;
+    --background-mod-subtle: #434c5e !important;
+    --background-mod-normal: #434c5e !important;
+    --background-mod-muted: #434c5e !important;
+    --background-mod-strong: #4c566a !important;
+    --background-modifier-hover: #434c5e !important;
+    --background-modifier-selected: #434c5e !important;
+    --background-modifier-active: #4c566a !important;
+    --background-modifier-accent: #3b4252 !important;
+    --text-primary: #d8dee9 !important;
+    --text-secondary: #c0c8d4 !important;
+    --text-normal: #d8dee9 !important;
+    --text-default: #d8dee9 !important;
+    --text-muted: #a0aec0 !important;
+    --header-primary: #d8dee9 !important;
+    --header-secondary: #c0c8d4 !important;
+    --channels-default: #a0aec0 !important;
+    --interactive-normal: #c0c8d4 !important;
+    --interactive-hover: #d8dee9 !important;
+    --interactive-active: #d8dee9 !important;
+    --interactive-muted: #7e8fa4 !important;
+    --text-link: #88c0d0 !important;
+    --brand-experiment: #88c0d0 !important;
+    --brand-500: #88c0d0 !important;
+    --brand-560: #88c0d0 !important;
+    --brand-360: #88c0d0 !important;
+    --control-brand-foreground: #88c0d0 !important;
+    --text-brand: #88c0d0 !important;
+    --status-positive: #a3be8c !important;
+    --status-warning: #ebcb8b !important;
+    --status-danger: #bf616a !important;
+    --text-positive: #a3be8c !important;
+    --text-warning: #ebcb8b !important;
+    --text-danger: #bf616a !important;
+    --info-danger-foreground: #bf616a !important;
+}

@@ -1,6 +1,6 @@
 //! Who set Discord's theme and fonts, from plugins of either engine, so a
 //! plugin stopping takes back only what it set itself, and whether a theme
-//! plugin is on for the Themes tab and the saved theme to show.
+//! plugin is on for the saved theme to show.
 
 use std::{
    path::PathBuf,
@@ -75,6 +75,15 @@ pub fn active_file() -> Option<String> {
       .map_or_else(mana_theme::active_file, |theme| theme.file.clone())
 }
 
+/// [`active_file`], unless it stays hidden because no theme plugin is on.
+pub fn showing_file() -> Option<String> {
+   let plugin_look = THEME
+      .lock()
+      .unwrap_or_else(PoisonError::into_inner)
+      .is_some();
+   (plugin_look || themes_shown()).then(active_file).flatten()
+}
+
 pub fn owns_file(owner: &Owner) -> bool {
    THEME
       .lock()
@@ -114,7 +123,7 @@ pub fn release(owner: &Owner) {
 /// shader-background imports none of it and reads `themes.json` itself.
 const THEME_PLUGINS: [&str; 2] = ["desktop-themes", "shader-background"];
 
-/// Whether the Themes tab shows, which it does while a theme plugin is on.
+/// Whether a theme plugin is on, without which the saved theme stays hidden.
 pub fn themes_shown() -> bool {
    mana_theme::saved_shown()
 }
@@ -125,15 +134,34 @@ fn any_theme_plugin<'a>(plugins: impl IntoIterator<Item = (&'a str, bool)>) -> b
       .any(|(name, on)| on && THEME_PLUGINS.contains(&name))
 }
 
+/// Whether a theme plugin is installed and not turned off, read from `home`
+/// before any plugin starts.
+pub fn theme_plugin_kept(home: &std::path::Path) -> bool {
+   #[derive(serde::Deserialize, Default)]
+   #[serde(default)]
+   struct Choices {
+      disabled: Vec<String>,
+   }
+   let choices = std::fs::read(home.join("plugins.json"))
+      .ok()
+      .and_then(|bytes| serde_json::from_slice::<Choices>(&bytes).ok())
+      .unwrap_or_default();
+   THEME_PLUGINS.iter().any(|name| {
+      !choices.disabled.iter().any(|off| off == name)
+         && ["wasm", "js"]
+            .iter()
+            .any(|ext| home.join("plugins").join(format!("{name}.{ext}")).is_file())
+   })
+}
+
 /// Whether the saved theme is what shows, rather than a plugin's own look,
 /// which stays until that plugin drops it.
 const fn saved_showing(theme: Option<&Owner>) -> bool {
    !matches!(theme, Some(Owner::Js(_) | Owner::Wasm(_)))
 }
 
-/// Shows or hides the Themes tab and the theme `themes.json` keeps by whether
-/// a theme plugin is on, so a theme never stays with no switch to take it
-/// off. Runs at start and whenever a plugin is switched, installed or removed.
+/// Shows or hides the theme `themes.json` keeps by whether a theme plugin is
+/// on. Runs at start and whenever a plugin is switched, installed or removed.
 pub fn follow_theme_plugins() {
    let themed = any_theme_plugin(
       phoenix_runtime::plugins()
@@ -196,6 +224,23 @@ mod tests {
          ("font-changer", false),
          ("shader-background", true)
       ]));
+   }
+
+   #[test]
+   fn a_theme_plugin_counts_when_installed_and_not_turned_off() {
+      let home = std::env::temp_dir().join(format!("sunbird-theme-plugin-{}", std::process::id()));
+      std::fs::create_dir_all(home.join("plugins")).unwrap();
+      let none = super::theme_plugin_kept(&home);
+      std::fs::write(home.join("plugins/desktop-themes.wasm"), "").unwrap();
+      let installed = super::theme_plugin_kept(&home);
+      std::fs::write(home.join("plugins.json"), r#"{"disabled":["desktop-themes"],"staff":false}"#)
+         .unwrap();
+      let off = super::theme_plugin_kept(&home);
+      std::fs::write(home.join("plugins/shader-background.js"), "").unwrap();
+      let other = super::theme_plugin_kept(&home);
+      std::fs::remove_dir_all(&home).unwrap();
+
+      assert_eq!([none, installed, off, other], [false, true, false, true]);
    }
 
    #[test]

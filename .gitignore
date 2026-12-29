@@ -126,6 +126,8 @@
 !colony/
 !colony/*
 !colony/themes/*.theme.css
+!colony/stickers/*
+!colony/stickers/cursor/*.ani
 
 # Personal pictures for local builds and tests; never published
 assets/local/

@@ -81,10 +81,13 @@ fn plural(count: usize, word: &str) -> String {
 /// read state or a mention in it. A channel's cached row can lag its read
 /// state's `last_message_id`, and a channel never opened has no read state, so
 /// it counts from when the account joined its server (a snowflake from
-/// `joined_at_ms`).
+/// `joined_at_ms`). Channels the account can't see, which Discord flags with
+/// 131072, don't count.
 const UNREAD: &str = "SELECT json_extract(CAST(c.v AS TEXT), '$.guild_id') FROM channels c LEFT \
                       JOIN read_states r ON r.k = substr(c.k, -20) LEFT JOIN guilds g ON g.k = \
-                      substr(c.k, 1, 20) WHERE max(coalesce(CAST(json_extract(CAST(c.v AS TEXT), \
+                      substr(c.k, 1, 20) WHERE coalesce(json_extract(CAST(c.v AS TEXT), \
+                      '$.flags'), 0) & 131072 = 0 AND \
+                      (max(coalesce(CAST(json_extract(CAST(c.v AS TEXT), \
                       '$.last_message_id') AS INTEGER), CAST(json_extract(CAST(r.v AS TEXT), \
                       '$.last_message_id') AS INTEGER)), coalesce(CAST(json_extract(CAST(r.v AS \
                       TEXT), '$.last_message_id') AS INTEGER), CAST(json_extract(CAST(c.v AS \
@@ -92,7 +95,13 @@ const UNREAD: &str = "SELECT json_extract(CAST(c.v AS TEXT), '$.guild_id') FROM 
                       coalesce(CAST(json_extract(CAST(r.v AS TEXT), '$.ack_message_id') AS \
                       INTEGER), (coalesce(json_extract(CAST(g.v AS TEXT), '$.joined_at_ms'), 0) - \
                       1420070400000) * 4194304) OR json_extract(CAST(r.v AS TEXT), \
-                      '$.mention_count') > 0";
+                      '$.mention_count') > 0)";
+
+/// Leaves out of [`UNREAD`] the channels a permission alone closes, which keep
+/// flags of 0. Discord's own table starts each channel's row with what the
+/// account may do there, and 1024 is View Channel.
+const VISIBLE: &str = " AND NOT EXISTS (SELECT 1 FROM channel_access a WHERE a.k = c.k AND \
+                       json_extract(CAST(a.v AS TEXT), '$[0]') & 1024 = 0)";
 
 /// Servers muted until a time still to come, or for good.
 const MUTED: &str = "SELECT k FROM user_guild_settings WHERE json_extract(CAST(v AS TEXT), \
@@ -117,7 +126,11 @@ async fn ids(query: &str) -> Result<Vec<Option<u64>>, String> {
 }
 
 async fn read_all() -> Result<(), String> {
-   let unread = ids(UNREAD).await?;
+   let unread = match ids(&format!("{UNREAD}{VISIBLE}")).await {
+      Ok(unread) => unread,
+      // A build without that table, or with other rows in it.
+      Err(_) => ids(UNREAD).await?,
+   };
    let dms = unread.iter().filter(|server| server.is_none()).count();
    let mut servers = unread.into_iter().flatten().collect::<Vec<u64>>();
    servers.sort_unstable();
@@ -184,7 +197,7 @@ struct ReadAll;
    grants: [discord_write, gateway],
    settings: Options,
    description: "Adds a button under Home in the server list that marks every server as read (Desktop)",
-   version: "1.3.0",
+   version: "1.3.1",
    author: "acasamit, toxin.zero",
 )]
 impl Plugin for ReadAll {

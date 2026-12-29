@@ -5,6 +5,15 @@ use exports::sunbird::plugin::{
    rewrite_handler,
 };
 use sunbird::plugin::{
+   discord::{
+      Interceptor,
+      Method,
+      Request,
+      Response,
+      Route,
+   },
+   discord_write::intercept_responses,
+   entities::Body,
    gateway::{
       Filter,
       Payload,
@@ -20,7 +29,10 @@ use sunbird::plugin::{
    },
    types::Place,
 };
-use sunbird_sdk::Event;
+use sunbird_sdk::{
+   Api,
+   Event,
+};
 
 /// Tracking parameters on every host. A trailing `*` matches any suffix.
 const EVERYWHERE: &[&str] = &[
@@ -322,12 +334,14 @@ fn may_track(text: &str) -> bool {
 }
 
 const fn stops(byte: u8) -> bool {
-   byte.is_ascii_whitespace() || matches!(byte, b'<' | b'>' | b'(' | b')' | b'`' | b'|')
+   matches!(byte, b'<' | b'>' | b'(' | b')' | b'`' | b'|')
 }
 
 /// The length of the link starting at `text`, which starts with a scheme,
 /// taking balanced parentheses like a Wikipedia URL.
 fn link_length(text: &str) -> usize {
+   // Any space ends it, like the wide one between Japanese words.
+   let text = text.split(char::is_whitespace).next().unwrap_or(text);
    let bytes = text.as_bytes();
    let mut at = 0;
    while at < bytes.len() {
@@ -386,9 +400,38 @@ fn clean_links(text: &str) -> String {
    }
 }
 
+/// [`clean_links`] for a page of messages, which the runtime takes or refuses
+/// as a whole. A word it would refuse stays as it is, so the rest is cleaned.
+fn clean_words(text: &str) -> String {
+   text
+      .split_inclusive(char::is_whitespace)
+      .map(|word| {
+         if comparable(word) {
+            clean_links(word)
+         } else {
+            word.to_owned()
+         }
+      })
+      .collect()
+}
+
+/// Whether the runtime can tell that the link in `word` only lost trackers. It
+/// reads a link up to the next space, less the punctuation at its end, so not
+/// in a spoiler, in code or with a second link right after it.
+fn comparable(word: &str) -> bool {
+   let lower = word.to_ascii_lowercase();
+   let link = lower.find("http").map_or("", |start| &word[start..]);
+   lower.matches("http:").count() + lower.matches("https:").count() == 1
+      && link[link_length(link)..]
+         .trim_end()
+         .chars()
+         .all(|letter| ".,!?;:])>\"'*~".contains(letter))
+}
+
 /// The handles that keep the plugin's hooks registered.
 struct Hooks {
    _rewrites: [Subscription; 2],
+   _history:  Interceptor,
    _send:     SendHook,
 }
 
@@ -399,9 +442,9 @@ thread_local! {
 struct ClearUrls;
 
 #[sunbird_sdk::plugin(
-   grants: [rewrite, messages],
+   grants: [rewrite, discord_write, messages],
    description: "Removes tracking parameters from links you send and receive",
-   version: "0.4.0",
+   version: "0.4.1",
    author: "amaanq",
 )]
 impl Plugin for ClearUrls {
@@ -417,6 +460,10 @@ impl Plugin for ClearUrls {
       let update = intercept(0, Event::MessageUpdate.name(), all())?;
       HOOKS.set(Some(Hooks {
          _rewrites: [create, update],
+         _history:  intercept_responses(0, &Route {
+            method:   Some(Method::Get),
+            endpoint: Api::Messages.into(),
+         }),
          _send:     hook_send(0),
       }));
       Ok(())
@@ -430,6 +477,26 @@ impl Plugin for ClearUrls {
          }
       }
       rewrite_handler::Verdict::Keep
+   }
+
+   async fn discord_rewrite_response(
+      _tag: u32,
+      _request: Request,
+      status: u16,
+      body: &Body,
+   ) -> Option<Response> {
+      if status != 200 {
+         return None;
+      }
+      for message in body.messages() {
+         if let Some(content) = message.content().filter(|content| may_track(content)) {
+            let cleaned = clean_words(&content);
+            if cleaned != content {
+               let _ = message.set_content(&cleaned);
+            }
+         }
+      }
+      None
    }
 
    fn send(_tag: u32, text: String, _place: Place) -> messages_handler::Verdict {

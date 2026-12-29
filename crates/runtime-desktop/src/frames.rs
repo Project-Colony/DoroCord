@@ -41,15 +41,14 @@ mod imp {
             AtomicBool,
             AtomicPtr,
             AtomicU8,
+            AtomicU64,
             Ordering,
          },
       },
-      time::Duration,
-   };
-   #[cfg(windows)]
-   use std::{
-      sync::atomic::AtomicU64,
-      time::Instant,
+      time::{
+         Duration,
+         Instant,
+      },
    };
 
    use phoenix_sigs::locate::frames::WindowFrames;
@@ -81,9 +80,13 @@ mod imp {
    const IDLE_MS: u64 = 2000;
    #[cfg(windows)]
    const IDLE_TICK: Duration = Duration::from_millis(250);
-   #[cfg(windows)]
+   /// How long after an animated frame the frame thread leaves an X11 window
+   /// alone, in milliseconds. A frame Discord drew itself then counts as one of
+   /// the animation's: X11 windows ask for no present mode, unlike Wayland's,
+   /// and more frames than the display shows make the UI thread wait for it.
+   #[cfg(target_os = "linux")]
+   const X11_GAP_MS: u64 = 8;
    static DRAWN_AT: AtomicU64 = AtomicU64::new(0);
-   #[cfg(windows)]
    static EPOCH: OnceLock<Instant> = OnceLock::new();
    /// Where an `Rc`'s value starts, after its strong and weak counts.
    const RC_VALUE: usize = 2 * size_of::<usize>();
@@ -230,7 +233,6 @@ mod imp {
       // read as one, alive while it presents, and GPUI only reads or sets it
       // on this thread, the one presenting.
       unsafe { std::ptr::with_exposed_provenance_mut::<u8>(flag).write(1) };
-      #[cfg(windows)]
       DRAWN_AT.store(now_ms(), Ordering::Relaxed);
       #[cfg(target_os = "linux")]
       if wanted >= 2 {
@@ -257,7 +259,6 @@ mod imp {
       (held && value.first().is_some_and(|&flag| flag <= 1)).then_some(at)
    }
 
-   #[cfg(windows)]
    fn now_ms() -> u64 {
       u64::try_from(EPOCH.get_or_init(Instant::now).elapsed().as_millis()).unwrap_or(u64::MAX)
    }
@@ -283,16 +284,16 @@ mod imp {
                      return;
                   }
                }
-               // Wayland requests while frames chain change nothing.
-               #[cfg(windows)]
+               // Wayland requests while frames chain change nothing, and X11
+               // frames chain through these alone.
                let still = now_ms().saturating_sub(DRAWN_AT.load(Ordering::Relaxed));
                #[cfg(windows)]
                let (stalled, tick) = (
                   still >= STALLED_MS,
                   if still >= IDLE_MS { IDLE_TICK } else { TICK },
                );
-               #[cfg(not(windows))]
-               let (stalled, tick) = (true, TICK);
+               #[cfg(target_os = "linux")]
+               let (stalled, tick) = (!crate::os::on_x11() || still >= X11_GAP_MS, TICK);
                if stalled {
                   Os::request_frames();
                }

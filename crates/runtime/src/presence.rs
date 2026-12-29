@@ -1,5 +1,6 @@
 //! Which friends are online, from `READY_SUPPLEMENTAL`'s friend presences and
-//! the guild-less `PRESENCE_UPDATE`s after it, which are friends' own.
+//! the guild-less `PRESENCE_UPDATE`s after it, which are friends' own, until a
+//! `RELATIONSHIP_REMOVE` ends the friendship.
 
 use std::{
    collections::HashMap,
@@ -84,6 +85,17 @@ pub fn presence_update(json: &str) {
    };
    if let Some(statuses) = friends().as_mut() {
       statuses.insert(id, online(&update.status));
+   }
+}
+
+/// Forgets the friend a `RELATIONSHIP_REMOVE`'s `json` names, whose presence
+/// Discord may not send again.
+pub fn relationship_removed(json: &str) {
+   let Ok(Ok(id)) = serde_json::from_str::<User>(json).map(|user| user.id.parse()) else {
+      return;
+   };
+   if let Some(statuses) = friends().as_mut() {
+      statuses.remove(&id);
    }
 }
 

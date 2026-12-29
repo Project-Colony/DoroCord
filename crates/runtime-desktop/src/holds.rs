@@ -78,10 +78,13 @@ pub enum Hold {
    NativeTitlebar,
    NoMessageFade,
    StillTypingDots,
+   NoLayerFade,
    RoleColors(RoleColorPlace),
    NoUnblockToJump,
    CtrlEnterSend,
    GifPaste,
+   GifFavoritesFirst,
+   UploadOnClick,
    ExpandedMessageToolbar,
    ActiveAccountBadge,
    PlainFolders,
@@ -93,6 +96,9 @@ pub enum Hold {
    /// Refused `YouTube` embeds reopen on `youtube-nocookie.com`
    /// ([`crate::embed_script`]).
    YoutubeEmbedUnblock,
+   /// Spotify embeds play at this percentage of their volume
+   /// ([`crate::embed_script`]).
+   SpotifyEmbedVolume(u8),
 }
 
 struct Held {
@@ -134,6 +140,7 @@ impl Hold {
          Self::NativeTitlebar => "titlebar",
          Self::NoMessageFade => "message fade",
          Self::StillTypingDots => "typing dots",
+         Self::NoLayerFade => "settings fade",
          Self::RoleColors(RoleColorPlace::Mentions) => "mention role colors",
          Self::RoleColors(RoleColorPlace::MemberList) => "member list role colors",
          Self::RoleColors(RoleColorPlace::VoiceUsers) => "voice user role colors",
@@ -141,7 +148,8 @@ impl Hold {
          Self::RoleColors(RoleColorPlace::PollVoters) => "poll voter role colors",
          Self::NoUnblockToJump => "jump prompt",
          Self::CtrlEnterSend => "message box keys",
-         Self::GifPaste => "GIF picker",
+         Self::GifPaste | Self::GifFavoritesFirst => "GIF picker",
+         Self::UploadOnClick => "upload button",
          Self::ActiveAccountBadge => "active account badge",
          Self::ExpandedMessageToolbar => "expanded message toolbar",
          Self::PlainFolders => "server folders",
@@ -149,6 +157,7 @@ impl Hold {
          Self::VoiceSpectrum | Self::VoiceWave => "voice messages",
          Self::YoutubeEmbedAds => "YouTube embed ads",
          Self::YoutubeEmbedUnblock => "refused YouTube embeds",
+         Self::SpotifyEmbedVolume(_) => "Spotify embed volume",
       }
    }
 }
@@ -218,6 +227,7 @@ pub fn silent_alert(ids: [u64; 2]) -> bool {
 }
 
 /// Takes `hold` for plugin `owner`, or `None` where this build lacks it.
+#[expect(clippy::too_many_lines, reason = "one arm per hold")]
 pub fn take(owner: &str, hold: Hold) -> Option<u64> {
    let taken = match hold {
       Hold::CollapsedChannels => sidebar::collapse(true),
@@ -267,6 +277,12 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::ExpandedMessageToolbar => crate::message_toolbar::expanded::ready(),
       #[cfg(not(all(x86_desktop, windows)))]
       Hold::ActiveAccountBadge | Hold::ExpandedMessageToolbar | Hold::StillTypingDots => false,
+      Hold::NoLayerFade => crate::layer_fade::ready(),
+      Hold::GifFavoritesFirst => crate::gif_picker::favorites_ready(),
+      #[cfg(any(x86_desktop, arm64_desktop))]
+      Hold::UploadOnClick => crate::upload_button::ready(),
+      #[cfg(not(any(x86_desktop, arm64_desktop)))]
+      Hold::UploadOnClick => false,
       Hold::PlainFolders => folder_icons::plain_ready(),
       Hold::Folders(_) => crate::folder_toggle::ready(),
       #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
@@ -294,10 +310,9 @@ pub fn take(owner: &str, hold: Hold) -> Option<u64> {
       Hold::HiddenCalls => call_buttons::ready(),
       Hold::HiddenRow(_) => composer::buttons::ids_hooked(),
       Hold::HiddenCount(_) | Hold::CallIdleOff(_) | Hold::NoF1 => true,
-      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
-      Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => crate::embed_script::hooked(),
-      #[cfg(not(all(x86_desktop, any(windows, target_os = "linux"))))]
-      Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock => false,
+      Hold::YoutubeEmbedAds | Hold::YoutubeEmbedUnblock | Hold::SpotifyEmbedVolume(_) => {
+         crate::embed_script::hooked()
+      },
    };
    note(owner, &hold, taken);
    if !taken {
@@ -368,11 +383,14 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HorizontalServers(_)
          | Hold::NoMessageFade
          | Hold::StillTypingDots
+         | Hold::NoLayerFade
          | Hold::RoleColors(_)
          | Hold::NoDeleteConfirm
          | Hold::NativeTitlebar
          | Hold::CtrlEnterSend
          | Hold::GifPaste
+         | Hold::GifFavoritesFirst
+         | Hold::UploadOnClick
          | Hold::ActiveAccountBadge
          | Hold::ExpandedMessageToolbar
          | Hold::PlainFolders
@@ -392,7 +410,8 @@ fn drop_where(gone: impl Fn(&Held) -> bool) {
          | Hold::HiddenCount(_)
          | Hold::CallIdleOff(_)
          | Hold::YoutubeEmbedAds
-         | Hold::YoutubeEmbedUnblock => {},
+         | Hold::YoutubeEmbedUnblock
+         | Hold::SpotifyEmbedVolume(_) => {},
       }
       false
    });
@@ -445,12 +464,18 @@ fn apply(held: &[Held]) {
    crate::delete_confirm::skip(held.iter().any(|entry| entry.hold == Hold::NoDeleteConfirm));
    #[cfg(x86_desktop)]
    crate::message_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoMessageFade));
+   crate::layer_fade::enable(held.iter().any(|entry| entry.hold == Hold::NoLayerFade));
    #[cfg(all(windows, x86_desktop))]
    crate::typing_dots::enable(held.iter().any(|entry| entry.hold == Hold::StillTypingDots));
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   crate::upload_button::enable(held.iter().any(|entry| entry.hold == Hold::UploadOnClick));
    #[cfg(any(x86_desktop, target_os = "macos"))]
    crate::ctrl_enter::enable(held.iter().any(|entry| entry.hold == Hold::CtrlEnterSend));
    #[cfg(any(x86_desktop, arm64_desktop))]
    crate::gif_paste::enable(held.iter().any(|entry| entry.hold == Hold::GifPaste));
+   crate::gif_picker::open_on_favorites(
+      held.iter().any(|entry| entry.hold == Hold::GifFavoritesFirst),
+   );
    #[cfg(all(x86_desktop, windows))]
    crate::unread_badge::active::enable(held.iter().any(|h| h.hold == Hold::ActiveAccountBadge));
    #[cfg(all(x86_desktop, windows))]
@@ -482,11 +507,13 @@ fn apply(held: &[Held]) {
       if let Hold::HiddenRow(row) = entry.hold { Some(row) } else { None }
    }));
    phoenix_ui_desktop::take_f1(held.iter().any(|entry| entry.hold == Hold::NoF1));
-   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    crate::embed_script::set(
       held.iter().any(|entry| entry.hold == Hold::YoutubeEmbedAds),
       held
          .iter()
          .any(|entry| entry.hold == Hold::YoutubeEmbedUnblock),
+      held.iter().filter_map(|entry| {
+         if let Hold::SpotifyEmbedVolume(percent) = entry.hold { Some(percent) } else { None }
+      }),
    );
 }

@@ -96,6 +96,8 @@ pub fn pane_commands(ix: &Index<'_>) -> Found<PaneCommands> {
 /// ```
 pub fn record_voice(ix: &Index<'_>) -> Found<usize> {
    const ID: &[u8] = b"record-voice-message";
+   /// Where the closure's vtable has its `call`.
+   const CALL: usize = 0x28;
    /// Calls before the id's load among which the constructor is.
    const CALLS: usize = 3;
    const DEPTH: usize = 3;
@@ -138,7 +140,7 @@ pub fn record_voice(ix: &Index<'_>) -> Found<usize> {
             let Op::Addr { target: vtable, .. } = step.op else {
                continue;
             };
-            found.extend(closure_calls(ix, vtable).filter(|handler| loads(handler, &views)));
+            found.extend(closure_calls(ix, vtable, CALL).filter(|handler| loads(handler, &views)));
          }
       }
       level = next;
@@ -153,16 +155,100 @@ pub fn record_voice(ix: &Index<'_>) -> Found<usize> {
    one("the voice message recorder's handler", &found)
 }
 
-/// What the closure of `vtable` calls from its `call` slot, nothing where
+/// Discord's `fn(&mut App) -> &mut Option<Recorder>`, whose answer starts with
+/// four zero bytes while no voice message recorder is open.
+///
+/// It is GPUI's `default_global`, so asking also notifies what observes the
+/// recorder.
+///
+/// `handler` is [`record_voice`]'s. It updates the pane with a closure, which
+/// calls what opens the recorder with the App fourth. That asks for a recorder
+/// that is open already, and again to put the new one there.
+pub fn voice_recorder(ix: &Index<'_>, handler: usize) -> Found<usize> {
+   const CALL_MUT: usize = 0x20;
+   if !matches!(ix.isa, Isa::X86_64 { win64: false }) {
+      return Err("the open voice recorder was only read on Linux x86-64".to_owned());
+   }
+   let mut found = ix
+      .func(handler)?
+      .flat_steps()
+      .iter()
+      .filter_map(|step| {
+         match step.op {
+            Op::Addr { target, .. } => Some(target),
+            _ => None,
+         }
+      })
+      .flat_map(|vtable| closure_calls(ix, vtable, CALL_MUT))
+      .flat_map(|opener| asked_twice(ix.isa, &opener.flat_steps()))
+      .filter(|&asked| {
+         // It makes an empty answer the first time it is asked.
+         ix.function(asked).is_some_and(|func| {
+            func.steps().iter().any(|step| {
+               matches!(
+                  step.op,
+                  Op::Store { value: Value::Imm(0), base, offset: 0, size: 4 } if base == ix.isa.ret()
+               )
+            })
+         })
+      })
+      .collect::<Vec<_>>();
+   found.sort_unstable();
+   found.dedup();
+   one("the open voice recorder", &found)
+}
+
+/// What `steps` call more than once with the fourth argument they were handed
+/// as the first, each time to test whether the answer starts with four zero
+/// bytes.
+fn asked_twice(isa: Isa, steps: &[Step]) -> Vec<usize> {
+   /// Steps after the call that the test is among.
+   const REACH: usize = 4;
+   let (Some(this), Some(app)) = (isa.arg(0), isa.arg(3)) else {
+      return Vec::new();
+   };
+   let mut rest = steps.iter();
+   let mut asked = Vec::new();
+   flow::follow(isa, steps, app, |step, holds| {
+      rest.next();
+      let tested = rest
+         .clone()
+         .take(REACH)
+         .take_while(|step| step.writes >> isa.ret() & 1 == 0)
+         .any(|step| {
+            matches!(
+               step.op,
+               Op::CmpMem { base, offset: 0, size: 4, value: 0 } if base == isa.ret()
+            )
+         });
+      if let Op::Call(callee) = step.op
+         && holds(this)
+         && tested
+      {
+         asked.push(callee);
+      }
+   });
+   asked.sort_unstable();
+   asked
+      .chunk_by(|one, next| one == next)
+      .filter(|same| same.len() > 1)
+      .map(|same| same[0])
+      .collect()
+}
+
+/// What the closure of `vtable` calls from the method at `slot`, nothing where
 /// `vtable` is none.
-fn closure_calls<'ix>(ix: &'ix Index<'_>, vtable: usize) -> impl Iterator<Item = Func<'ix>> {
-   const CALL: usize = 0x28;
+fn closure_calls<'ix>(
+   ix: &'ix Index<'_>,
+   vtable: usize,
+   slot: usize,
+) -> impl Iterator<Item = Func<'ix>> {
    let aligned = ix
       .image
       .read_usize(vtable + 0x10)
       .is_some_and(|align| align.is_power_of_two() && align <= 16);
    aligned
-      .then(|| ix.image.read_usize(vtable + CALL))
+      .then(|| ix.image.read_usize(vtable + slot))
       .flatten()
       .and_then(|call| ix.function(call))
       .into_iter()
@@ -773,4 +859,53 @@ fn moved_halves(steps: &[Step]) -> Vec<u64> {
       }
    }
    halves
+}
+
+#[cfg(test)]
+mod tests {
+   use phoenix_hook::image::Format;
+
+   use super::*;
+   use crate::index::{
+      op,
+      test_image::{
+         BASE,
+         image,
+      },
+   };
+
+   #[test]
+   fn the_open_recorder_is_asked_for_twice_with_the_app() {
+      const FIRST: [u8; 3] = [0x49, 0x89, 0xCF]; // mov r15, rcx
+      const APP: [u8; 3] = [0x4C, 0x89, 0xFF]; // mov rdi, r15
+      const OTHER: [u8; 3] = [0x4C, 0x89, 0xF7]; // mov rdi, r14
+      const EMPTY: [u8; 3] = [0x83, 0x38, 0]; // cmp dword [rax], 0
+      let asked = |parts: &[&[u8]]| {
+         let code = parts.concat();
+         let end = BASE + code.len();
+         let image = image(Format::Elf, code);
+         let isa = Isa::X86_64 { win64: false };
+         asked_twice(isa, &op::decode(&image, isa, BASE, end)).len()
+      };
+      // `call BASE`, `at` bytes in.
+      let ask = |at: usize| {
+         let rel = i32::try_from(at + 5).unwrap().wrapping_neg().to_le_bytes();
+         [0xE8, rel[0], rel[1], rel[2], rel[3]]
+      };
+      assert_eq!(
+         asked(&[&FIRST, &APP, &ask(6), &EMPTY, &APP, &ask(17), &EMPTY]),
+         1
+      );
+      assert_eq!(asked(&[&FIRST, &APP, &ask(6), &EMPTY]), 0, "once");
+      assert_eq!(
+         asked(&[&FIRST, &APP, &ask(6), &EMPTY, &APP, &ask(17)]),
+         0,
+         "one answer is not looked at"
+      );
+      assert_eq!(
+         asked(&[&FIRST, &APP, &ask(6), &EMPTY, &OTHER, &ask(17), &EMPTY]),
+         0,
+         "not the App"
+      );
+   }
 }

@@ -31,6 +31,7 @@ use crate::{
       arg_offset,
       entry_hookable,
       framed_steps,
+      hookable,
       profiles::unthunk,
       regs_of,
       rows::x86_frame,
@@ -119,6 +120,137 @@ pub fn mention_style(ix: &Index<'_>) -> Found<MentionStyle> {
       kind,
       user,
    })
+}
+
+/// [`MentionRuns`] of the chat layout on Linux, which looks a text position's
+/// style up inline, so [`MentionStyle::style_at`] never runs for a message.
+/// `style` tells what a run's style and a link hold.
+pub fn laid_out_runs(ix: &Index<'_>, style: &MentionStyle) -> Found<MentionRuns> {
+   if !matches!(ix.isa, Isa::X86_64 { win64: false }) {
+      return Err("the chat layout's markup was only read on Linux x86-64".to_owned());
+   }
+   let layout = ix
+      .literal(b"mention-pill")
+      .and(&ix.literal(b"role-mention-dot"))
+      .one("the chat layout")?;
+   hookable(ix, layout.start)?;
+   // Both return through a slot, so their markup comes second.
+   let markup = ix.isa.slot_arg(0).ok_or("no second argument")?;
+   let lookups = |func: &Func<'_>| {
+      let steps = func.steps();
+      (0..steps.len())
+         .filter_map(|at| run_lookup(ix, &steps, at))
+         .filter(|&(list, ..)| holds_argument(ix, &steps, list, markup))
+         .map(|(_, found)| found)
+         .collect::<Vec<_>>()
+   };
+   let known = only(lookups(&ix.func(style.style_at)?), "the runs of markup")?;
+   let (runs, run, kept) = only(lookups(&layout), "the runs the chat layout reads")?;
+   if (runs, run, kept) != known {
+      return Err("the chat layout reads other runs than the painters".to_owned());
+   }
+   Ok(MentionRuns {
+      readers: vec![layout.start],
+      runs,
+      run,
+      tag: kept + style.tag,
+      color: kept + style.color,
+      links: style.links,
+      link: style.stride,
+      kind: style.kind,
+      user: style.user,
+   })
+}
+
+/// `(list, (runs, run, style))` when `steps[at]` copies out the style of the run
+/// a loop found: the step before it that loads the runs' count, where markup
+/// keeps their pointer, a run's size and where in a run its style is, which goes
+/// on to the run's end.
+fn run_lookup(ix: &Index<'_>, steps: &[Step], at: usize) -> Option<(usize, (isize, usize, isize))> {
+   /// How far before its copy the search of a style begins.
+   const REACH: usize = 40;
+   const RCX: Reg = 1;
+   const RSI: Reg = 6;
+   if !copies_run(ix, &steps[at]) {
+      return None;
+   }
+   let from = at.saturating_sub(REACH);
+   let before = &steps[from..at];
+   let words = before.iter().rev().find_map(|step| {
+      match step.op {
+         Op::Imm { reg: RCX, value } => isize::try_from(value).ok(),
+         _ => None,
+      }
+   })?;
+   let style = before.iter().rev().find_map(|step| {
+      match step.op {
+         Op::Offset {
+            reg: RSI,
+            base: RSI,
+            offset,
+         } => Some(offset),
+         _ => None,
+      }
+   })?;
+   let run = style + words * 8;
+   let next = before.iter().rposition(
+      |step| matches!(step.op, Op::Offset { reg, base, offset } if reg == base && offset == run),
+   )?;
+   let loads = before[..next]
+      .iter()
+      .enumerate()
+      .filter_map(|(at, step)| {
+         match step.op {
+            Op::Load {
+               base,
+               offset,
+               size: 8,
+               ..
+            } => Some((at, base, offset)),
+            _ => None,
+         }
+      })
+      .collect::<Vec<_>>();
+   // The loop tests the count before it loads the pointer.
+   let &[.., (count, markup, length), (_, base, runs)] = &loads[..] else {
+      return None;
+   };
+   (markup == base && length == runs + 8)
+      .then_some((from + count, (runs, usize::try_from(run).ok()?, style)))
+}
+
+/// Whether the load at `steps[at]` goes through the argument in `arg`: `arg`
+/// itself, or a reload of the one slot it was spilled to.
+fn holds_argument(ix: &Index<'_>, steps: &[Step], at: usize, arg: Reg) -> bool {
+   let Op::Load { base, .. } = steps[at].op else {
+      return false;
+   };
+   let Some(set) = steps[..at].iter().rfind(|step| step.writes >> base & 1 == 1) else {
+      return base == arg;
+   };
+   let sp = ix.isa.sp();
+   let Op::Load {
+      base: from,
+      offset: slot,
+      size: 8,
+      ..
+   } = set.op
+   else {
+      return false;
+   };
+   let stores = steps
+      .iter()
+      .enumerate()
+      .filter(|(_, step)| {
+         matches!(step.op, Op::Store { base, offset, .. } if base == sp && offset == slot)
+      })
+      .collect::<Vec<_>>();
+   let [(at, spill)] = stores[..] else {
+      return false;
+   };
+   from == sp
+      && matches!(spill.op, Op::Store { value: Value::Reg(value), size: 8, .. } if value == arg)
+      && steps[..at].iter().all(|step| step.writes >> arg & 1 == 0)
 }
 
 /// Every function `funcs` call, each once.
@@ -859,6 +991,10 @@ fn dialog_name(ix: &Index<'_>, poll: bool) -> Found<DialogName> {
       })
    };
    let found = row(if poll { voter } else { reactor })?;
+   // The Windows row was not read for its call of the member's avatar.
+   if poll && matches!(ix.isa, Isa::X86_64 { win64: false }) {
+      return member_avatar(ix, &voter.flat_steps(), &found);
+   }
    if ix.isa == Isa::Aarch64 {
       arm64::hookable_call(ix, found.site, line)?;
       if poll {
@@ -867,6 +1003,55 @@ fn dialog_name(ix: &Index<'_>, poll: bool) -> Found<DialogName> {
       arm64::hookable_call(ix, found.avatar, avatar)?;
    }
    Ok(found)
+}
+
+/// The voter row's call for the avatar of a server's member on Linux x86-64,
+/// as [`arm64::member_avatar`]. It is the last call before the one both
+/// dialogs share, which the row makes only when this one finds no member. It
+/// takes the same server, and the user's id itself.
+fn member_avatar(ix: &Index<'_>, steps: &[Step], shared: &DialogName) -> Found<DialogName> {
+   let arg = |index| ix.isa.arg(index).ok_or("no such argument register");
+   let [out, user, some, guild, sixth] = [arg(0)?, arg(1)?, arg(2)?, arg(3)?, arg(5)?];
+   let regs = regs_of(ix, steps);
+   let holds = |at: usize, reg: Reg| regs[at][usize::from(reg)];
+   let calls = (0..steps.len())
+      .filter(|&at| flow::calls(&steps[at]))
+      .collect::<Vec<_>>();
+   let avatars = calls
+      .windows(3)
+      .filter_map(|made| {
+         let &[before, member, fallback] = made else {
+            return None;
+         };
+         let equal = |reg| {
+            matches!(holds(member, reg), Val::Spilled { .. })
+               && holds(member, reg) == holds(fallback, reg)
+         };
+         let falls_back = (member + 1..fallback).any(|at| {
+            matches!(
+               (steps[at].op, steps[at + 1].op),
+               (
+                  Op::CmpMem { base, offset, size: 8, value: u64::MAX },
+                  Op::Branch(to),
+               ) if matches!(holds(at, base), Val::Stack(slot) if holds(member, out) == Val::Stack(slot + offset))
+                  && (steps[at].at..steps[fallback].at).contains(&to)
+            )
+         });
+         (steps[fallback].at == shared.avatar
+            && falls_back
+            && equal(some)
+            && equal(guild)
+            && arm64::loads_id(&steps[..member], user)
+            // The detour hands five arguments on.
+            && steps[before + 1..member].iter().all(|step| step.writes >> sixth & 1 == 0))
+         .then_some(steps[member].at)
+      })
+      .collect();
+   Ok(DialogName {
+      avatar: only(avatars, "the voter's server avatar")?,
+      user: None,
+      ..*shared
+   })
 }
 
 fn first_word(ix: &Index<'_>, func: &Func<'_>, arg: Reg) -> Option<isize> {
@@ -885,4 +1070,107 @@ fn first_word(ix: &Index<'_>, func: &Func<'_>, arg: Reg) -> Option<isize> {
             _ => None,
          }
       })
+}
+
+#[cfg(test)]
+mod tests {
+   use phoenix_hook::image::Format;
+
+   use super::*;
+   use crate::index::{
+      op,
+      test_image::{
+         BASE,
+         image,
+      },
+   };
+
+   #[test]
+   fn a_run_is_looked_up_in_the_spilled_markup() {
+      const SPILL: [u8; 5] = [0x48, 0x89, 0x74, 0x24, 24]; // mov [rsp + 24], rsi
+      let looked_up = |opening: &[u8], count: u8, words: u8| {
+         let mut code = opening.to_vec();
+         code.extend([
+            0x48, 0x8B, 0x6C, 0x24, 24, // mov rbp, [rsp + 24]
+            0x48, 0x8B, 0x4D, count, // mov rcx, [rbp + count]
+            0x48, 0x8B, 0x45, 32, // mov rax, [rbp + 32]
+            0x48, 0x6B, 0xC9, 104, // imul rcx, rcx, 104
+            0x48, 0x03, 0x34, 0x10, // add rsi, [rax + rdx]
+            0x48, 0x83, 0xC2, 104, // add rdx, 104
+            0x48, 0x8D, 0x34, 0x10, // lea rsi, [rax + rdx]
+            0x48, 0x83, 0xC6, 8, // add rsi, 8
+            0xB9, words, 0, 0, 0, // mov ecx, words
+         ]);
+         let copy = BASE + code.len();
+         code.extend([0xF3, 0x48, 0xA5]); // rep movsq
+         let end = BASE + code.len();
+         let image = image(Format::Elf, code);
+         let isa = Isa::X86_64 { win64: false };
+         let ix = Index::new(&image, isa);
+         let steps = op::decode(&image, isa, BASE, end);
+         let at = steps.iter().position(|step| step.at == copy)?;
+         let (list, found) = run_lookup(&ix, &steps, at)?;
+         holds_argument(&ix, &steps, list, isa.slot_arg(0)?).then_some(found)
+      };
+      assert_eq!(looked_up(&SPILL, 40, 12), Some((32, 104, 8)));
+      assert_eq!(looked_up(&SPILL, 48, 12), None, "no pointer and its count");
+      assert_eq!(looked_up(&SPILL, 40, 11), None, "no style up to a run's end");
+      assert_eq!(looked_up(&SPILL.repeat(2), 40, 12), None, "a slot used again");
+      // mov rsi, rdi, and mov [rsp + 24], rdx.
+      let moved = [&[0x48, 0x89, 0xFE][..], &SPILL].concat();
+      assert_eq!(looked_up(&moved, 40, 12), None, "another argument");
+      assert_eq!(looked_up(&[0x48, 0x89, 0x54, 0x24, 24], 40, 12), None);
+   }
+
+   #[test]
+   fn the_voters_member_is_asked_for_before_the_shared_avatar() {
+      const ID: &[u8] = &[0x4D, 0x8B, 0x37]; // mov r14, [r15]
+      // The voter row of the Linux build of 11 December 2026.
+      let found = |id: &[u8], sixth: &[u8], tested: u8, guild: u8| {
+         let mut code = vec![0xE8, 0, 0, 0, 0]; // call
+         code.extend(id); // r14 = the user's id
+         code.extend(sixth);
+         code.extend([
+            0x48, 0x8D, 0x7C, 0x24, 0x40, // lea rdi, [rsp + 0x40]
+            0x4C, 0x89, 0xF6, // mov rsi, r14
+            0x48, 0x8B, 0x54, 0x24, 0x10, // mov rdx, [rsp + 0x10]
+            0x48, 0x8B, 0x4C, 0x24, 0x20, // mov rcx, [rsp + 0x20]
+            0x4D, 0x8D, 0x44, 0x24, 0x20, // lea r8, [r12 + 0x20]
+         ]);
+         let member = BASE + code.len();
+         code.extend([
+            0xE8, 0, 0, 0, 0, // call
+            0x48, 0x83, 0x7C, 0x24, tested, 0xFF, // cmp qword [rsp + tested], -1
+            0x74, 0x02, // je past the jump
+            0xEB, 0x1C, // jmp past the shared call
+            0x48, 0x8D, 0x7C, 0x24, 0x60, // lea rdi, [rsp + 0x60]
+            0x48, 0x89, 0xDE, // mov rsi, rbx
+            0x48, 0x8B, 0x54, 0x24, 0x10, // mov rdx, [rsp + 0x10]
+            0x48, 0x8B, 0x4C, 0x24, guild, // mov rcx, [rsp + guild]
+            0x4D, 0x8D, 0x44, 0x24, 0x20, // lea r8, [r12 + 0x20]
+         ]);
+         let shared = DialogName {
+            avatar: BASE + code.len(),
+            user:   Some(16),
+            site:   BASE,
+         };
+         code.extend([0xE8, 0, 0, 0, 0, 0xC3]); // call, ret
+         let end = BASE + code.len();
+         let image = image(Format::Elf, code);
+         let isa = Isa::X86_64 { win64: false };
+         let steps = op::decode(&image, isa, BASE, end);
+         member_avatar(&Index::new(&image, isa), &steps, &shared)
+            .map(|found| (found.avatar - member, found.user))
+      };
+      assert_eq!(found(ID, &[], 0x40, 0x20), Ok((0, None)));
+      // mov r14d, [r15], half of the id.
+      assert!(found(&[0x45, 0x8B, 0x37], &[], 0x40, 0x20).is_err());
+      // mov r9, r14, an argument the detour does not hand on.
+      assert!(found(ID, &[0x4D, 0x89, 0xF1], 0x40, 0x20).is_err());
+      assert!(
+         found(ID, &[], 0x48, 0x20).is_err(),
+         "another result decides"
+      );
+      assert!(found(ID, &[], 0x40, 0x28).is_err(), "another server");
+   }
 }

@@ -11,6 +11,7 @@ use sunbird::plugin::{
       set_face,
       set_fonts,
    },
+   host::sleep,
    log::{
       Level,
       write,
@@ -34,10 +35,14 @@ use sunbird::plugin::{
 
 /// The two font slots desktop has, by setting and storage key.
 const SLOTS: [(&str, &str); 2] = [("main", "Main font"), ("mono", "Code font")];
+/// How long after its last letter a name counts as typed.
+const TYPING_MS: u32 = 800;
 
 thread_local! {
    static FAMILIES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
    static SHOWN: RefCell<Option<Look>> = const { RefCell::new(None) };
+   /// How often the text of each slot changed.
+   static CHANGES: RefCell<[u32; 2]> = const { RefCell::new([0; 2]) };
 }
 
 fn failed(err: &LookError) {
@@ -209,7 +214,7 @@ struct FontChanger;
    platform: ["android", "desktop"],
    grants: [],
    description: "Change Discord's fonts on desktop or import a font on Android",
-   version: "0.2.0",
+   version: "0.2.1",
    author: "klfnn",
 )]
 impl Plugin for FontChanger {
@@ -239,7 +244,18 @@ impl Plugin for FontChanger {
       };
       match key.as_str() {
          "font" => select(face(&text), true).await,
-         slot @ ("main" | "mono") => search(slot, &text).await,
+         slot @ ("main" | "mono") => {
+            // The settings page hands over the text at every letter.
+            let at = usize::from(slot == "mono");
+            let change = CHANGES.with_borrow_mut(|changes| {
+               changes[at] += 1;
+               changes[at]
+            });
+            sleep(TYPING_MS).await;
+            if CHANGES.with_borrow(|changes| changes[at]) == change {
+               search(slot, &text).await;
+            }
+         },
          _ => {},
       }
    }

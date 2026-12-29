@@ -21,6 +21,7 @@ use sunbird::plugin::{
       Payload,
       Subscription,
    },
+   host::now,
    http::{
       Method as HttpMethod,
       Request as HttpRequest,
@@ -109,10 +110,23 @@ impl Branding {
    }
 }
 
+/// How long a video is left alone after a failed request, doubled each time up
+/// to the maximum. A channel waits up to 4 seconds on DeArrow when it opens.
+const RETRY_MS: u64 = 10_000;
+const RETRY_MAX_MS: u64 = 300_000;
+
+#[derive(Clone, Copy)]
+struct Retry {
+   at:    u64,
+   delay: u64,
+}
+
 #[derive(Default, Clone)]
 struct Replacement {
    title:     Option<String>,
    thumbnail: Option<String>,
+   /// When to ask again after a failed request.
+   retry:     Option<Retry>,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -164,7 +178,11 @@ struct Cache(HashMap<VideoId, Replacement>);
 
 impl Cache {
    fn get(&self, id: &VideoId) -> Option<Replacement> {
-      self.0.get(id).cloned()
+      self
+         .0
+         .get(id)
+         .filter(|known| known.retry.is_none_or(|retry| now() < retry.at))
+         .cloned()
    }
 
    fn insert(&mut self, id: VideoId, replacement: Replacement) {
@@ -193,11 +211,24 @@ async fn lookup(id: &VideoId) -> Replacement {
       Ok(branding) => {
          let title = branding.trusted_title().map(|entry| strip_gt(&entry.title));
          let thumbnail = branding.trusted_thumbnail().and_then(|entry| entry.url(id));
-         Replacement { title, thumbnail }
+         Replacement {
+            title,
+            thumbnail,
+            retry: None,
+         }
       },
       Err(err) => {
          write(Level::Warn, &format!("dearrow {}: {err}", id.0));
-         Replacement::default()
+         let delay = CACHE
+            .with_borrow(|cache| cache.0.get(id)?.retry)
+            .map_or(RETRY_MS, |last| (last.delay * 2).min(RETRY_MAX_MS));
+         Replacement {
+            retry: Some(Retry {
+               at: now() + delay,
+               delay,
+            }),
+            ..Replacement::default()
+         }
       },
    };
    CACHE.with_borrow_mut(|cache| cache.insert(id.clone(), replacement.clone()));
@@ -212,6 +243,9 @@ async fn http_fetch(id: &VideoId) -> Result<Branding, String> {
       body:    None,
    })
    .await?;
+   if response.status == 429 || response.status >= 500 {
+      return Err(format!("DeArrow answered {}", response.status));
+   }
    if response.status != 200 {
       return Ok(Branding {
          titles:     vec![],
@@ -266,7 +300,7 @@ async fn rebrand(message: &Message) {
 
 struct Dearrow;
 
-#[sunbird_sdk::plugin(settings: Options, grants: [rewrite, discord_write, http], description: "Replaces YouTube titles and thumbnails in embeds using DeArrow", version: "0.3.1", author: "amaanq")]
+#[sunbird_sdk::plugin(settings: Options, grants: [rewrite, discord_write, http], description: "Replaces YouTube titles and thumbnails in embeds using DeArrow", version: "0.3.2", author: "amaanq")]
 impl Plugin for Dearrow {
    async fn init() -> Result<(), String> {
       let all = || {

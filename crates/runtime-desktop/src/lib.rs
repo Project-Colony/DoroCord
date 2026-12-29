@@ -18,6 +18,7 @@ mod channel_gate;
 mod channels;
 #[cfg(x86_desktop)] mod char_count;
 mod clients;
+mod clipboard;
 mod codecs;
 mod commands;
 mod completions;
@@ -29,6 +30,7 @@ mod cursor;
 #[cfg(any(x86_desktop, target_os = "macos"))]
 mod ctrl_enter;
 mod custom_sounds;
+mod decoration_source;
 mod delete_confirm;
 mod discord;
 mod discord_pins;
@@ -42,9 +44,9 @@ mod dm_list;
 mod distro;
 mod edge_scroll;
 mod elements;
+mod doro_files;
 mod double_click;
 mod edits;
-#[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
 mod embed_script;
 mod emoji;
 #[cfg(x86_desktop)]
@@ -92,6 +94,8 @@ mod js;
 mod jump_gate;
 #[cfg(target_os = "macos")]
 mod krisp;
+mod layer_fade;
+mod loading_lines;
 mod located;
 mod looks;
 pub mod mana_theme;
@@ -151,6 +155,8 @@ mod titlebar;
 mod toolbar;
 #[cfg(all(windows, x86_desktop))] mod typing_dots;
 mod unread_badge;
+#[cfg(any(x86_desktop, arm64_desktop))]
+mod upload_button;
 mod user_link;
 mod user_panel;
 mod user_settings;
@@ -591,6 +597,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    modal::install_redraw(&ix);
    #[cfg(any(x86_desktop, target_os = "macos"))]
    feature("targeted_redraw", || redraw::install(&image, &ix));
+   #[cfg(all(target_os = "linux", x86_desktop))]
+   clipboard::install(&ix);
    modal::install(&image, &ix);
    #[cfg(any(x86_desktop, target_os = "macos"))]
    feature("gpui_shortcuts", || gpui_shortcuts::install(&image, &ix));
@@ -612,7 +620,6 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("context_menu", || context_menu::install(&image, &ix));
    feature("gif_menu", || gif_menu::install(&image, &ix));
    feature("completions", || completions::install(&image, &ix));
-   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    feature("embed_script", || embed_script::install(&image, &ix));
    feature("double_click", || double_click::pane::install(&ix));
    feature("clients", || clients::install(&image, &ix));
@@ -686,6 +693,8 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    #[cfg(target_os = "linux")]
    feature("titlebar", || titlebar::install(&image, &ix));
    feature("toolbar", || toolbar::install(&image, &ix));
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   feature("upload_button", || upload_button::install(&ix));
    feature("emoji", || emoji::install(&image, &ix));
    feature("sticker", || sticker::install(&image, &ix));
    #[cfg(any(x86_desktop, arm64_desktop))]
@@ -706,6 +715,9 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("typing_dots", || typing_dots::install(&image, &ix));
    #[cfg(x86_desktop)]
    feature("char_count", || char_count::install(&image, &ix));
+   feature("layer_fade", || layer_fade::install(&image, &ix));
+   feature("loading_lines", || loading_lines::install(&image, &ix));
+   feature("decoration_source", || decoration_source::install(&image, &ix));
    #[cfg(all(x86_desktop, not(target_os = "macos")))]
    feature("reaction_pills", || reaction_pills::install(&image, &ix));
    feature("call_buttons", || call_buttons::install(&image, &ix));
@@ -725,7 +737,13 @@ pub fn prepare(home: &Path) -> Result<(), Error> {
    feature("os_redraw", || Os::install(&image, &ix));
    #[cfg(target_os = "macos")]
    feature("krisp", || krisp::install(&image));
-   feature("cursor", || cursor::install(home));
+   doro_files::install(home);
+   feature("cursor", || {
+      cursor::install(
+         home,
+         config::read(home).is_some_and(|config| config.doro_pointer),
+      );
+   });
    #[cfg(target_os = "linux")]
    feature("shortcuts", || {
       // The same Wayland and XCB hooks answer the pointer, which GPUI keeps
@@ -827,6 +845,11 @@ pub fn open_gate_only(home: &Path) -> Result<(), Error> {
 /// Starts phoenix inside Desktop Phoenix, on what [`prepare`] hooked.
 pub fn start(home: PathBuf, bundled: Vec<Plugin>) -> Result<Started, Error> {
    safe_mode::begin(&home);
+   theme_links::refresh_built_in(&home);
+   // Before the plugins start. A theme already on screen by then can stay there.
+   if !looks::theme_plugin_kept(&home) {
+      let _ = mana_theme::show_saved(false);
+   }
    mana_theme::load_persisted(&home);
    // `recovery` stages plugins for the loader it installs on every OS.
    phoenix_runtime::update::adopt_staged(&home, &home.join("plugins"));
@@ -1508,10 +1531,13 @@ impl Platform for Desktop {
          Tweak::MiddleClickAutoscroll => Hold::Autoscroll,
          Tweak::NoAnimationMessageFade => Hold::NoMessageFade,
          Tweak::NoAnimationTypingDots => Hold::StillTypingDots,
+         Tweak::NoAnimationLayerFade => Hold::NoLayerFade,
          Tweak::RoleColors(place) => Hold::RoleColors(place),
          Tweak::NoUnblockToJump => Hold::NoUnblockToJump,
          Tweak::CtrlEnterSend => Hold::CtrlEnterSend,
          Tweak::GifPaste => Hold::GifPaste,
+         Tweak::GifFavoritesFirst => Hold::GifFavoritesFirst,
+         Tweak::UploadOnClick => Hold::UploadOnClick,
          Tweak::ActiveAccountBadge => Hold::ActiveAccountBadge,
          Tweak::ExpandedMessageToolbar => Hold::ExpandedMessageToolbar,
          Tweak::PlainFolderIcons => Hold::PlainFolders,
@@ -1527,6 +1553,7 @@ impl Platform for Desktop {
          Tweak::NoF1 => Hold::NoF1,
          Tweak::YoutubeEmbedAds => Hold::YoutubeEmbedAds,
          Tweak::YoutubeEmbedUnblock => Hold::YoutubeEmbedUnblock,
+         Tweak::SpotifyEmbedVolume(percent) => Hold::SpotifyEmbedVolume(percent),
       };
       holds::take(plugin, hold)
          .map(Holding::Tweak)
@@ -1735,12 +1762,28 @@ impl Platform for Desktop {
                .then_some(())
                .ok_or_else(|| LookError::Failed("message timestamps aren't found".to_owned()))
          },
+         Look::LoadingLines { lines, keep } => {
+            loading_lines::set(id, lines, *keep)
+               .then_some(())
+               .ok_or_else(|| LookError::Failed("the loading screen isn't found".to_owned()))
+         },
+         Look::DecorationSource { base } => {
+            decoration_source::set(id, base)
+               .then_some(())
+               .ok_or_else(|| LookError::Failed("Discord's picture fetch isn't found".to_owned()))
+         },
       }
    }
 
    fn drop_look(&self, id: u64) {
       looks::release(&looks::Owner::Wasm(id));
       timestamps::release(id);
+      loading_lines::release(id);
+      decoration_source::release(id);
+   }
+
+   fn name_decoration(&self, look: u64, name: &str) -> bool {
+      decoration_source::name(look, name)
    }
 
    fn open_themes_folder(&self) -> Result<(), LookError> {
@@ -1797,13 +1840,18 @@ impl Platform for Desktop {
    }
 
    fn copy(&self, text: &str) -> Result<(), UiRefusal> {
-      phoenix_ui_desktop::copy(text).map_err(|err| {
+      clipboard::copy(text).map_err(|err| {
          log::warn!("copy: {err}");
+         // The plugin's `copy` returns nothing, so it says it copied.
+         phoenix_ui_desktop::toast(&format!("Nothing was copied: {err}"));
          UiRefusal::Failed
       })
    }
 
    fn open_url(&self, url: &str) -> Result<(), UiRefusal> {
+      if opens_after_page(url) {
+         return Ok(());
+      }
       open_url(url)
    }
 
@@ -2890,6 +2938,21 @@ fn open_url(url: &str) -> Result<(), UiRefusal> {
    phoenix_ui_desktop::open_url(url).map_err(|err| {
       log::warn!("open URL: {err}");
       UiRefusal::Failed
+   })
+}
+
+/// Opens a plugin's Discord link once the page it is on and Settings are
+/// closed, which would cover what it leads to. False for any other link, or
+/// without a page on screen.
+fn opens_after_page(url: &str) -> bool {
+   if !url.starts_with("discord://") {
+      return false;
+   }
+   let link = url.to_owned();
+   modal::leave_page(move || {
+      if open_url(&link).is_err() {
+         phoenix_ui_desktop::toast("Couldn't open this link.");
+      }
    })
 }
 

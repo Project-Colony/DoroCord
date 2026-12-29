@@ -804,6 +804,13 @@ pub mod linux {
       })
    }
 
+   /// Whether the pointer or the keyboard is on a window of Discord's, or no
+   /// event told yet.
+   #[cfg(x86_desktop)]
+   pub fn on_discord() -> bool {
+      input::on_discord()
+   }
+
    /// Tracks pointer, focus and buffer scale across Discord's Linux windows
    /// from the Wayland and XCB hooks above.
    mod input {
@@ -912,6 +919,12 @@ pub mod linux {
          let over = state.over?;
          let at = state.places.iter().find(|(known, _)| *known == over)?.1;
          Some((at, state.down))
+      }
+
+      #[cfg(x86_desktop)]
+      pub fn on_discord() -> bool {
+         let state = state();
+         !state.focus_seen || state.focus.is_some() || state.over.is_some()
       }
 
       pub fn keyboard_focus(surface: Option<usize>) {

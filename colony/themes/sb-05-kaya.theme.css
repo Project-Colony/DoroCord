@@ -1,0 +1,75 @@
+/**
+ * @name Stellar Blade · Kaya
+ * @description Kaya, dark. Lavender ink on deep violet. Fan-made, unofficial.
+ * @author SphereCord
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #1a1622 !important;
+    --background-secondary: #14111b !important;
+    --background-secondary-alt: #221d2e !important;
+    --background-tertiary: #14111b !important;
+    --background-floating: #221d2e !important;
+    --background-nested-floating: #221d2e !important;
+    --deprecated-card-bg: #221d2e !important;
+    --background-base-lowest: #14111b !important;
+    --background-base-lower: #14111b !important;
+    --background-base-low: #1a1622 !important;
+    --app-frame-background: #14111b !important;
+    --chat-background: #1a1622 !important;
+    --chat-background-default: #1a1622 !important;
+    --home-background: #1a1622 !important;
+    --background-surface-high: #221d2e !important;
+    --background-surface-higher: #292338 !important;
+    --background-surface-highest: #302a42 !important;
+    --bg-surface-raised: #221d2e !important;
+    --card-background-default: #221d2e !important;
+    --modal-background: #1e1928 !important;
+    --modal-footer-background: #1e1928 !important;
+    --channeltextarea-background: #241f31 !important;
+    --input-background: #241f31 !important;
+    --background-code: #241f31 !important;
+    --background-mod-subtle: #292338 !important;
+    --background-mod-normal: #292338 !important;
+    --background-mod-muted: #2c2540 !important;
+    --background-mod-strong: #302a42 !important;
+    --background-modifier-hover: #292338 !important;
+    --background-modifier-selected: #2c2540 !important;
+    --background-modifier-active: #302a42 !important;
+    --background-modifier-accent: #382f4c !important;
+    --text-primary: #d9c8f0 !important;
+    --text-secondary: #b49ae0 !important;
+    --text-normal: #d9c8f0 !important;
+    --text-default: #d9c8f0 !important;
+    --text-muted: #8d7bae !important;
+    --header-primary: #d9c8f0 !important;
+    --header-secondary: #b49ae0 !important;
+    --channels-default: #8d7bae !important;
+    --interactive-normal: #b49ae0 !important;
+    --interactive-hover: #d9c8f0 !important;
+    --interactive-active: #d9c8f0 !important;
+    --interactive-muted: #6b5c88 !important;
+    --text-link: #cfa8ff !important;
+    --brand-experiment: #cfa8ff !important;
+    --brand-500: #cfa8ff !important;
+    --brand-560: #cfa8ff !important;
+    --brand-360: #cfa8ff !important;
+    --control-brand-foreground: #cfa8ff !important;
+    --text-brand: #cfa8ff !important;
+    --status-positive: #8a9455 !important;
+    --status-warning: #d9a441 !important;
+    --status-danger: #e06a6a !important;
+    --text-positive: #8a9455 !important;
+    --text-warning: #d9a441 !important;
+    --text-danger: #e06a6a !important;
+    --info-danger-foreground: #e06a6a !important;
+}

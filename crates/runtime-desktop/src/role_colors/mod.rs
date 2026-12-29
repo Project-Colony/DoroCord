@@ -36,7 +36,7 @@ use phoenix_runtime::{
 mod composer;
 mod dialogs;
 mod member_list;
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_os = "linux"))]
 mod mention_runs;
 #[cfg(x86_desktop)]
 mod mentions;
@@ -48,6 +48,10 @@ use mention_runs as mentions;
 static SHOWN: AtomicU8 = AtomicU8::new(0);
 
 pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+   // Linux messages look their mentions up inline. First, since finding them
+   // reads the function `mentions` hooks.
+   #[cfg(all(x86_desktop, target_os = "linux"))]
+   mention_runs::install(image, ix);
    mentions::install(image, ix);
    // Linux builds the pill inline without the separate Windows tooltip.
    #[cfg(windows)]
@@ -59,6 +63,9 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
 
 pub fn ready(place: RoleColorPlace) -> bool {
    match place {
+      #[cfg(all(x86_desktop, target_os = "linux"))]
+      RoleColorPlace::Mentions => mention_runs::ready(),
+      #[cfg(not(all(x86_desktop, target_os = "linux")))]
       RoleColorPlace::Mentions => mentions::ready(),
       RoleColorPlace::MemberList => member_list::ready(),
       RoleColorPlace::VoiceUsers => voice::ready(),

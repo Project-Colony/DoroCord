@@ -57,14 +57,14 @@ On Linux x86-64, the `shader-background` plugin puts a Doro button in the messag
 
 When you turn the plugin on, DoroCord asks whether it may run native code. Allow it and restart Discord: neither the walks nor the wallpaper below show before that. An update that changes that code asks again.
 
-You bring the two animations, since the repository includes neither. They go in [the stickers folder](#the-stickers-folder):
+Both animations come with DoroCord. To use your own, put them in [the stickers folder](#the-stickers-folder):
 
 | File | What it is |
 |---|---|
 | `walker.gif` | the walk, drawn at its own size |
 | `walker-react.gif` | what she does when she stops |
 
-Each is a GIF of at most 32 MB, 512 px a side and 64 frames, read again for every walk. Until you add `walker.gif`, the button shows why Doro can't walk.
+Each is a GIF of at most 32 MB, 512 px a side and 64 frames, read again for every walk.
 
 ## Themes
 
@@ -74,18 +74,24 @@ Each is a GIF of at most 32 MB, 512 px a side and 64 frames, read again for ever
 
 </div>
 
-Two themes are made for DoroCord. Discord's settings list the Themes page only while a theme plugin is on, so first turn on `desktop-themes` on the Plugins page, or `shader-background` if you want the wallpaper. Then open Themes, press the link button (Install from URL), paste one of these addresses, press Send and turn on the theme's switch.
+The Themes page of Discord's settings lists 59 themes that come with DoroCord, on Linux, Windows and macOS. They are all off at first, and turning one on turns off the one before. If no theme plugin is on, DoroCord also turns on `desktop-themes`, the plugin that shows them, and installs it first if you don't have it.
 
-| Theme | Link to paste |
+| Theme | What it looks like |
 |---|---|
-| **Doro · Sticker book**, the first picture on this page. Cream paper, white cards in pink frames, rounder corners. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-sticker-book.theme.css` |
-| **Doro · Wallpaper**, the picture above. The same colours, with your own picture behind them. | `https://raw.githubusercontent.com/Project-Colony/DoroCord/main/colony/themes/doro-wallpaper.theme.css` |
+| **Doro · Sticker book** | The first picture on this page. Cream paper, white cards in pink frames, rounder corners. |
+| **Doro · Wallpaper** | The picture above. The same colours over a wallpaper, Doro's or your own. |
+| **Stellar Blade**, 5 themes | The colours of EVE, Tachy, Lily, Enya and Kaya. |
+| **Colony**, 52 themes | 24 palettes known from code editors, most of them in dark and light: Catppuccin, Gruvbox, Nord, Dracula, Rosé Pine, Tokyo Night and others. [The credits](#license-and-credits) name them all, with their authors. |
 
-The wallpaper is a picture of yours, named `background.webp` in [the stickers folder](#the-stickers-folder). Despite the name it can be a PNG, JPEG, WebP or GIF (first frame only), up to 32 MB, 8192 px a side and 40 million pixels. The `shader-background` plugin draws it, so it shows on Linux x86-64 only. Without a picture you get cream paper with pink dots. Without the plugin it is plain cream.
+The search field finds a theme by its name, and typing "light" or "dark" lists those. The pencil opens the theme's file, on macOS in your text editor and on Linux and Windows in the program set for `.css` files. What you save shows right away if the theme is on. Turning a theme on or editing it puts a copy in your themes folder. The bin deletes that copy, and the theme is back in the list as it came.
+
+A new DoroCord version also updates these themes, except those you edited. That includes the two Doro themes if you imported them from their link in 0.7.0. If a theme file of yours has the same name as one of them, the page lists yours instead.
+
+The wallpaper comes with DoroCord too. A picture of yours named `background.webp` in [the stickers folder](#the-stickers-folder) replaces it. Despite the name it can be a PNG, JPEG, WebP or GIF (first frame only), up to 32 MB, 8192 px a side and 40 million pixels. The `shader-background` plugin draws it, so turn that on as well, on the Plugins page. It runs on Linux x86-64 only. Without the plugin the theme is plain cream.
 
 Other `.theme.css` files and ZIP themes can be imported from a link or a file. [docs/element-rules.md](../docs/element-rules.md) explains how to write your own.
 
-"Auto-update themes" is off by default. With it on, each start downloads the `.theme.css` themes you imported from an https link again and replaces those that have a newer version. They come from the theme's own site, without DoroCord's signature. ZIP themes and themes you edited are left alone.
+"Auto-update themes" is off by default. With it on, each start downloads the `.theme.css` themes you imported from an https link again and replaces those that have a newer version. They come from the theme's own site, without DoroCord's signature. ZIP themes, themes you edited and the ones that come with DoroCord are left alone.
 
 ## Plugins
 
@@ -95,9 +101,9 @@ Other `.theme.css` files and ZIP themes can be imported from a link or a file. [
 
 </div>
 
-The Plugins page lists every plugin of the latest release that runs on your system: 89 on Linux x86-64, 93 on Windows x86-64 and about 80 elsewhere, as of 0.6.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
+The Plugins page lists every plugin of the latest release that runs on your system: 107 on Linux x86-64, 111 on Windows x86-64 and 97 or 98 elsewhere, as of 0.8.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
 
-DoroCord's releases leave out two of Sunbird's plugins: `global-badges`, which contacts badges.equicord.org when it starts, and `no-haptics`, which is for phones only.
+DoroCord's releases leave out four of Sunbird's plugins: `global-badges`, which contacts badges.equicord.org when it starts, `no-haptics`, which is for phones only, and `mention-avatars` and `show-all-message-buttons`, which need native libraries that DoroCord does not build. `platform-indicators` is there without its badges on profiles: they need a hook that could let an embed learn your IP address.
 
 ## Installation
 
@@ -113,7 +119,7 @@ The script lists Discord Phoenix builds, starting with the one DoroCord is teste
 
 Discord goes into `~/.local/opt/discord-phoenix` and the launcher into `~/.local/share/dorocord`. The app menu gets DoroCord, the one to open, and DoroCord (access gate only), which starts Discord without plugins or themes in case DoroCord crashes on a new Discord build. `~/.local/bin/dorocord` links to the launcher when nothing else has that name. Run the command again to switch builds.
 
-To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. It removes the Discord folder, removes the launcher if it starts that Discord, and keeps your Discord login.
+To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. It removes the Discord folder, removes the launcher if it starts that Discord, and keeps your Discord login. The settings and [what plugins saved](#privacy) stay as well.
 
 ### Windows
 
@@ -132,7 +138,7 @@ With no Discord Phoenix, it offers to install one into `%LOCALAPPDATA%\DiscordPh
 
 </details>
 
-To uninstall, quit Discord, press Win+R and run `"%LOCALAPPDATA%\DoroCord\dorocord.exe" --uninstall`. It removes DoroCord and its shortcuts and keeps Discord Phoenix. Then delete the `%LOCALAPPDATA%\DoroCord` folder, which still holds the launcher.
+To uninstall, quit Discord, press Win+R and run `"%LOCALAPPDATA%\DoroCord\dorocord.exe" --uninstall`. It removes DoroCord and its shortcuts and keeps Discord Phoenix. Then delete the `%LOCALAPPDATA%\DoroCord` folder, which still holds the launcher. The settings and [what plugins saved](#privacy) stay with Discord's data.
 
 ### macOS
 
@@ -144,7 +150,7 @@ curl -fsSL https://github.com/Project-Colony/DoroCord/releases/latest/download/d
 
 It puts a DoroCord app in `/Applications`, or in `~/Applications` when you can't write there. The app starts a copy of Discord with DoroCord in it, since macOS lets nothing be added to an app Discord signed. Discord's own app stays as it is. The copy is not signed by Discord, so it may ask for your keychain password and for you to sign in once.
 
-To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`.
+To uninstall, end the command with `sh -s -- --uninstall` instead of `sh`. The settings and [what plugins saved](#privacy) stay with Discord's data.
 
 ### If you have Sunbird
 
@@ -158,7 +164,9 @@ Your own pictures, animations and pointers go in a folder named `stickers`, whic
 
 ### Mouse pointer
 
-DoroCord can use your own animated pointer over its window, on Windows, Linux and macOS. Put a Windows cursor pack's `.ani` or `.cur` files in `stickers/cursor/` and restart. A pointer without a file stays your system's, and the repository includes none. A Wayland desktop has to support the cursor-shape protocol, as Hyprland and KDE Plasma 6 do.
+Turn on "Doro mouse pointer" on the DoroCord page of the settings and restart Discord to get Doro's animated pointers over its window, on Windows, Linux and macOS. On Wayland, the desktop has to support the cursor-shape protocol, as Hyprland and KDE Plasma 6 do.
+
+For your own, put a Windows cursor pack's `.ani` or `.cur` files in `stickers/cursor/` and restart. They come before Doro's, and a pointer without a file stays your system's.
 
 <details>
 <summary>How to name the files</summary>
@@ -213,7 +221,19 @@ DoroCord contacts:
 - the sites of the themes, icon packs and plugins you import from a link, when you import them. Themes are fetched again at each start if "Auto-update themes" is on.
 - the plugin repositories you add, when you open Plugin Catalog, install from them or check for updates. DoroCord's signature does not cover their plugins.
 
-Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address.
+Some plugins contact other sites once you turn them on. `translate` sends the text it translates to Google or Kagi, and `dearrow` sends the IDs of YouTube videos to ajay.app. `fix-embeds`, with "Fix links you receive" on, loads links others post through mirror sites such as fixupx.com, which then see your IP address. `spotify-controls` asks api.spotify.com what you are playing, every 15 seconds during a song and every 30 seconds otherwise, and once more after each press or `/track`, `/album` or `/artist`, with the Spotify token Discord holds for your linked account. It keeps that token in memory only. Discord loads the cover pictures from Spotify's image server, i.scdn.co. `petpet` downloads the picture a link you give it points to, so that site sees your IP address. `decor` sends the Discord IDs of the people in the channels, member lists, profiles and search results you open, and your own, to decor.fieryflames.dev, and loads their avatar decorations from ugc.decor.fieryflames.dev. Both see your IP address.
+
+`gif-provider-switcher` contacts Tenor or Giphy, whichever you pick, when you open the GIF picker and while you type in it. They get your IP address, Discord's language and what you type, and host the GIFs you see. Discord gets the searches too, as it does without the plugin. Tenor is the default, and picking Klipy leaves Discord's own results in place.
+
+`reviewdb` asks manti.vendicated.dev for the reviews of the people whose reviews you open, by their Discord ID. Pictures in reviews load without a click from the sites that host them, which then see your IP address. If you log in to ReviewDB with your Discord account, that site knows who you are, gets the reviews, votes, reports and blocks you make, and is asked for new reviews each time Discord starts. "New review notices" in the plugin's settings turns that last request off. Press Log out before you remove the plugin, since the login otherwise stays on this device. To end ReviewDB's access to your account, remove it under Authorized Apps in Discord's settings.
+
+Some plugins keep messages or names on this device:
+
+- `message-logger` keeps deleted messages and earlier versions of edited ones, other people's included. "Keep history across restarts" is off by default, and the plugin then forgets them when Discord closes. The deleted messages stay in Discord's own cache all the same, also after a restart, unless you turn the plugin off before you close Discord. With the setting on, the plugin saves its history in a database for 30 days, counted only while it is on. You can change that number, and 0 means no limit. Turning the setting off or pressing "Clear saved history" erases it.
+- `keyword-notify` keeps the last 50 matches with the start of each message, until you press "Matches" in its settings.
+- `relationship-notifier` keeps the names of your friends, servers and group chats while "While Discord was closed" is on, as it is by default, and its last 50 alerts.
+
+Removing a plugin or uninstalling DoroCord deletes none of this. The files are in the `sunbird` folder: `storage/<plugin>.json` for each plugin, and `databases` for message-logger's history. Delete them while Discord is closed.
 
 The Linux and macOS launchers make no network request when they start Discord. No file in a release names a Sunbird server: the release build fails when one does (`colony/guard.sh`).
 
@@ -265,4 +285,59 @@ DoroCord and Sunbird are both under the European Union Public Licence 1.2, in [L
 
 The background drawer in `crates/shader-background` comes from the `shader-background` plugin in [sunbird-tools/plugins](https://github.com/sunbird-tools/plugins) v0.3.0, written by acasamit and mantikafasi under the same licence.
 
-Doro and GODDESS OF VICTORY: NIKKE belong to SHIFT UP. DoroCord is a fan project, unaffiliated with SHIFT UP, Discord or Sunbird.
+Ten plugins come from commit [fe0ac3d](https://github.com/sunbird-tools/plugins/tree/fe0ac3d2c0fed1f9f34fbf10fce4aa06f2bf7417) of that repository, also under the same licence. The top of each plugin's `src/lib.rs` says what DoroCord changed:
+
+| Plugin | Authors |
+|---|---|
+| `fakenitro` | mantikafasi |
+| `gif-provider-switcher` | MLB-11, Lunascape, V |
+| `keyword-notify` | faukah, amaanq |
+| `message-logger` | amaanq |
+| `permissions-viewer` | yuax |
+| `platform-indicators` | yuax |
+| `relationship-notifier` | acasamit |
+| `reviewdb` | mantikafasi |
+| `role-color-everywhere` | 403Denied, nrmu, KingFish, lewisakura, AutumnVN, Kyuuhachi, jamesbt365 (Vencord) |
+| `server-details` | TheKingOppaiDragon, after DevilBro's ServerDetails for BetterDiscord |
+
+The ideas for `better-gif-picker`, `better-upload-button`, `clone-emojis`, `decor`, `loading-quotes`, `petpet`, `quick-reply` and `spotify-controls`, for the embed volume in `spotify-tweaks` and for the settings fade in `no-animations` come from [Vencord](https://github.com/Vendicated/Vencord)'s plugins. They were written for DoroCord without Vencord's code. The decorations `decor` shows belong to [Decor](https://decor.fieryflames.dev/) and the people who made them.
+
+The Colony themes put the palettes of [Colony](https://github.com/Project-Colony/colony), another Project Colony app, on Discord. They started as other people's colour themes:
+
+<details>
+<summary>The 24 palettes and their authors</summary>
+
+<br>
+
+| Palette | By |
+|---|---|
+| [Atom One](https://github.com/atom/one-dark-syntax) | GitHub |
+| [Ayu](https://github.com/dempfi/ayu) | Ike Ku |
+| [Catppuccin](https://github.com/catppuccin/catppuccin) | Catppuccin contributors |
+| [Dracula](https://github.com/dracula/dracula-theme) | Zeno Rocha and the Dracula team |
+| [Everblush](https://github.com/Everblush/everblush.vim) | mangeshrex |
+| [Everforest](https://github.com/sainnhe/everforest) | Sainnhe Park |
+| [Flexoki](https://github.com/kepano/flexoki) | Steph Ango |
+| [Gruvbox](https://github.com/morhetz/gruvbox) | Pavel Pertsev |
+| [Horizon](https://github.com/jolaleye/horizon-theme-vscode) | Jonathan Olaleye |
+| [Iceberg](https://github.com/cocopon/iceberg.vim) | cocopon |
+| [Kanagawa](https://github.com/rebelot/kanagawa.nvim) | Tommaso Laurenzi |
+| Material | Mattia Astorino |
+| [Melange](https://github.com/savq/melange-nvim) | Sergio Alejandro Vargas |
+| [Modus](https://github.com/protesilaos/modus-themes) | Protesilaos Stavrou |
+| [Monokai](https://monokai.pro) | Wimer Hazenberg |
+| [Night Owl](https://github.com/sdras/night-owl-vscode-theme) | Sarah Drasner |
+| [Nightfox](https://github.com/EdenEast/nightfox.nvim) | James Simpson |
+| [Nord](https://github.com/nordtheme/nord) | Sven Greb |
+| [Oxocarbon](https://github.com/nyoom-engineering/oxocarbon.nvim) | Nyoom Engineering |
+| [Rosé Pine](https://github.com/rose-pine/rose-pine-theme) | Rosé Pine contributors |
+| [Solarized](https://github.com/altercation/solarized) | Ethan Schoonover |
+| [Sonokai](https://github.com/sainnhe/sonokai) | Sainnhe Park |
+| [Synthwave '84](https://github.com/robb0wen/synthwave-vscode) | Robb Owen |
+| [Tokyo Night](https://github.com/folke/tokyonight.nvim) | enkia and Folke Lemaitre |
+
+</details>
+
+The wallpaper, the animations and the pointers of Doro in `colony/stickers` are fan art and are not under the EUPL. The pointers are the pack "NIKKE Doro" from VSThemes. If one of them is yours and you want a credit or its removal, open an issue.
+
+Doro, GODDESS OF VICTORY: NIKKE and Stellar Blade belong to SHIFT UP. DoroCord is a fan project, unaffiliated with SHIFT UP, Discord or Sunbird.

@@ -385,3 +385,12 @@ scenario!(menus_and_the_setting_edit_the_same_list, |app| {
    assert_eq!(under(app, 907), Vec::<String>::new(), "the setting replaced the list");
    assert_eq!(under(app, 908), ["hello (Spanish)"]);
 });
+
+scenario!(translates_between_two_written_forms_of_a_language, |app| {
+   google(app, "軟體", "zh-CN");
+   app.setting("target").text("zh-TW");
+
+   app.action().press(&Message::new(900).saying("软件"));
+
+   assert_eq!(under(app, 900), ["軟體 (zh-CN)"]);
+});

@@ -1,9 +1,15 @@
 //! The in-app sound volume the `sound-volume-<n>` tweak sets. The sound
 //! player's entry goes through a shim that multiplies the volume argument by
 //! the lowest volume any plugin holds, then jumps to the player with every
-//! other register as Discord passed it. Voice, video and the media engine's
-//! sounds keep their level.
+//! other register as Discord passed it. The ringtone has a command of its own,
+//! whose volume is multiplied on its way to the audio thread. Voice, video and
+//! the media engine's sounds keep their level.
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::{
+   ffi::c_void,
+   sync::OnceLock,
+};
 use std::sync::atomic::{
    AtomicBool,
    AtomicU32,
@@ -35,6 +41,55 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
          }
       },
       Err(err) => log::warn!("sound volume: {err}, sounds keep their volume"),
+   }
+   #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+   install_ringtone(image, ix);
+}
+
+/// Hands a command, by its address, to the audio thread.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+type SendFn = unsafe fn(*mut c_void);
+
+/// Where the ringtone's command keeps its volume, and the call that sent it.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+static RINGTONE: OnceLock<(isize, SendFn)> = OnceLock::new();
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn install_ringtone(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
+   let found = match crate::located::get("sounds::ringtone", || {
+      phoenix_sigs::locate::sounds::ringtone(ix)
+   }) {
+      Ok(found) => found,
+      Err(err) => {
+         log::warn!("sound volume: {err}, the ringtone keeps its volume");
+         return;
+      },
+   };
+   // SAFETY: runs before Discord's threads, and the call passes the command's
+   // address alone.
+   let hooked = unsafe {
+      crate::hook_call::<SendFn>(
+         image,
+         found.site,
+         ring as *const () as usize,
+         "sound volume: the ringtone",
+      )
+   };
+   if let Some(send) = hooked {
+      let _ = RINGTONE.set((found.volume, send));
+      log::info!("sound volume: hooked the ringtone @ {:#x}", found.site);
+   }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+unsafe fn ring(command: *mut c_void) {
+   let &(volume, send) = RINGTONE.wait();
+   // SAFETY: the command is the caller's own, which keeps an `f32` there.
+   unsafe {
+      let volume = command.byte_offset(volume).cast::<f32>();
+      let scaled = volume.read_unaligned() * f32::from_bits(FACTOR.load(Ordering::Acquire));
+      volume.write_unaligned(scaled);
+      send(command);
    }
 }
 
@@ -102,4 +157,33 @@ extern "C" fn shim() {
       factor = sym FACTOR,
       play = sym PLAY,
    );
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests {
+   use super::*;
+
+   #[test]
+   fn the_ringtone_follows_the_volume_and_discords_own() {
+      const unsafe fn sent(_: *mut c_void) {}
+      let _ = RINGTONE.set((24, sent));
+      let rung = |held: Option<u8>, own: f32| {
+         set(held);
+         // The tag, the name's two words, and the volume.
+         let mut command = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, own];
+         // SAFETY: the command keeps its volume where `RINGTONE` says.
+         unsafe { ring(command.as_mut_ptr().cast()) };
+         set(None);
+         command.map(f32::to_bits)
+      };
+      let left = |volume: f32| [0, 0, 0, 0, 0, 0, volume.to_bits()];
+      assert_eq!(rung(Some(25), 0.5), left(0.125));
+      assert_eq!(
+         rung(Some(25), 0.0),
+         left(0.0),
+         "Discord's own volume mutes it"
+      );
+      assert_eq!(rung(Some(0), 1.0), left(0.0));
+      assert_eq!(rung(None, 0.3), left(0.3));
+   }
 }

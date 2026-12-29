@@ -102,12 +102,13 @@ struct Options {
 }
 
 // A filled glyph filling the chat bar's 20px box, or the same struck through
-// with a gap cut around the line, as Discord draws its off states.
+// with a gap cut around the line, as Discord draws its off states. The line
+// rises to the right: both sparkles lie on the other diagonal.
 fn glyph(path: &str, struck: bool) -> String {
    let (open, line) = if struck {
       (
-         r##"<defs><mask id="cut"><rect width="24" height="24" fill="#fff"/><path d="M3 3 21 21" stroke="#000" stroke-width="5" stroke-linecap="round"/></mask></defs><g mask="url(#cut)">"##,
-         r##"<path d="M3 3 21 21" stroke="#000" stroke-width="2" stroke-linecap="round"/>"##,
+         r##"<defs><mask id="cut"><rect width="24" height="24" fill="#fff"/><path d="M21 3 3 21" stroke="#000" stroke-width="4" stroke-linecap="round"/></mask></defs><g mask="url(#cut)">"##,
+         r##"<path d="M21 3 3 21" stroke="#000" stroke-width="2" stroke-linecap="round"/>"##,
       )
    } else {
       ("<g>", "")
@@ -327,7 +328,7 @@ struct AlwaysSuper;
    settings: Options,
    grants: [discord_write, gateway],
    description: "Sends every reaction you add as a super reaction",
-   version: "1.0.1",
+   version: "1.0.3",
    author: "Vimjoyer",
 )]
 impl Plugin for AlwaysSuper {
@@ -430,8 +431,11 @@ impl Plugin for AlwaysSuper {
       }
    }
 
-   async fn setting_changed(_key: OptionsKey, options: Options) {
-      set(options.enabled);
+   async fn setting_changed(key: OptionsKey, options: Options) {
+      // The chat bar button may have switched it since the setting did.
+      if matches!(key, OptionsKey::Enabled) {
+         set(options.enabled);
+      }
       show_button(options.show_button);
    }
 

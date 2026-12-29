@@ -430,7 +430,7 @@ unsafe extern "C" fn label(
 ///
 /// # Safety
 /// `text` is not used again.
-unsafe fn release(text: &SharedString) {
+pub unsafe fn release(text: &SharedString) {
    let (_, Some(dealloc)) = crate::discord::host_allocator() else {
       return;
    };

@@ -739,6 +739,10 @@ static ORIG_SETTINGS_LAYER: OnceLock<SettingsLayerFn> = OnceLock::new();
 /// last frame otherwise), so deciding this per frame made the modal flash
 /// between the two.
 static IN_SETTINGS: AtomicBool = AtomicBool::new(false);
+/// Set by [`leave_page`] for Settings to close at a render of its own.
+static LEAVING: Mutex<Option<Leaving>> = Mutex::new(None);
+/// How long [`leave_page`] gives a page to fade and Settings to close.
+const LEAVE_WAIT: Duration = Duration::from_secs(2);
 /// When Settings last rendered, in ms since [`gpui::now_ms`]'s start.
 static SETTINGS_AT: AtomicU64 = AtomicU64::new(0);
 /// Settings this recently rendered may still be open: the press that opens a
@@ -1167,10 +1171,11 @@ fn wrap_scale_fade(
 /// Main-thread-owned GPUI `Entity<FieldState>` handles, lazily created on first
 /// render when `window` and `app` are live.
 struct FieldEntities {
-   url:    Option<RawEntity>,
-   secret: Option<RawEntity>,
-   code:   Option<RawEntity>,
-   search: Option<RawEntity>,
+   url:          Option<RawEntity>,
+   secret:       Option<RawEntity>,
+   code:         Option<RawEntity>,
+   search:       Option<RawEntity>,
+   theme_search: Option<RawEntity>,
 }
 
 impl FieldEntities {
@@ -1180,16 +1185,18 @@ impl FieldEntities {
          FieldSlot::Url => &mut self.url,
          FieldSlot::Code => &mut self.code,
          FieldSlot::Search => &mut self.search,
+         FieldSlot::ThemeSearch => &mut self.theme_search,
       }
    }
 }
 
 static FIELD_ENTITIES: LazyLock<Mutex<FieldEntities>> = LazyLock::new(|| {
    Mutex::new(FieldEntities {
-      url:    None,
-      secret: None,
-      code:   None,
-      search: None,
+      url:          None,
+      secret:       None,
+      code:         None,
+      search:       None,
+      theme_search: None,
    })
 });
 
@@ -1792,13 +1799,14 @@ pub fn prime_page(spec: &PageModalSpec, app: *mut c_void, window: *mut c_void) {
 }
 
 /// Which kept field entity a field draws: the modals' one-line and multiline
-/// fields, or the Sunbird page's search box.
+/// fields, or one of the Sunbird page's search boxes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FieldSlot {
    Secret,
    Url,
    Code,
    Search,
+   ThemeSearch,
 }
 
 /// A text box drawn on a page, and what it holds.
@@ -1807,19 +1815,33 @@ pub struct PageField {
    pub text:    String,
 }
 
-/// The Sunbird page's search box, which keeps its text while the page is
+/// The search box of the plugin tabs, which keeps its text while the page is
 /// closed.
 pub fn search_field(app: *mut c_void, window: *mut c_void) -> Option<PageField> {
-   const PLACEHOLDER: &str = "Search for a plugin...";
+   search_box(app, window, FieldSlot::Search, "Search for a plugin...")
+}
+
+/// The Themes tab's search box, apart from the plugin tabs' so that what was
+/// typed there hides no theme.
+pub fn theme_search_field(app: *mut c_void, window: *mut c_void) -> Option<PageField> {
+   search_box(app, window, FieldSlot::ThemeSearch, "Search for a theme...")
+}
+
+fn search_box(
+   app: *mut c_void,
+   window: *mut c_void,
+   slot: FieldSlot,
+   placeholder: &'static str,
+) -> Option<PageField> {
    let tf = FIELD_SYM.get()?;
    // SAFETY: called from the settings section's render on the GPUI main
    // thread, with its live `app` and `window`.
-   let ent = unsafe { ensure_field_entity(app, window, FieldSlot::Search, PLACEHOLDER) }?;
+   let ent = unsafe { ensure_field_entity(app, window, slot, placeholder) }?;
    // SAFETY: as above, and the field's entity is not leased while the section
    // renders.
    let text = unsafe { read_field_text(app, &ent) }.unwrap_or_default();
    // SAFETY: `ent` is the live search field's entity.
-   let element = unsafe { field_element(tf, ent, None, PLACEHOLDER) };
+   let element = unsafe { field_element(tf, ent, None, placeholder) };
    Some(PageField { element, text })
 }
 
@@ -2609,7 +2631,7 @@ fn run_action(action: ModalAction, app: *mut c_void) {
       ModalAction::Switch(_) | ModalAction::Select(_) | ModalAction::Thumb(_) => {},
       ModalAction::CopyCode => {
          if let Some(code) = read_field(app, FieldSlot::Code) {
-            match phoenix_ui_desktop::copy(&code) {
+            match crate::clipboard::copy(&code) {
                Ok(()) => phoenix_ui_desktop::toast("Copied plugin source"),
                Err(err) => phoenix_ui_desktop::toast(&format!("Copy failed: {err}")),
             }
@@ -2965,6 +2987,84 @@ pub fn close_page(id: u64) -> bool {
       return true;
    }
    false
+}
+
+#[cfg_attr(
+   not(any(x86_desktop, target_os = "macos")),
+   expect(
+      dead_code,
+      reason = "Settings closes through a GPUI action, which these have not"
+   )
+)]
+struct Leaving {
+   /// Whether Settings has rendered since the page was gone.
+   page_gone: bool,
+   closed:    mpsc::Sender<()>,
+}
+
+fn leaving() -> MutexGuard<'static, Option<Leaving>> {
+   LEAVING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Closes the page on screen as its user would, and Settings when it is under
+/// it, then runs `then` on a thread of its own. False without a page.
+pub fn leave_page(then: impl FnOnce() + Send + 'static) -> bool {
+   let Some((page, _)) = page_shown() else {
+      return false;
+   };
+   let settings =
+      cfg!(any(x86_desktop, target_os = "macos")) && IN_SETTINGS.load(Ordering::Acquire);
+   let closed = settings.then(|| {
+      let (closed, wait) = mpsc::channel();
+      *leaving() = Some(Leaving {
+         page_gone: false,
+         closed,
+      });
+      wait
+   });
+   let on_close = take_on_close(page);
+   close_page(page);
+   if let Some(on_close) = on_close {
+      dismiss_page(move || on_close());
+   }
+   std::thread::spawn(move || {
+      if let Some(closed) = closed {
+         let _ = closed.recv_timeout(LEAVE_WAIT);
+         // Settings opened later must not close at once.
+         *leaving() = None;
+      }
+      then();
+   });
+   true
+}
+
+/// Closes Settings for [`leave_page`] as Escape does, from a render of it that
+/// drew no modal. Does nothing when no page is being left.
+///
+/// # Safety
+///
+/// `window` and `app` are Settings' live Window and App in its render.
+#[cfg(any(x86_desktop, target_os = "macos"))]
+unsafe fn leave_settings(window: *mut c_void, app: *mut c_void) {
+   let mut leaving = leaving();
+   let Some(state) = leaving.as_mut() else {
+      return;
+   };
+   // The page's own entry in mana's dismiss stack comes before Settings and
+   // lasts until this frame is drawn.
+   if !std::mem::replace(&mut state.page_gone, true) {
+      schedule_next_frame(window, app);
+      return;
+   }
+   let state = leaving.take();
+   drop(leaving);
+   // SAFETY: forwarded from the caller.
+   if let Err(err) = unsafe { crate::gpui_actions::dispatch_in("nav::Dismiss", window, app) } {
+      log::warn!("desktop modal: {err}, Settings stays open over the link");
+   }
+   if let Some(state) = state {
+      let _ = state.closed.send(());
+   }
 }
 
 /// Opens a native GPUI multiline code editor modal for `plugin`.
@@ -4107,6 +4207,11 @@ unsafe extern "C" fn settings_layer_detour(
          let notices = unsafe { crate::notices::build(window, app) };
          (scrim, notices)
       });
+      #[cfg(any(x86_desktop, target_os = "macos"))]
+      if scrim.is_none() {
+         // SAFETY: as above.
+         unsafe { leave_settings(window, app) };
+      }
       if scrim.is_none() && notices.is_none() {
          return;
       }
@@ -5854,7 +5959,9 @@ impl Tree<'_> {
          return None;
       }
       let [min, max, step, value] = set;
-      if slider.set.map(f32::to_bits) == set.map(f32::to_bits) {
+      // Also when the plugin moves it in this frame, or the click before that
+      // would be lost. A new slider holds no value of the user's.
+      if !slider.set[0].is_nan() {
          // SAFETY: `state` is the live `SliderState`, whose value sits at
          // `layout.value` behind a `u32` tag, 0 for a single value.
          let dragged = unsafe {
@@ -5869,7 +5976,8 @@ impl Tree<'_> {
             let key = node.key;
             page_work(move || on_event(PageEvent::Typed(key, dragged.to_string())));
          }
-      } else {
+      }
+      if slider.set.map(f32::to_bits) != set.map(f32::to_bits) {
          // SAFETY: as above; these are the state's `f32` fields.
          unsafe {
             state.add(layout.min).cast::<f32>().write_unaligned(min);
@@ -7345,6 +7453,69 @@ mod tests {
 
       super::clear_modal_selects();
       assert!(super::lookup_modal_action(id).is_none());
+   }
+
+   #[test]
+   fn a_page_is_closed_before_what_leaves_it_runs() {
+      use std::{
+         sync::mpsc,
+         time::{
+            Duration,
+            Instant,
+         },
+      };
+
+      use super::{
+         ActiveModal,
+         PageModalSpec,
+         active_modal,
+         leave_page,
+         page_shown,
+      };
+
+      let open = || {
+         active_modal().open(
+            ActiveModal::Page {
+               id:   u64::MAX,
+               spec: PageModalSpec {
+                  title:    String::new(),
+                  sections: Vec::new(),
+                  frames:   Vec::new(),
+               },
+            },
+            Instant::now(),
+         );
+      };
+      let (opened, link) = mpsc::channel();
+      let leave = || {
+         let opened = opened.clone();
+         leave_page(move || {
+            let _ = opened.send(page_shown().is_none());
+         })
+      };
+      assert!(!leave(), "there is no page to leave");
+      open();
+      assert!(leave());
+      assert_eq!(link.recv_timeout(Duration::from_secs(10)), Ok(true));
+
+      // Over Settings, the link waits for its second render without the page.
+      #[cfg(any(x86_desktop, target_os = "macos"))]
+      {
+         open();
+         super::IN_SETTINGS.store(true, super::Ordering::Release);
+         assert!(leave());
+         let render = || {
+            // SAFETY: a test locates nothing of Discord's that would read the
+            // window or the app.
+            unsafe { super::leave_settings(std::ptr::null_mut(), std::ptr::null_mut()) };
+         };
+         render();
+         assert!(super::leaving().is_some());
+         assert!(link.try_recv().is_err());
+         render();
+         assert!(super::leaving().is_none());
+         assert_eq!(link.recv_timeout(Duration::from_secs(10)), Ok(true));
+      }
    }
 
    #[test]

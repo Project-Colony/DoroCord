@@ -11,6 +11,11 @@ use std::{
       Path,
       PathBuf,
    },
+   sync::{
+      Mutex,
+      PoisonError,
+   },
+   time::SystemTime,
 };
 
 use serde::{
@@ -157,22 +162,44 @@ pub fn read_contained_theme(dir: &Path, file: &str) -> Result<String, String> {
    fs::read_to_string(path).map_err(|err| format!("reading {file}: {err}"))
 }
 
+/// The modification time and length a theme file had, and what its text gave.
+type Read = (Option<SystemTime>, u64, ThemeMeta);
+
 /// Lists standalone themes and the entry files in each theme folder, sorted by
 /// filename.
 #[must_use]
 pub fn list_themes(dir: &Path) -> Vec<InstalledTheme> {
+   /// What the last list read. The Themes tab lists the folder each time it
+   /// draws, and reading 60 themes took it 5 to 8 ms.
+   static LAST: Mutex<BTreeMap<PathBuf, Read>> = Mutex::new(BTreeMap::new());
+
    let Ok(canonical_dir) = fs::canonicalize(dir) else {
       return Vec::new();
    };
+   let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+   let mut now = BTreeMap::new();
    let mut out = Vec::new();
-   let mut add = |file: String, stem: &str| {
-      let Some(path) = theme_path(&canonical_dir, &file) else {
+   // `path` is right inside a folder known to be in `dir`, so the file is too
+   // unless it is a link, which `theme_path` refuses as well.
+   let mut add = |file: String, path: PathBuf, stem: &str| {
+      // Taken before the read, so an edit landing during it is read next time.
+      let Ok(stat) = path.symlink_metadata() else {
          return;
       };
-      let mut meta = fs::read_to_string(path)
-         .ok()
-         .and_then(|raw| ThemeSpec::parse_file(&file, &raw).ok())
-         .map_or_default(|spec| spec.meta);
+      if !stat.is_file() {
+         return;
+      }
+      let (modified, len) = (stat.modified().ok(), stat.len());
+      let read = last
+         .remove(&path)
+         .filter(|read| modified.is_some() && (read.0, read.1) == (modified, len))
+         .or_else(|| {
+            let raw = fs::read_to_string(&path).ok()?;
+            let spec = ThemeSpec::parse_file(&file, &raw).ok();
+            Some((modified, len, spec.map_or_default(|spec| spec.meta)))
+         });
+      let mut meta = read.as_ref().map_or_default(|read| read.2.clone());
+      now.extend(read.map(|read| (path, read)));
       if meta.name.is_empty() {
          stem.clone_into(&mut meta.name);
       }
@@ -198,14 +225,19 @@ pub fn list_themes(dir: &Path) -> Vec<InstalledTheme> {
             if folder_entry(&leaf) {
                add(
                   format!("{name}/{leaf}"),
+                  child.path(),
                   strip_theme_ext(&leaf).unwrap_or(&name),
                );
             }
          }
-      } else if let Some(stem) = strip_theme_ext(&name) {
-         add(name.clone(), stem);
+      } else if valid_theme_file(&name)
+         && let Some(stem) = strip_theme_ext(&name)
+      {
+         add(name.clone(), entry.path(), stem);
       }
    }
+   *last = now;
+   drop(last);
    out.sort_by(|a, b| a.file.cmp(&b.file));
    out
 }
@@ -497,9 +529,16 @@ mod tests {
       fs::write(pack.join("assets/hidden.theme.css"), css).unwrap();
       fs::write(pack.join("Night.theme.css"), css).unwrap();
       fs::write(dir.join("theme.css"), css).unwrap();
+      #[cfg(unix)]
+      for link in [dir.join("Link.theme.css"), pack.join("Link.theme.css")] {
+         std::os::unix::fs::symlink(pack.join("theme.css"), link).unwrap();
+      }
       let listed = list_themes(&dir);
       assert_eq!(listed.len(), 2);
       assert_eq!(listed[1].meta.name, "Dawn");
+      for theme in listed {
+         assert!(theme_path(&dir, &theme.file).is_some(), "{}", theme.file);
+      }
       let file = "Dawn/theme.css";
       let cfg = ThemeConfig {
          active: Some(file.into()),
@@ -520,6 +559,29 @@ mod tests {
       crate::import::delete(&dir, file).unwrap();
       assert_eq!(list_themes(&dir)[0].file, "Dawn/Night.theme.css");
       assert!(pack.join("assets/hidden.theme.css").exists());
+      fs::remove_dir_all(dir).unwrap();
+   }
+
+   #[test]
+   fn a_changed_file_is_listed_by_what_it_says_now() {
+      let dir = temp_dir("changed");
+      let path = dir.join("ink.theme.css");
+      let names = || -> Vec<String> {
+         let listed = list_themes(&dir).into_iter();
+         listed.map(|theme| theme.meta.name).collect()
+      };
+      // The second has the length of the first, the third its time.
+      let first = SystemTime::now();
+      let later = first + std::time::Duration::from_secs(1);
+      for (name, modified) in [("Ink", first), ("Oil", later), ("Paper", later)] {
+         fs::write(&path, format!("/* @name {name} */")).unwrap();
+         let file = fs::File::options().write(true).open(&path).unwrap();
+         file.set_modified(modified).unwrap();
+         assert_eq!(names(), [name]);
+         assert_eq!(names(), [name]);
+      }
+      fs::remove_file(&path).unwrap();
+      assert_eq!(names(), [""; 0]);
       fs::remove_dir_all(dir).unwrap();
    }
 

@@ -45,7 +45,7 @@ interface gateway {
    subscribe: func(tag: u32, event: string, filter: filter) -> result<subscription, gateway-error>;
 
    /// How many friends are online, idle or busy, from READY_SUPPLEMENTAL and the friend presence
-   /// updates since. `none` before READY_SUPPLEMENTAL.
+   /// updates and removals since. `none` before READY_SUPPLEMENTAL.
    online-friends: func() -> option<u32>;
 }
 

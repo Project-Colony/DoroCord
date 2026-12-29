@@ -220,7 +220,10 @@ impl Tree<'_> {
    /// fade into the dialog.
    pub(super) fn panes(&self, node: &PageNode, width: u32, height: u32) -> Option<RawDiv> {
       let px = |size: u32| f32::from(u16::try_from(size).unwrap_or(u16::MAX));
-      let room = crate::floating_panels::window_height().map_or(f32::MAX, |window| {
+      // Linux measures the window only once something asks for its size, and
+      // panes taller than the dialog make it scroll beside them.
+      let window = crate::floating_panels::plugin_window_size();
+      let room = window.map_or(f32::MAX, |(_, window)| {
          (window - DIALOG_CHROME)
             .min(window * WINDOW_SHARE)
             .max(2.0 * FADE)

@@ -262,7 +262,21 @@ fn appearance_card(b: &Builder) -> RawDiv {
          Action::ResetAppIcon(AppIcon::Default),
       );
    }
-   b.push_div(card, buttons)
+   card = b.push_div(card, buttons);
+   card = b.push_div(card, b.divider());
+   b.push_div(
+      card,
+      b.switch_row(
+         "sunbird-doro-pointer",
+         "Doro mouse pointer",
+         Some(
+            "Use Doro's animated pointers over Discord, from its next start. Your own pointers in \
+             stickers/cursor come first.",
+         ),
+         crate::config::load().doro_pointer,
+         Action::SetStartupSetting(|config, on| config.doro_pointer = on),
+      ),
+   )
 }
 
 /// Sunbird's own update check, Discord's own update on Windows and Linux, then the

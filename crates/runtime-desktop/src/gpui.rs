@@ -573,16 +573,6 @@ impl Tab {
       }
    }
 
-   /// Whether the tab is listed: Themes only while a theme plugin is on.
-   pub(crate) fn shown(self) -> bool {
-      self != Self::Themes || crate::looks::themes_shown()
-   }
-
-   /// The tab, or General in place of one that is hidden.
-   fn or_general(self) -> Self {
-      if self.shown() { self } else { Self::General }
-   }
-
    pub(crate) const fn id(self) -> &'static str {
       match self {
          Self::General => "sunbird-settings",
@@ -595,11 +585,7 @@ impl Tab {
 }
 
 pub fn selected_tab() -> Tab {
-   UI_STATE
-      .lock()
-      .unwrap_or_else(PoisonError::into_inner)
-      .tab
-      .or_general()
+   UI_STATE.lock().unwrap_or_else(PoisonError::into_inner).tab
 }
 
 pub fn select_tab(tab: Tab) {
@@ -627,7 +613,7 @@ struct UiState {
 
 /// The release this build belongs to. `update::VERSION` is the build stamp
 /// the site compares, which reads as noise in the header.
-const RELEASE: &str = env!("CARGO_PKG_VERSION");
+const RELEASE: &str = colony::VERSION;
 
 /// Whether the catalog lists the plugins that are already installed.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1012,7 +998,7 @@ fn run(action: Action, window: *mut c_void, app: *mut c_void) {
          Action::ImportThemeFile => themes::import_file(),
          Action::ImportThemeUrl => themes::import_url(),
          Action::DeleteTheme(file) => themes::confirm_delete(&file),
-         Action::EditTheme(file) => themes::edit(&file),
+         Action::EditTheme(file) => themes::edit(file),
          Action::ThemeSettings(file) => themes::open_settings(file),
          Action::OpenIconPack(folder) => themes::open_icon_pack(&folder),
          Action::DeleteIconPack(folder) => themes::confirm_delete_icon_pack(&folder),
@@ -3114,8 +3100,9 @@ pub fn append_pieces(div: *mut c_void, pieces: &[Piece], name_gap: Option<f32>) 
 
 /// Wraps a rendered `RawAnyElement` in place with `rows` of pieces under it,
 /// each row its pieces side by side, like Vencord's lines at the bottom of a
-/// tooltip, their text at `weight`. Without `drawn`, `sret` holds no element
-/// yet and gets the rows alone.
+/// tooltip, their text at `weight`. Discord's tooltips are at most 200 pixels
+/// wide, so what a row has no room for goes on its next line. Without
+/// `drawn`, `sret` holds no element yet and gets the rows alone.
 pub fn wrap_with_rows(
    sret: *mut RawAnyElement,
    drawn: bool,
@@ -3142,7 +3129,9 @@ pub fn wrap_with_rows(
       }
    }
    for pieces in rows {
-      outer = b.push_div(outer, inline_row_weighted(&b, pieces, font_px, weight));
+      let mut row = inline_row_weighted(&b, pieces, font_px, weight);
+      b.style_div(&mut row, |s| s.set(s.at.flex_wrap, FLEX_WRAP));
+      outer = b.push_div(outer, row);
    }
    b.write_any(outer, sret);
    true
@@ -3150,6 +3139,8 @@ pub fn wrap_with_rows(
 
 /// GPUI's `Overflow::Hidden`.
 pub const OVERFLOW_HIDDEN: u8 = 2;
+/// GPUI's `FlexWrap::Wrap`.
+const FLEX_WRAP: u8 = 1;
 
 /// Replaces the `AnyElement` at `slot` with a row of `start` pieces, it, and
 /// `end` pieces pushed to the far end of the space it sits in, `gap` pixels
@@ -3257,11 +3248,10 @@ pub fn render_sunbird_page(
       .unwrap_or_else(PoisonError::into_inner)
       .clear();
 
-   let mut ui = UI_STATE
+   let ui = UI_STATE
       .lock()
       .unwrap_or_else(PoisonError::into_inner)
       .clone();
-   ui.tab = ui.tab.or_general();
    let plugins = phoenix_runtime::plugins();
    page::render(&b, &ui, &plugins, sret, window, app);
    true

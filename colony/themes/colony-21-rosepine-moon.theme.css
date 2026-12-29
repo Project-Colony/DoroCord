@@ -1,0 +1,75 @@
+/**
+ * @name Rosé Pine · Moon
+ * @description Rosé Pine, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #232136 !important;
+    --background-secondary: #2a273f !important;
+    --background-secondary-alt: #393552 !important;
+    --background-tertiary: #2a273f !important;
+    --background-floating: #393552 !important;
+    --background-nested-floating: #393552 !important;
+    --deprecated-card-bg: #393552 !important;
+    --background-base-lowest: #2a273f !important;
+    --background-base-lower: #2a273f !important;
+    --background-base-low: #232136 !important;
+    --app-frame-background: #2a273f !important;
+    --chat-background: #232136 !important;
+    --chat-background-default: #232136 !important;
+    --home-background: #232136 !important;
+    --background-surface-high: #393552 !important;
+    --background-surface-higher: #44415a !important;
+    --background-surface-highest: #56526e !important;
+    --bg-surface-raised: #393552 !important;
+    --card-background-default: #393552 !important;
+    --modal-background: #232136 !important;
+    --modal-footer-background: #232136 !important;
+    --channeltextarea-background: #393552 !important;
+    --input-background: #393552 !important;
+    --background-code: #393552 !important;
+    --background-mod-subtle: #44415a !important;
+    --background-mod-normal: #44415a !important;
+    --background-mod-muted: #44415a !important;
+    --background-mod-strong: #56526e !important;
+    --background-modifier-hover: #44415a !important;
+    --background-modifier-selected: #44415a !important;
+    --background-modifier-active: #56526e !important;
+    --background-modifier-accent: #393552 !important;
+    --text-primary: #e0def4 !important;
+    --text-secondary: #cccadd !important;
+    --text-normal: #e0def4 !important;
+    --text-default: #e0def4 !important;
+    --text-muted: #908caa !important;
+    --header-primary: #e0def4 !important;
+    --header-secondary: #cccadd !important;
+    --channels-default: #908caa !important;
+    --interactive-normal: #cccadd !important;
+    --interactive-hover: #e0def4 !important;
+    --interactive-active: #e0def4 !important;
+    --interactive-muted: #7e7a96 !important;
+    --text-link: #9ccfd8 !important;
+    --brand-experiment: #9ccfd8 !important;
+    --brand-500: #9ccfd8 !important;
+    --brand-560: #9ccfd8 !important;
+    --brand-360: #9ccfd8 !important;
+    --control-brand-foreground: #9ccfd8 !important;
+    --text-brand: #9ccfd8 !important;
+    --status-positive: #3e8fb0 !important;
+    --status-warning: #f6c177 !important;
+    --status-danger: #eb6f92 !important;
+    --text-positive: #3e8fb0 !important;
+    --text-warning: #f6c177 !important;
+    --text-danger: #eb6f92 !important;
+    --info-danger-foreground: #eb6f92 !important;
+}

@@ -13,6 +13,8 @@ use std::{
    },
 };
 
+#[cfg(all(x86_desktop, target_os = "linux"))]
+use phoenix_sigs::locate::gpui::AppRedraw;
 use phoenix_sigs::locate::gpui::{
    AppBorrow,
    EntitySlots,
@@ -143,6 +145,8 @@ static LAYOUT: OnceLock<Layout> = OnceLock::new();
 static QUEUE: OnceLock<Mutex<Queue>> = OnceLock::new();
 static APP: OnceLock<App> = OnceLock::new();
 static WAKE: OnceLock<transport::Wake> = OnceLock::new();
+#[cfg(all(x86_desktop, target_os = "linux"))]
+static APP_REDRAW: OnceLock<AppRedraw> = OnceLock::new();
 
 pub fn install(image: &phoenix_hook::image::Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    #[cfg(not(target_os = "linux"))]
@@ -172,6 +176,18 @@ pub fn install(image: &phoenix_hook::image::Image<'static>, ix: &crate::located:
    let _ = LAYOUT.set(layout);
    #[cfg(target_os = "linux")]
    transport::install(image, ix);
+}
+
+/// Locates what [`rebuild_rows`] calls, for builds whose member rows no view
+/// of their own draws.
+#[cfg(all(x86_desktop, target_os = "linux"))]
+pub fn install_rebuild(ix: &crate::located::LazyIndex<'_>) {
+   match crate::located::APP_REDRAW.get(ix) {
+      Ok(found) => {
+         let _ = APP_REDRAW.set(found);
+      },
+      Err(err) => log::warn!("desktop members: {err}, rows on screen keep old decorations"),
+   }
 }
 
 pub fn available() -> bool {
@@ -328,6 +344,48 @@ pub fn with_app(task: Task) -> bool {
    let mut queue = queue();
    queue.tasks.push(task);
    mem::replace(&mut queue.wake_pending, true) || post(wake, &mut queue)
+}
+
+/// Has Discord build the rows its lists keep again, which redrawing the
+/// windows leaves as they are: a member list row shows a changed decoration
+/// only then. This redraws all of Discord, as a change of theme does, so
+/// requests share one every quarter of a second. Redraws the windows where
+/// this build's way was not found.
+#[cfg(all(x86_desktop, target_os = "linux"))]
+pub fn rebuild_rows() {
+   static REBUILDS: crate::accessories::Throttle = crate::accessories::Throttle::new(
+      "sunbird-rows",
+      std::time::Duration::from_millis(250),
+      rebuild_rows_now,
+   );
+   if APP_REDRAW.get().is_some() {
+      REBUILDS.ask();
+   } else {
+      crate::accessories::invalidate_discord_windows();
+   }
+}
+
+#[cfg(all(x86_desktop, target_os = "linux"))]
+fn rebuild_rows_now() {
+   type AppRedrawFn = unsafe extern "C" fn(u8, *mut c_void, *const c_void);
+
+   let asked = APP_REDRAW.get().is_some_and(|found| {
+      with_app(Box::new(move |app| {
+         // SAFETY: the locator found this function taking a cause, the App and
+         // a `&'static Location`, the first and last being what one of
+         // Discord's own calls passes. The task runs in an App update.
+         unsafe {
+            mem::transmute::<usize, AppRedrawFn>(found.redraw)(
+               found.cause,
+               app,
+               ptr::with_exposed_provenance(found.caller),
+            );
+         }
+      }))
+   });
+   if !asked {
+      crate::modal::force_redraw();
+   }
 }
 
 fn post(wake: &transport::Wake, queue: &mut Queue) -> bool {

@@ -2728,6 +2728,78 @@ pub fn linux_event_loop(ix: &Index<'_>) -> Found<LinuxEventLoop> {
    unique(fds, "calloop epoll descriptor path")
 }
 
+/// Discord's own redraw of everything, as after a change of theme or text
+/// size: `fn(cause: u8, &mut App, &'static Location)`.
+///
+/// It raises a count that the rows Discord's lists keep are compared with. A
+/// list builds a kept row again only when that count, the row's own data or the
+/// list's width changed, so a forced frame draws the old one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AppRedraw {
+   pub redraw: usize,
+   /// What one of Discord's own calls passes: a reason only a trace line
+   /// reads, and the place that asked.
+   pub cause:  u8,
+   pub caller: usize,
+}
+
+pub fn app_redraw(ix: &Index<'_>) -> Found<AppRedraw> {
+   const NAME: &str = "app-wide redraw";
+   /// The count's reader is one thread-local access.
+   const READER: usize = 32;
+
+   if ix.image.format != Format::Elf || !matches!(ix.isa, Isa::X86_64 { win64: false }) {
+      return Err("requires Linux x86-64".to_owned());
+   }
+   let (Some(first), Some(second), Some(third)) = (ix.isa.arg(0), ix.isa.arg(1), ix.isa.arg(2))
+   else {
+      return Err("no argument registers".to_owned());
+   };
+   let redraw = ix.literal(b"mana-gpui: app-wide redraw").one(NAME)?;
+   Abi::plain(&[Scalar, Ptr, Ptr]).check(ix, NAME, redraw.start)?;
+   let mut passes_app = false;
+   flow::follow(ix.isa, &redraw.steps(), second, |step, holds| {
+      passes_app |= matches!(step.op, Op::Call(_)) && holds(first);
+   });
+   if !passes_app {
+      return Err(format!("{NAME} {redraw:?} refreshes no app"));
+   }
+   let raised = redraw.loads();
+   let compared = ix
+      .literal(b"leyline::gpui_fields::ListRow")
+      .iter()
+      .flat_map(Func::calls)
+      .filter_map(|callee| ix.func(callee).ok())
+      .any(|callee| {
+         callee.size() <= READER && callee.loads().iter().any(|load| raised.contains(load))
+      });
+   if !compared {
+      return Err(format!("no list compares its rows with the count {redraw:?} raises"));
+   }
+   let mut asked = None;
+   for site in ix.call_sites(redraw.start) {
+      let Some(caller) = ix.function(site) else {
+         continue;
+      };
+      flow::walk(ix.isa, &caller.steps(), |_, step, regs| {
+         if asked.is_none()
+            && step.at == site
+            && let (Val::Imm(cause), Val::Addr(caller)) =
+               (regs[usize::from(first)], regs[usize::from(third)])
+            && let Ok(cause) = u8::try_from(cause)
+            && ix.location_at(caller).is_some()
+         {
+            asked = Some(AppRedraw {
+               redraw: redraw.start,
+               cause,
+               caller,
+            });
+         }
+      });
+   }
+   asked.ok_or_else(|| format!("no call passes {NAME} {redraw:?} a cause and a place"))
+}
+
 fn passes_first(ix: &Index<'_>, func: &Func<'_>, callee: usize, arg: Reg) -> bool {
    let mut matched = false;
    flow::follow(ix.isa, &func.steps(), arg, |step, holds| {

@@ -476,6 +476,9 @@ pub mod pane {
    type CommandFn =
       unsafe extern "C" fn(*const Handle, *const *mut u8, *const u64, *const c_void) -> usize;
 
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   type RecorderFn = unsafe extern "C" fn(*mut u8) -> *const u32;
+
    static COMMANDS: OnceLock<PaneCommands> = OnceLock::new();
    /// The pane each drawn channel is in.
    #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
@@ -484,6 +487,9 @@ pub mod pane {
    /// The handler that opens the voice message recorder in a channel.
    #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    static RECORD_VOICE: OnceLock<usize> = OnceLock::new();
+   /// What tells whether a voice message recorder is open.
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   static VOICE_RECORDER: OnceLock<usize> = OnceLock::new();
    /// The pane each drawn message's row belongs to.
    static PANES: LazyLock<Mutex<HashMap<u64, Handle>>> =
       LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -523,6 +529,13 @@ pub mod pane {
             let _ = RECORD_VOICE.set(found);
          },
          Err(err) => log::warn!("voice messages: {err}, plugins can't open the recorder"),
+      }
+      #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+      match crate::located::VOICE_RECORDER.get(ix) {
+         Ok(found) => {
+            let _ = VOICE_RECORDER.set(found);
+         },
+         Err(err) => log::warn!("voice messages: {err}, nothing tells when none opens"),
       }
    }
 
@@ -629,9 +642,29 @@ pub mod pane {
          .unwrap_or_else(PoisonError::into_inner)
          .get(&message)
          .copied();
-      let Some(pane) = pane else {
+      if let Some(pane) = pane {
+         show(channel, pane);
+      }
+   }
+
+   /// Notes that the pane whose live Context is at `cx` draws the message box
+   /// of `channel`, which a channel without any message has too.
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   pub fn note_box(channel: u64, cx: usize) {
+      let (Some(commands), Some(_)) = (COMMANDS.get(), RECORD_VOICE.get()) else {
          return;
       };
+      // GPUI's `Context` is the App, then the view's own handle.
+      let pane = phoenix_hook::x86::read_memory(cx + size_of::<usize>(), HANDLE)
+         .and_then(|bytes| Handle::try_from(bytes).ok())
+         .filter(|handle| handle[TYPE_AT..] == commands.pane_type);
+      if let Some(pane) = pane {
+         show(channel, pane);
+      }
+   }
+
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   fn show(channel: u64, pane: Handle) {
       let mut shown = SHOWN.lock().unwrap_or_else(PoisonError::into_inner);
       if shown.len() >= MAX_CHANNELS
          && !shown.contains_key(&channel)
@@ -642,7 +675,7 @@ pub mod pane {
       shown.insert(channel, pane);
    }
 
-   /// The pane that last drew a message of `channel`.
+   /// The pane that last drew a message or the message box of `channel`.
    #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
    fn pane_of(channel: u64) -> Option<Handle> {
       SHOWN
@@ -676,9 +709,38 @@ pub mod pane {
                log::warn!("voice messages: {channel} has no pane any more");
                return;
             };
-            call(handler, &pane, channel, window, app);
+            let recorder = VOICE_RECORDER.get().copied();
+            if !record(handler, recorder, &pane, channel, window, app) {
+               log::warn!("voice messages: Discord opened no recorder");
+               crate::builtins::toast_later(
+                  "Discord opened no recorder. It may not offer voice messages to your account yet"
+                     .to_owned(),
+               );
+            }
          },
       }
+   }
+
+   /// Opens the voice message recorder in `channel`. Whether one is open
+   /// then, which only `recorder` can tell: Discord opens none for an account
+   /// it does not offer voice messages to.
+   #[cfg(all(x86_desktop, any(windows, target_os = "linux")))]
+   fn record(
+      handler: usize,
+      recorder: Option<usize>,
+      pane: &Handle,
+      channel: u64,
+      window: *const c_void,
+      app: *mut u8,
+   ) -> bool {
+      call(handler, pane, channel, window, app);
+      // SAFETY: the located `fn(&mut App) -> &mut Option<Recorder>`, on the
+      // App the handler was just called with. The answer is live until the
+      // App is used again, and starts with four zero bytes when it is `None`.
+      recorder.is_none_or(|recorder| unsafe {
+         let recorder = std::mem::transmute::<usize, RecorderFn>(recorder);
+         *recorder(app) != 0
+      })
    }
 
    /// Runs `item` (`reply` or `edit`) on `message` in its row's pane, with the
@@ -718,6 +780,96 @@ pub mod pane {
             &raw const id,
             window,
          );
+      }
+   }
+
+   #[cfg(all(test, x86_desktop, any(windows, target_os = "linux")))]
+   mod tests {
+      use std::{
+         ffi::c_void,
+         ptr,
+      };
+
+      use super::{
+         COMMANDS,
+         CommandFn,
+         HANDLE,
+         Handle,
+         PaneCommands,
+         RECORD_VOICE,
+         RecorderFn,
+         note_box,
+         pane_of,
+         record,
+      };
+
+      #[test]
+      fn a_handler_that_opens_no_recorder_is_noticed() {
+         unsafe extern "C" fn opens(
+            _: *const Handle,
+            app: *const *mut u8,
+            _: *const u64,
+            _: *const c_void,
+         ) -> usize {
+            // SAFETY: the test's App is a `u32` that outlives the call.
+            unsafe { app.cast::<*mut u32>().read().write(1) };
+            0
+         }
+         unsafe extern "C" fn refuses(
+            _: *const Handle,
+            _: *const *mut u8,
+            _: *const u64,
+            _: *const c_void,
+         ) -> usize {
+            0
+         }
+         unsafe extern "C" fn recorder(app: *mut u8) -> *const u32 {
+            app.cast()
+         }
+         let opened = |handler: CommandFn, recorder: Option<RecorderFn>| {
+            let mut app = 0_u32;
+            record(
+               handler as usize,
+               recorder.map(|recorder| recorder as usize),
+               &[0; HANDLE],
+               1,
+               ptr::null(),
+               (&raw mut app).cast(),
+            )
+         };
+         assert!(opened(opens, Some(recorder)));
+         assert!(!opened(refuses, Some(recorder)));
+         assert!(opened(refuses, None), "nothing tells");
+      }
+
+      #[test]
+      fn a_channel_without_messages_is_in_the_pane_that_draws_its_box() {
+         let _ = RECORD_VOICE.set(0);
+         let pane_type = COMMANDS
+            .get_or_init(|| {
+               PaneCommands {
+                  reply:     0,
+                  edit:      0,
+                  pane_type: *b"ChatPaneViewType",
+               }
+            })
+            .pane_type;
+         // The App, then the handle: its id, ref counts and type.
+         let context = |pane_type: [u8; 16]| {
+            let mut bytes = [[1; 8], [2; 8], [3; 8]].concat();
+            bytes.extend(pane_type);
+            bytes
+         };
+         let (pane, other) = (context(pane_type), context([9; 16]));
+
+         note_box(7, pane.as_ptr() as usize);
+         note_box(8, other.as_ptr() as usize);
+
+         assert_eq!(
+            pane_of(7).as_ref().map(<[u8; HANDLE]>::as_slice),
+            Some(&pane[8..])
+         );
+         assert_eq!(pane_of(8), None, "another view's Context");
       }
    }
 }

@@ -1861,7 +1861,7 @@ fn sent(name: &str, outcome: Outcome) -> Option<String> {
 
 /// Shows `message` from a thread of its own: a toast may fall back to a
 /// desktop notification, which isn't for Discord's UI thread to wait on.
-fn toast_later(message: String) {
+pub fn toast_later(message: String) {
    let shown = std::thread::Builder::new()
       .name("sunbird-toast".to_owned())
       .spawn(move || phoenix_runtime::toast(&message));

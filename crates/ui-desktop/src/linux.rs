@@ -360,6 +360,25 @@ fn spawn_reaped(command: &mut Command) -> Result<(), Error> {
    Ok(())
 }
 
+/// What opens `target`. The desktop may route `discord://` to another client,
+/// while Discord started with such a link hands it to the running window.
+fn opener(target: &str) -> Command {
+   if target.starts_with("discord://")
+      && let Ok(discord) = env::current_exe()
+      // An update may have replaced the file this process started from.
+      && discord.is_file()
+   {
+      let mut command = Command::new(discord);
+      command.arg(target);
+      return command;
+   }
+   let mut command = Command::new("xdg-open");
+   // The launcher would take what opens for Discord by its `APPIMAGE`, and
+   // quit it.
+   command.arg(target).env_remove("APPIMAGE");
+   command
+}
+
 /// Runs a dialog to its end, `None` when the tool isn't installed.
 fn dialog(program: &str, args: &[&str]) -> Option<bool> {
    Command::new(program)
@@ -573,9 +592,7 @@ impl DesktopHost for Host {
    }
 
    fn open(target: &str) -> Result<(), Error> {
-      // The launcher would take what opens for Discord by its `APPIMAGE`, and
-      // quit it.
-      spawn_reaped(Command::new("xdg-open").arg(target).env_remove("APPIMAGE"))
+      spawn_reaped(&mut opener(target))
    }
 
    fn set_app_icon(icon: Option<&std::path::Path>) -> Result<(), Error> {
@@ -801,7 +818,27 @@ fn start_indicator() -> Result<(u64, ChildStdin), Error> {
 
 #[cfg(test)]
 mod tests {
-   use super::with_icon;
+   use super::{
+      env,
+      opener,
+      with_icon,
+   };
+
+   #[test]
+   fn discord_links_go_to_this_discord_and_others_to_the_browser() {
+      for link in [
+         "discord://-/users/300000000000000005",
+         "discord://-/channels/1/2/3",
+      ] {
+         let command = opener(link);
+         assert_eq!(command.get_program(), env::current_exe().unwrap());
+         assert_eq!(command.get_args().collect::<Vec<_>>(), [link]);
+      }
+      let page = "https://discord.com/channels/1/2/3";
+      let command = opener(page);
+      assert_eq!(command.get_program(), "xdg-open");
+      assert_eq!(command.get_args().collect::<Vec<_>>(), [page]);
+   }
 
    const ENTRY: &str =
       "[Desktop Entry]\nName=Sunbird\nIcon=tools.sunbird.Sunbird\nTerminal=false\n";

@@ -124,10 +124,65 @@ impl appearance::Host for Guest {
       }))
    }
 
+   fn set_loading_lines(
+      &mut self,
+      lines: Vec<String>,
+      keep: bool,
+   ) -> Result<Resource<Look>, appearance::LookError> {
+      self.look(&crate::Look::LoadingLines { lines, keep })
+   }
+
+   fn set_decoration_source(
+      &mut self,
+      base: String,
+   ) -> Result<Resource<Look>, appearance::LookError> {
+      if !decoration_base(&base) || !self.plugin.permissions.fetch(&base) {
+         return Err(appearance::LookError::Failed(
+            "the address needs the http grant, https and a / at its end".to_owned(),
+         ));
+      }
+      self.look(&crate::Look::DecorationSource { base })
+   }
+
+   fn decoration_number(
+      &mut self,
+      source: Resource<Look>,
+      name: String,
+   ) -> Result<u64, appearance::LookError> {
+      let failed = |why: &str| appearance::LookError::Failed(why.to_owned());
+      if !decoration_name(&name) {
+         return Err(failed("the name needs letters, digits and _"));
+      }
+      let look = self
+         .table
+         .get(&source)
+         .map_err(|err| failed(&err.to_string()))?
+         .0;
+      platform()?
+         .name_decoration(look, &name)
+         .then(|| crate::decoration_number::of(&name))
+         .ok_or_else(|| failed("this is not the decoration source in use"))
+   }
+
    fn restart(&mut self) -> Result<(), appearance::LookError> {
       flush(Duration::from_secs(2));
       Ok(platform()?.restart()?)
    }
+}
+
+/// Whether `name` is a plain file name, with or without the `a_` of an animated
+/// picture.
+fn decoration_name(name: &str) -> bool {
+   let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+   (1..=128).contains(&name.len()) && name != "a_" && name.bytes().all(plain)
+}
+
+/// Whether a file name behind `base` makes an address of a file under it.
+fn decoration_base(base: &str) -> bool {
+   base.starts_with("https://")
+      && base.ends_with('/')
+      && !base.contains(['?', '#', '@', '\\'])
+      && base.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 impl appearance::HostLook for Guest {
@@ -160,5 +215,25 @@ impl<T: Send> appearance::HostWithStore<T> for HasSelf<Guest> {
       off_thread(&plugin, move || Ok(platform()?.set_face(&name, face)?))
          .await
          .ok_or_else(|| appearance::LookError::Failed("no thread".to_owned()))?
+   }
+}
+
+#[test]
+fn a_decoration_source_is_one_folder_of_one_host() {
+   for name in ["0f3a", "a_0f3a", "0F_3a"] {
+      assert!(decoration_name(name), "{name}");
+   }
+   for name in ["", "a_", "../x", "a@b", "a%2Fb", "0f3a.png"] {
+      assert!(!decoration_name(name), "{name}");
+   }
+   assert!(decoration_base("https://pictures.example/"));
+   for base in [
+      "http://pictures.example/",
+      "https://pictures.example",
+      "https://pictures.example/?x=/",
+      "https://a@pictures.example/",
+      "https://pictures.example/ /",
+   ] {
+      assert!(!decoration_base(base), "{base}");
    }
 }

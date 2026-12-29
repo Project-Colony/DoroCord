@@ -41,6 +41,7 @@ enum Hook {
    Voice,
    Supplemental,
    Guild,
+   Batch,
    Passive,
    CallCreate,
    Menu,
@@ -145,8 +146,9 @@ async fn show(user: u64) {
    };
    let image = Component::Image(Image {
       url,
-      width: 960,
-      height: 540,
+      // A page holds 910 pixels across and cuts off the rest.
+      width: 896,
+      height: 504,
    });
    let page = Node::create(Hook::Page.into(), &image)
       .ok()
@@ -163,7 +165,7 @@ struct BiggerStreamPreview;
    platform: "desktop",
    grants: [gateway, discord_read],
    description: "Opens the preview of someone's stream full size from the menu on them (Desktop)",
-   version: "1.0.0",
+   version: "1.0.1",
    author: "amaanq",
    tags: Hook,
 )]
@@ -182,6 +184,7 @@ impl Plugin for BiggerStreamPreview {
       for (hook, event) in [
          (Hook::Supplemental, Event::ReadySupplemental.name()),
          (Hook::Guild, Event::GuildCreate.name()),
+         (Hook::Batch, Event::VoiceStateUpdateBatch.name()),
          (Hook::Passive, Event::PassiveUpdateV2.name()),
          (Hook::CallCreate, Event::CallCreate.name()),
       ] {

@@ -36,6 +36,7 @@ use std::{
 use phoenix_hook::image::Image;
 use phoenix_runtime::{
    console::url_encoded,
+   decoration_number,
    discord::{
       AUTHORIZE_TIMEOUT,
       Account,
@@ -758,6 +759,22 @@ unsafe fn send_detour(self_ptr: *const c_void, req: *mut c_void) -> RawPinnedFut
    unsafe { finish(self_ptr, req, action) }
 }
 
+/// Whether a request to `url` with `body` tells Discord a number that stands for
+/// a plugin's decoration, as opening the shop on one does, once `action` is
+/// applied. Only the API's bodies count, since another is a file someone
+/// uploads.
+fn names_decoration(url: &str, body: &[u8], action: &RequestAction) -> bool {
+   let api = api_path(url).is_some();
+   let (url, body) = match action {
+      RequestAction::Pass => (url, body),
+      RequestAction::Replace(body) => (url, &body[..]),
+      RequestAction::Rewrite { path, body } => (&path[..], &body[..]),
+      RequestAction::Drop | RequestAction::Respond { .. } => return false,
+   };
+   decoration_number::within(url.as_bytes()).is_some()
+      || api && decoration_number::within(body).is_some()
+}
+
 /// Applies the hooks' `action` to `req` and hands it to Discord's `send`.
 ///
 /// # Safety
@@ -776,6 +793,25 @@ unsafe fn finish(
       && panic::catch_unwind(AssertUnwindSafe(|| {
          // SAFETY: forwarded from the caller.
          let mut req_ref = unsafe { HostRequest::at(req, installed.request) };
+         // SAFETY: reading live fields of `req`, whose bytes tag is
+         // `Body::Bytes(RawBytes)`.
+         let (url, body) = unsafe {
+            (
+               read_str(req_ref.url).unwrap_or_default(),
+               if req_ref.body.tag == req_ref.bytes_tag {
+                  read_bytes(&req_ref.body.bytes)
+               } else {
+                  &[]
+               },
+            )
+         };
+         if names_decoration(url, body, &action) {
+            log::info!("discord desktop: a plugin's decoration is not in Discord's shop");
+            if !redirect_to_missing(&mut req_ref) {
+               req_ref.url.len = 0;
+            }
+            return;
+         }
          match action {
             RequestAction::Pass => {},
             RequestAction::Drop => {
@@ -1136,6 +1172,10 @@ unsafe fn streamed_poll_detour(future: *mut c_void, cx: *mut c_void) -> Streamed
 /// A response body stream that collects Discord's chunks, runs the response
 /// hooks on the whole body when it ends, and yields that as one chunk. The
 /// status is already Discord's by then, so hooks change only the body.
+///
+/// The hooks run on a thread of ours while the stream answers that it is
+/// pending. Discord's runtime sends the requests a hook makes, which would wait
+/// for the hook itself if it held the thread polling here.
 mod body_stream {
    use std::{
       ffi::c_void,
@@ -1146,10 +1186,20 @@ mod body_stream {
       },
       ptr,
       slice,
-      sync::atomic::{
-         AtomicPtr,
-         Ordering,
+      sync::{
+         Arc,
+         Mutex,
+         PoisonError,
+         atomic::{
+            AtomicPtr,
+            Ordering,
+         },
       },
+      task::{
+         Context,
+         Waker,
+      },
+      thread,
    };
 
    use phoenix_runtime::discord::{
@@ -1188,8 +1238,41 @@ mod body_stream {
       inner:     RawPinnedFuture,
       body:      Vec<u8>,
       in_flight: Option<InFlight>,
+      /// The hooks' answer, once they run. `body` keeps Discord's meanwhile.
+      answer:    Option<Arc<Mutex<Answer>>>,
       status:    i32,
       done:      bool,
+   }
+
+   enum Answer {
+      /// Whom to wake when the hooks are done.
+      Waiting(Waker),
+      /// `None` when they failed, which leaves Discord's body.
+      Done(Option<Vec<u8>>),
+   }
+
+   /// Runs `work` on a thread of its own, which then wakes `waker`. `None` when
+   /// no thread starts.
+   fn answer_later(
+      waker: Waker,
+      work: impl FnOnce() -> Vec<u8> + Send + 'static,
+   ) -> Option<Arc<Mutex<Answer>>> {
+      let answer = Arc::new(Mutex::new(Answer::Waiting(waker)));
+      let filled = Arc::clone(&answer);
+      thread::Builder::new()
+         .name("response-hooks".to_owned())
+         .spawn(move || {
+            let body = panic::catch_unwind(AssertUnwindSafe(work)).ok();
+            let waited = mem::replace(
+               &mut *filled.lock().unwrap_or_else(PoisonError::into_inner),
+               Answer::Done(body),
+            );
+            if let Answer::Waiting(waker) = waited {
+               waker.wake();
+            }
+         })
+         .ok()
+         .map(|_| answer)
    }
 
    // Size 0 keeps Discord from freeing the box with its allocator, `drop`
@@ -1207,6 +1290,7 @@ mod body_stream {
          inner,
          body: Vec::new(),
          in_flight: Some(in_flight),
+         answer: None,
          status,
          done: false,
       });
@@ -1233,9 +1317,9 @@ mod body_stream {
       unsafe { ((*bytes.vtable).drop)(bytes.data.load(Ordering::Relaxed), bytes.ptr, bytes.len) };
    }
 
-   const fn end() -> Item {
+   const fn empty(tag: u64) -> Item {
       Item {
-         tag:   END,
+         tag,
          bytes: RawBytes {
             vtable: ptr::null(),
             ptr:    ptr::null(),
@@ -1245,11 +1329,36 @@ mod body_stream {
       }
    }
 
+   /// The whole body as the stream's only chunk.
+   fn whole(body: Vec<u8>) -> Item {
+      if body.is_empty() {
+         return empty(END);
+      }
+      Item {
+         tag:   CHUNK,
+         bytes: make_owned_bytes(body),
+      }
+   }
+
    unsafe fn poll_next(this: *mut c_void, cx: *mut c_void) -> Item {
       // SAFETY: Discord polls the box `wrap` made.
       let wrapped = unsafe { &mut *this.cast::<Wrapped>() };
       if wrapped.done {
-         return end();
+         return empty(END);
+      }
+      // SAFETY: Discord polls with its own `Context`, which it reads ours as in
+      // `outgoing`.
+      let waker = unsafe { &*cx.cast::<Context<'_>>() }.waker();
+      if let Some(answer) = &wrapped.answer {
+         let hooked = match &mut *answer.lock().unwrap_or_else(PoisonError::into_inner) {
+            Answer::Waiting(waiting) => {
+               waiting.clone_from(waker);
+               return empty(PENDING);
+            },
+            Answer::Done(body) => body.take(),
+         };
+         wrapped.done = true;
+         return whole(hooked.unwrap_or_else(|| mem::take(&mut wrapped.body)));
       }
       loop {
          // SAFETY: the inner stream is polled with Discord's own context.
@@ -1257,24 +1366,17 @@ mod body_stream {
          match item.tag {
             CHUNK => take_chunk(&item, &mut wrapped.body),
             END => {
-               wrapped.done = true;
-               let original = mem::take(&mut wrapped.body);
-               let status = wrapped.status;
-               let hooked = wrapped.in_flight.take().and_then(|in_flight| {
-                  let body = original.clone();
-                  panic::catch_unwind(AssertUnwindSafe(|| {
+               if let Some(in_flight) = wrapped.in_flight.take() {
+                  let (status, body) = (wrapped.status, wrapped.body.clone());
+                  wrapped.answer = answer_later(waker.clone(), move || {
                      run_response_hooks(in_flight, status, body).1
-                  }))
-                  .ok()
-               });
-               let body = hooked.unwrap_or(original);
-               if body.is_empty() {
-                  return item;
+                  });
+                  if wrapped.answer.is_some() {
+                     return empty(PENDING);
+                  }
                }
-               return Item {
-                  tag:   CHUNK,
-                  bytes: make_owned_bytes(body),
-               };
+               wrapped.done = true;
+               return whole(mem::take(&mut wrapped.body));
             },
             PENDING => return item,
             _ => {
@@ -1340,6 +1442,87 @@ mod body_stream {
          // SAFETY: Discord boxed the stream with its own allocator at this
          // size and alignment.
          unsafe { dealloc(wrapped.inner.data.cast(), vtable.size, vtable.align) };
+      }
+   }
+
+   #[cfg(test)]
+   mod tests {
+      use std::{
+         sync::mpsc,
+         task::Wake,
+         time::Duration,
+      };
+
+      use super::*;
+
+      struct Woken(mpsc::Sender<()>);
+
+      impl Wake for Woken {
+         fn wake(self: Arc<Self>) {
+            let _ = self.0.send(());
+         }
+      }
+
+      unsafe fn ended(_this: *mut c_void, _cx: *mut c_void) -> Item {
+         empty(END)
+      }
+
+      const unsafe fn keep(_this: *mut c_void) {}
+
+      static ENDED: Vtable = Vtable {
+         drop: keep,
+         size: 0,
+         align: 1,
+         poll_next: ended,
+         size_hint,
+      };
+
+      /// What the stream yields for `work`, after answering that it is pending
+      /// until `work` is done.
+      fn answered(work: impl FnOnce() -> Vec<u8> + Send + 'static) -> Vec<u8> {
+         let (sender, rung) = mpsc::channel();
+         let waker = Waker::from(Arc::new(Woken(sender)));
+         let mut cx = Context::from_waker(&waker);
+         let cx = (&raw mut cx).cast();
+         let (go, wait) = mpsc::channel::<()>();
+         let mut wrapped = Wrapped {
+            inner:     RawPinnedFuture {
+               data:   ptr::null_mut(),
+               vtable: (&raw const ENDED).cast(),
+            },
+            body:      b"discord".to_vec(),
+            in_flight: None,
+            answer:    answer_later(Waker::noop().clone(), move || {
+               let _ = wait.recv();
+               work()
+            }),
+            status:    200,
+            done:      false,
+         };
+         let this = (&raw mut wrapped).cast();
+         // SAFETY: `this` is a live `Wrapped`, polled with a live `Context`.
+         let first = unsafe { poll_next(this, cx) };
+         assert_eq!(first.tag, PENDING);
+         go.send(()).unwrap();
+         rung.recv_timeout(Duration::from_secs(5)).unwrap();
+         // SAFETY: as above.
+         let item = unsafe { poll_next(this, cx) };
+         assert_eq!(item.tag, CHUNK);
+         let mut body = Vec::new();
+         take_chunk(&item, &mut body);
+         // SAFETY: as above.
+         assert_eq!(unsafe { poll_next(this, cx) }.tag, END);
+         body
+      }
+
+      #[test]
+      fn a_stream_waits_for_the_hooks_without_holding_its_thread() {
+         assert_eq!(answered(|| b"hooked".to_vec()), b"hooked");
+      }
+
+      #[test]
+      fn a_failed_hook_leaves_the_body() {
+         assert_eq!(answered(|| panic!("a hook that fails")), b"discord");
       }
    }
 }
@@ -1885,6 +2068,37 @@ mod tests {
       assert!(!writes_message("POST", "/channels/42/messages/15/ack"));
       assert!(!writes_message("DELETE", "/channels/42/messages/15"));
       assert!(!writes_message("POST", "/science"));
+   }
+
+   #[test]
+   fn a_plugins_decoration_is_never_asked_about() {
+      let number = decoration_number::of("0f3a");
+      let shop = format!("https://discord.com/api/v9/collectibles-products/{number}");
+      let event = format!(r#"{{"events":[{{"sku_id":"{number}"}}]}}"#).into_bytes();
+      let science = "https://discord.com/api/v9/science";
+      assert!(names_decoration(&shop, &[], &RequestAction::Pass));
+      assert!(names_decoration(science, &event, &RequestAction::Pass));
+      assert!(names_decoration(
+         science,
+         b"{}",
+         &RequestAction::Replace(event.clone())
+      ));
+      assert!(!names_decoration(
+         science,
+         &event,
+         &RequestAction::Replace(b"{}".to_vec())
+      ));
+      assert!(!names_decoration(&shop, &event, &RequestAction::Drop));
+      assert!(!names_decoration(
+         "https://discord.com/api/v9/collectibles-products/1144058844004233369",
+         br#"{"content":"9223372036854775807"}"#,
+         &RequestAction::Pass
+      ));
+      let upload = "https://discord-attachments-uploads-prd.storage.googleapis.com/ids.csv";
+      assert!(
+         !names_decoration(upload, &event, &RequestAction::Pass),
+         "a file someone uploads may hold any number"
+      );
    }
 
    #[test]

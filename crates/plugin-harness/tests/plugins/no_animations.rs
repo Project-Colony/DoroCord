@@ -5,7 +5,12 @@ use plugin_harness::{
 };
 
 scenario!(typing_dots_are_opt_in_and_independent_of_fade, |app| {
-   assert_eq!(app.tweaks(), [Tweak::NoAnimationMessageFade]);
+   // The harness's Mac is arm64, where only the settings fade can go.
+   if matches!(app.host(), Host::Macos) {
+      assert!(app.tweaks().is_empty());
+   } else {
+      assert_eq!(app.tweaks(), [Tweak::NoAnimationMessageFade]);
+   }
    app.setting("messageFade").switch(false);
    assert!(app.tweaks().is_empty());
 
@@ -17,4 +22,10 @@ scenario!(typing_dots_are_opt_in_and_independent_of_fade, |app| {
    }
    app.setting("typingDots").switch(false);
    assert!(app.tweaks().is_empty());
+});
+
+scenario!(settings_fade_is_opt_in, |app| {
+   assert!(!app.tweaks().contains(&Tweak::NoAnimationLayerFade));
+   app.setting("settingsFade").switch(true);
+   assert!(app.tweaks().contains(&Tweak::NoAnimationLayerFade));
 });

@@ -1942,7 +1942,8 @@ declare namespace Phoenix {
       render(ctx: MessageContext): Rendered | Promise<Rendered>;
     }): Remover;
     /// Text or icons after a user's name in the member list, on their DM in the DM list, and
-    /// after the display name on their profile on phones. Absent on runtimes from before it. It runs once per user, and the result is kept until
+    /// after the display name on their profile on phones. Desktop profiles show the icons but no text.
+    /// Absent on runtimes from before it. It runs once per user, and the result is kept until
     /// `update(userId)`.
     addMemberDecoration?(options: {
       priority?: number;
@@ -2269,7 +2270,8 @@ declare namespace Phoenix {
     /// On Linux the measurement updates on pointer movement. Desktop only.
     windowSize?(): { width: number; height: number } | null;
     /// Opens an `https://`, `http://` or `discord://` link in the default browser, and throws for
-    /// anything else. Links off Discord need `http`. Desktop only for now.
+    /// anything else. Links off Discord need `http`. A `discord://` link first closes the page on
+    /// screen and the settings under it. Desktop only for now.
     openUrl?(url: string): void;
     /// Discord's own text for its intl key `key` (like `ROLE_PERMISSIONS_BAN_MEMBERS_DESCRIPTION`) in
     /// the language Discord shows, as it is stored, with any markdown and `{placeholders}`.

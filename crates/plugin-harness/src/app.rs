@@ -43,6 +43,7 @@ use phoenix_runtime::{
    discord::{
       self,
    },
+   gateway::SendAction,
    wasm::commands,
 };
 use serde::{
@@ -729,6 +730,10 @@ pub enum Event {
    Ready,
    ReadySupplemental,
    ChannelCreate,
+   ChannelDelete,
+   ChannelRecipientRemove,
+   GuildCreate,
+   GuildDelete,
    VoiceStateUpdateBatch,
    StreamCreate,
    StreamDelete,
@@ -736,7 +741,9 @@ pub enum Event {
    MessageAck,
    MessageUpdate,
    MessageDelete,
+   GuildMemberListUpdate,
    GuildMemberUpdate,
+   RelationshipRemove,
    VoiceStateUpdate,
 }
 
@@ -746,6 +753,10 @@ impl Event {
          Self::Ready => "READY",
          Self::ReadySupplemental => "READY_SUPPLEMENTAL",
          Self::ChannelCreate => "CHANNEL_CREATE",
+         Self::ChannelDelete => "CHANNEL_DELETE",
+         Self::ChannelRecipientRemove => "CHANNEL_RECIPIENT_REMOVE",
+         Self::GuildCreate => "GUILD_CREATE",
+         Self::GuildDelete => "GUILD_DELETE",
          Self::VoiceStateUpdateBatch => "VOICE_STATE_UPDATE_BATCH",
          Self::StreamCreate => "STREAM_CREATE",
          Self::StreamDelete => "STREAM_DELETE",
@@ -753,7 +764,9 @@ impl Event {
          Self::MessageAck => "MESSAGE_ACK",
          Self::MessageUpdate => "MESSAGE_UPDATE",
          Self::MessageDelete => "MESSAGE_DELETE",
+         Self::GuildMemberListUpdate => "GUILD_MEMBER_LIST_UPDATE",
          Self::GuildMemberUpdate => "GUILD_MEMBER_UPDATE",
+         Self::RelationshipRemove => "RELATIONSHIP_REMOVE",
          Self::VoiceStateUpdate => "VOICE_STATE_UPDATE",
       }
    }
@@ -994,6 +1007,20 @@ impl Received {
          .collect()
    }
 
+   /// The asset of the decoration around its author's avatar.
+   #[must_use]
+   pub fn decoration(&self) -> Option<&str> {
+      let worn = self.author.avatar_decoration_data.as_ref()?;
+      Some(&worn.asset)
+   }
+
+   /// The product number of that decoration, without which Discord draws none.
+   #[must_use]
+   pub fn decoration_number(&self) -> Option<u64> {
+      let worn = self.author.avatar_decoration_data.as_ref()?;
+      worn.sku_id.as_ref()?.parse().ok()
+   }
+
    /// Its author's avatar still has its decoration.
    #[must_use]
    pub const fn decorated(&self) -> bool {
@@ -1111,7 +1138,8 @@ struct Snapshot {
 
 #[derive(Serialize, Deserialize)]
 struct AvatarDecoration {
-   asset: String,
+   asset:  String,
+   sku_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1228,7 +1256,8 @@ impl Message {
    #[must_use]
    pub fn decorated(mut self) -> Self {
       self.author.frame = Some(AvatarDecoration {
-         asset: "a_sparkles".to_owned(),
+         asset:  "a_sparkles".to_owned(),
+         sku_id: Some("1144058844004233369".to_owned()),
       });
       self
    }
@@ -1614,6 +1643,12 @@ impl App {
       }
    }
 
+   /// Whether the plugin has a button in `slot`.
+   #[must_use]
+   pub fn has_button(&self, slot: MountSlot) -> bool {
+      RECORDER.button(slot).is_some()
+   }
+
    /// A new server the account is in, with no channels.
    #[must_use]
    pub fn server(&self) -> Server {
@@ -1687,6 +1722,25 @@ impl App {
       let body = serde_json::to_vec(&draft).expect("a draft is JSON");
       let body = self.outgoing("messages", body)?;
       Some(serde_json::from_slice(&body).expect("the plugin leaves a message"))
+   }
+
+   /// The `d` a gateway frame with opcode `op` goes out with once the plugin
+   /// has seen it, `None` when the plugin drops the frame.
+   ///
+   /// # Panics
+   ///
+   /// When `d` or what the plugin leaves is not JSON.
+   #[must_use]
+   pub fn gateway_sends(&self, op: u32, d: &serde_json::Value) -> Option<serde_json::Value> {
+      let frame = serde_json::json!({ "op": op, "d": d }).to_string();
+      let left = match phoenix_runtime::gateway::observe_send(&frame) {
+         SendAction::Pass => frame,
+         SendAction::Replace(frame) => frame,
+         SendAction::Drop => return None,
+      };
+      let mut left =
+         serde_json::from_str::<serde_json::Value>(&left).expect("the plugin leaves a frame");
+      Some(left["d"].take())
    }
 
    /// The body of the client's own `POST` to `endpoint` of the open channel
@@ -1947,6 +2001,13 @@ impl App {
       RECORDER.looks()
    }
 
+   /// The picture `number` stands for, of those the plugin named since it
+   /// started.
+   #[must_use]
+   pub fn named_decoration(&self, number: u64) -> Option<String> {
+      RECORDER.named(number)
+   }
+
    /// The page the plugin has open.
    ///
    /// # Panics
@@ -2075,17 +2136,25 @@ impl App {
          .collect()
    }
 
-   /// Dispatches all global bindings for the chord and waits for their handlers.
+   /// The replies and edits the plugin started, with the message of each.
+   #[must_use]
+   pub fn gestures(&self) -> Vec<(u64, Gesture)> {
+      RECORDER.gestures()
+   }
+
+   /// Dispatches every binding for the chord, global or in Discord's window,
+   /// and waits for their handlers.
    pub fn press(&self, keys: &Keys) {
       let held = RECORDER
          .global_shortcuts()
          .into_iter()
+         .chain(RECORDER.local_shortcuts())
          .filter(|(_, held)| *held == keys.0)
          .map(|(id, _)| id)
          .collect::<Vec<u64>>();
       assert!(
          !held.is_empty(),
-         "no global shortcut on {keys:?} as {}, the plugin called:\n{}",
+         "no shortcut on {keys:?} as {}, the plugin called:\n{}",
          self.host,
          self.session.trace().join("\n")
       );
@@ -2278,6 +2347,21 @@ impl App {
       RECORDER.discord(|discord| discord.cached.insert(key, value));
    }
 
+   /// Puts `value` under `key` in `table` of the cache, over the row the
+   /// harness would write there, for fields it does not keep.
+   ///
+   /// # Panics
+   ///
+   /// When the harness writes no such table.
+   pub fn cache_row(&self, table: &str, key: &str, value: &serde_json::Value) {
+      let table = crate::cache::Table::ALL
+         .into_iter()
+         .find(|known| known.name() == table)
+         .unwrap_or_else(|| panic!("the harness has no table {table}"));
+      let row = (table, key.to_owned(), value.to_string().into_bytes());
+      RECORDER.discord(|discord| discord.written.push(row));
+   }
+
    /// Simulates Discord saving a message just after the next message query.
    ///
    /// # Panics
@@ -2456,6 +2540,44 @@ impl App {
       })
    }
 
+   /// The labels of the panel's buttons, and whether each is lit.
+   #[must_use]
+   pub fn panel_buttons(&self) -> Vec<(String, bool)> {
+      RECORDER.panel().map_or_else(Vec::new, |panel| {
+         panel
+            .buttons
+            .into_iter()
+            .map(|button| (button.label, button.active))
+            .collect()
+      })
+   }
+
+   /// The times under the panel's bar.
+   #[must_use]
+   pub fn panel_times(&self) -> Option<(String, String)> {
+      let progress = RECORDER.panel()?.progress?;
+      Some((progress.start, progress.end))
+   }
+
+   /// Presses the panel's button labeled `label`.
+   ///
+   /// # Panics
+   ///
+   /// When the panel has no such button or the plugin does not settle.
+   pub fn press_panel(&self, label: &str) {
+      let button = RECORDER
+         .panel()
+         .and_then(|panel| {
+            panel
+               .buttons
+               .into_iter()
+               .find(|button| button.label == label)
+         })
+         .unwrap_or_else(|| panic!("no {label} on the panel as {}", self.host));
+      phoenix_runtime::wasm_button_pressed(button.id);
+      self.settle();
+   }
+
    /// The custom Home DM list layout currently held by the plugin, if any.
    #[must_use]
    pub fn dm_list(&self) -> Option<DmListLayoutSpec> {
@@ -2509,6 +2631,45 @@ impl App {
       let first = self.session.taken()?;
       self.session.taken()?;
       Some(serde_json::from_str(&first).expect("the plugin leaves a message"))
+   }
+
+   /// The member the plugin changed on this device only, `None` when it
+   /// changed none. Discord takes it like a change [`Self::edited`] reads.
+   #[must_use]
+   pub fn edited_member(&self) -> Option<serde_json::Value> {
+      while self.session.taken().is_some() {}
+      self.change(Change::Typing {
+         user:    ACCOUNT + 1,
+         channel: 1,
+      });
+      let first = serde_json::from_str::<serde_json::Value>(&self.session.taken()?).ok()?;
+      first.get("roles").is_some().then_some(first)
+   }
+
+   /// Every member the plugin changed on this device only since Discord's last
+   /// event, oldest first. [`Self::edited_member`] reads the first alone.
+   #[must_use]
+   pub fn edited_members(&self) -> Vec<serde_json::Value> {
+      while self.session.taken().is_some() {}
+      self.change(Change::Typing {
+         user:    ACCOUNT + 1,
+         channel: 1,
+      });
+      std::iter::from_fn(|| self.session.taken())
+         .filter_map(|json| serde_json::from_str::<serde_json::Value>(&json).ok())
+         .filter(|json| json.get("roles").is_some())
+         .collect()
+   }
+
+   /// How often the plugin had the member list built again.
+   #[must_use]
+   pub fn member_redraws(&self) -> usize {
+      self
+         .session
+         .trace()
+         .iter()
+         .filter(|line| line.starts_with("decorator_added") && line.contains(" MemberName "))
+         .count()
    }
 
    /// The message the plugin added on this device only, `None` when it added
@@ -2593,6 +2754,20 @@ impl Server {
    #[must_use]
    pub fn population(self, members: u64, online: u64) -> Self {
       RECORDER.discord(|discord| discord.set_counts(self.0, members, online));
+      self
+   }
+
+   /// With its invites paused.
+   #[must_use]
+   pub fn invites_paused(self) -> Self {
+      RECORDER.discord(|discord| discord.pause_invites(self.0));
+      self
+   }
+
+   /// Where the account holds `permissions`, as Discord numbers them.
+   #[must_use]
+   pub fn allowing(self, permissions: u64) -> Self {
+      RECORDER.discord(|discord| discord.allow(self.0, permissions));
       self
    }
 
@@ -2681,6 +2856,13 @@ impl Channel {
    #[must_use]
    pub fn muted(self) -> Self {
       RECORDER.discord(|discord| discord.mute_channel(self.0));
+      self
+   }
+
+   /// One the account can't see, as Discord marks it.
+   #[must_use]
+   pub fn hidden(self) -> Self {
+      RECORDER.discord(|discord| discord.hide_channel(self.0));
       self
    }
 
@@ -2775,6 +2957,21 @@ impl Page<'_> {
          .collect()
    }
 
+   /// What it draws as Discord markup, top to bottom.
+   #[must_use]
+   pub fn markup(&self) -> Vec<&str> {
+      self
+         .nodes()
+         .into_iter()
+         .filter_map(|node| {
+            match &node.kind {
+               PageKind::Markup(text) => Some(text.as_str()),
+               _ => None,
+            }
+         })
+         .collect()
+   }
+
    /// The links of its images, top to bottom.
    #[must_use]
    pub fn images(&self) -> Vec<&str> {
@@ -2784,6 +2981,21 @@ impl Page<'_> {
          .filter_map(|node| {
             match &node.kind {
                PageKind::Image { url, .. } => Some(url.as_str()),
+               _ => None,
+            }
+         })
+         .collect()
+   }
+
+   /// The width and height of its images, top to bottom.
+   #[must_use]
+   pub fn image_sizes(&self) -> Vec<(u32, u32)> {
+      self
+         .nodes()
+         .into_iter()
+         .filter_map(|node| {
+            match node.kind {
+               PageKind::Image { width, height, .. } => Some((width, height)),
                _ => None,
             }
          })
@@ -2887,6 +3099,57 @@ impl Page<'_> {
       self.app.settle();
    }
 
+   /// Where its sliders stand, top to bottom.
+   #[must_use]
+   pub fn sliders(&self) -> Vec<f32> {
+      self
+         .nodes()
+         .into_iter()
+         .filter_map(|node| {
+            match node.kind {
+               PageKind::Slider { value, .. } => Some(value),
+               _ => None,
+            }
+         })
+         .collect()
+   }
+
+   /// Drags its slider `slider`, counted from 0 from the top, to `value`.
+   ///
+   /// # Panics
+   ///
+   /// When it has no such slider, or the plugin is still running ten seconds
+   /// later.
+   pub fn slide(&self, slider: usize, value: f32) {
+      phoenix_runtime::wasm_page_event(self.id, self.slid(slider, value));
+      self.app.settle();
+   }
+
+   /// Runs [`Self::slide`] during the next web request, before its answer
+   /// reaches the plugin.
+   ///
+   /// # Panics
+   ///
+   /// When it has no such slider.
+   pub fn slide_on_fetch(&self, slider: usize, value: f32) {
+      let (id, event) = (self.id, self.slid(slider, value));
+      RECORDER.on_fetch(Box::new(move || {
+         phoenix_runtime::wasm_page_event(id, event);
+         // The plugin hears of it from its own queue.
+         thread::sleep(Duration::from_millis(200));
+      }));
+   }
+
+   fn slid(&self, slider: usize, value: f32) -> PageEvent {
+      let keys = self
+         .nodes()
+         .into_iter()
+         .filter(|node| matches!(node.kind, PageKind::Slider { .. }))
+         .map(|node| node.key)
+         .collect::<Vec<u32>>();
+      PageEvent::Typed(keys[slider], value.to_string())
+   }
+
    /// Presses its button `button`, counted from 0 as [`Page::buttons`]
    /// lists them.
    ///
@@ -2898,6 +3161,34 @@ impl Page<'_> {
       let (key, _) = self.buttons_with_keys()[button];
       phoenix_runtime::wasm_page_event(self.id, PageEvent::Pressed(key));
       self.app.settle();
+   }
+
+   /// Presses Enter, which Desktop takes as a press on a dialog's primary
+   /// button when it has exactly one, and tells whether it did.
+   ///
+   /// # Panics
+   ///
+   /// When the plugin is still running ten seconds later.
+   #[must_use]
+   pub fn enter(&self) -> bool {
+      let primary = self
+         .nodes()
+         .into_iter()
+         .filter(|node| {
+            matches!(node.kind, PageKind::Button {
+               style: ButtonStyle::Primary,
+               disabled: false,
+               ..
+            })
+         })
+         .map(|node| node.key)
+         .collect::<Vec<_>>();
+      let [key] = primary[..] else {
+         return false;
+      };
+      phoenix_runtime::wasm_page_event(self.id, PageEvent::Pressed(key));
+      self.app.settle();
+      true
    }
 }
 

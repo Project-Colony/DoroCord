@@ -15,6 +15,7 @@ use std::{
 
 use phoenix_runtime::{
    PluginInfo,
+   installer::Installed,
    update::Listed,
 };
 
@@ -57,8 +58,7 @@ fn installing(name: &str) -> bool {
       .contains(name)
 }
 
-/// Installs catalog plugin `name` and turns it on, whatever it starts as.
-/// Presses until that is done change nothing.
+/// [`install_on`] from a switch. Presses until that is done change nothing.
 pub(super) fn install(name: String) {
    if !INSTALLING
       .lock()
@@ -68,21 +68,25 @@ pub(super) fn install(name: String) {
       return;
    }
    std::thread::spawn(move || {
-      let result = phoenix_runtime::update::install_listed(&name);
-      if result.is_ok()
-         && phoenix_runtime::plugins()
-            .iter()
-            .any(|plugin| plugin.name == name && plugin.state.supported() && !plugin.state.is_on())
-      {
-         phoenix_runtime::set_enabled(&name, true);
-      }
-      super::announce_install(&name, result);
+      super::announce_install(&name, install_on(&name));
       INSTALLING
          .lock()
          .unwrap_or_else(PoisonError::into_inner)
          .remove(&name);
       crate::settings::refresh();
    });
+}
+
+/// Installs catalog plugin `name` and turns it on, whatever it starts as.
+pub(super) fn install_on(name: &str) -> Result<Installed, phoenix_runtime::Error> {
+   let installed = phoenix_runtime::update::install_listed(name)?;
+   if phoenix_runtime::plugins()
+      .iter()
+      .any(|plugin| plugin.name == name && plugin.state.supported() && !plugin.state.is_on())
+   {
+      phoenix_runtime::set_enabled(name, true);
+   }
+   Ok(installed)
 }
 
 /// The plugins of `listed` this platform runs and `installed` lacks.
@@ -195,7 +199,7 @@ pub(super) fn open_folder() {
 pub(super) fn export_list() {
    let copied = phoenix_runtime::plugin_list::export()
       .map_err(|err| err.to_string())
-      .and_then(|json| phoenix_ui_desktop::copy(&json).map_err(|err| err.to_string()));
+      .and_then(|json| crate::clipboard::copy(&json).map_err(|err| err.to_string()));
    match copied {
       Ok(()) => {
          phoenix_ui_desktop::toast(&format!(

@@ -68,10 +68,15 @@ use phoenix_runtime::{
    WasmMediaAction,
    WasmTab,
    account::FrontAccount,
+   arguments::{
+      self,
+      ParameterKind,
+   },
    capabilities::{
       MobileSlot,
       MobileTweak,
    },
+   decoration_number,
    discord::{
       Authorization,
       DiscordError,
@@ -107,7 +112,8 @@ struct State {
    query:    Option<[Delivery; 2]>,
    answer:   Option<Delivery>,
    fetch:    Option<Delivery>,
-   drawn:    Option<(u64, Arc<str>)>,
+   /// The messages Discord has drawn, as it last drew each.
+   drawn:    BTreeMap<u64, Arc<str>>,
    trace:    Vec<String>,
    /// How many holds were handed out.
    holds:    u64,
@@ -136,6 +142,8 @@ struct State {
    banners:  Vec<(String, String)>,
    /// The themes and fonts the plugins have on.
    looks:    Vec<(u64, Look)>,
+   /// The pictures the plugins named, by the number that stands for each.
+   named:    BTreeMap<u64, String>,
    sounds:   Vec<(u64, String, SoundSource)>,
    imported: Vec<String>,
    file:     Option<Result<bool, UiRefusal>>,
@@ -170,6 +178,10 @@ struct State {
    held:     HeldKeys,
    /// The global shortcuts the plugins hold, oldest first.
    global:   Vec<(u64, ShortcutSpec)>,
+   /// The shortcuts they hold in Discord's window, oldest first.
+   local:    Vec<(u64, ShortcutSpec)>,
+   /// The replies and edits they started, oldest first.
+   gestures: Vec<(u64, Gesture)>,
    /// The keys the user presses at the recordings still to come.
    pressing: VecDeque<ShortcutSpec>,
    /// The plugin's own settings page is on screen, which a recording needs.
@@ -211,7 +223,8 @@ impl Host {
       Self::Windows,
    ];
 
-   const fn desktop(self) -> bool {
+   #[must_use]
+   pub const fn desktop(self) -> bool {
       match self {
          Self::Linux | Self::Macos | Self::Windows => true,
          Self::Android | Self::Ios => false,
@@ -300,7 +313,7 @@ impl Recorder {
             query:    None,
             answer:   None,
             fetch:    None,
-            drawn:    None,
+            drawn:    BTreeMap::new(),
             trace:    Vec::new(),
             holds:    0,
             kept:     BTreeSet::new(),
@@ -317,6 +330,7 @@ impl Recorder {
             draft:    String::new(),
             banners:  Vec::new(),
             looks:    Vec::new(),
+            named:    BTreeMap::new(),
             sounds:   Vec::new(),
             imported: Vec::new(),
             file:     None,
@@ -338,6 +352,8 @@ impl Recorder {
             icons:    Vec::new(),
             held:     HeldKeys::default(),
             global:   Vec::new(),
+            local:    Vec::new(),
+            gestures: Vec::new(),
             pressing: VecDeque::new(),
             settings: false,
             discord:  Discord::default(),
@@ -363,7 +379,7 @@ impl Recorder {
    }
 
    pub fn draw(&self, id: u64, message: String) {
-      self.with(|state| state.drawn = Some((id, message.into())));
+      self.with(|state| state.drawn.insert(id, message.into()));
    }
 
    pub fn reply(&self, request: Api, status: u16) {
@@ -532,6 +548,10 @@ impl Recorder {
       self.with(|state| state.looks.iter().map(|(_, look)| look.clone()).collect())
    }
 
+   pub fn named(&self, number: u64) -> Option<String> {
+      self.with(|state| state.named.get(&number).cloned())
+   }
+
    pub fn banners(&self) -> Vec<(String, String)> {
       self.with(|state| state.banners.clone())
    }
@@ -582,6 +602,15 @@ impl Recorder {
    /// The global shortcuts the plugins hold, oldest first.
    pub fn global_shortcuts(&self) -> Vec<(u64, ShortcutSpec)> {
       self.with(|state| state.global.clone())
+   }
+
+   /// The shortcuts the plugins hold in Discord's window, oldest first.
+   pub fn local_shortcuts(&self) -> Vec<(u64, ShortcutSpec)> {
+      self.with(|state| state.local.clone())
+   }
+
+   pub fn gestures(&self) -> Vec<(u64, Gesture)> {
+      self.with(|state| state.gestures.clone())
    }
 
    pub fn toasts(&self) -> Vec<String> {
@@ -673,8 +702,8 @@ impl Platform for Recorder {
 
    fn drawn_message(&self, id: u64) -> Option<Arc<str>> {
       self.with(|state| {
-         let (known, json) = state.drawn.as_ref()?;
-         (state.host.desktop() && *known == id).then(|| Arc::clone(json))
+         let drawn = state.drawn.get(&id).filter(|_| state.host.desktop());
+         drawn.map(Arc::clone)
       })
    }
 
@@ -862,6 +891,13 @@ impl Platform for Recorder {
       self.with(|state| FrontAccount::User(state.front))
    }
 
+   fn signed_in(&self) -> Vec<u64> {
+      self.with(|state| {
+         let other = state.parallel.then_some(state.front + 1);
+         std::iter::once(state.front).chain(other).collect()
+      })
+   }
+
    fn only_account(&self, user: u64) -> bool {
       self.with(|state| !state.parallel && state.front == user)
    }
@@ -890,8 +926,10 @@ impl Platform for Recorder {
    fn started(&self, _first_run: bool, _plugins: &[String]) {}
 
    fn here(&self) -> Here {
+      let (channel, guild) = self.with(|state| (state.discord.open(), state.discord.open_server()));
       Here {
-         channel: self.with(|state| state.discord.open().map(|channel| channel.to_string())),
+         channel: channel.map(|id| id.to_string()),
+         guild: guild.map(|id| id.to_string()),
          ..Here::default()
       }
    }
@@ -979,12 +1017,16 @@ impl Platform for Recorder {
    fn unmount(&self, id: u64) {
       record(format!("unmount {id:?}"));
       self.free(&format!("button {id}"));
-      self.with(|state| state.icons.retain(|(held, ..)| *held != id));
+      self.with(|state| {
+         state.icons.retain(|(held, ..)| *held != id);
+         state.buttons.retain(|(.., held)| *held != id);
+      });
    }
 
    fn remove_shortcut(&self, id: u64) {
       record(format!("remove_shortcut {id:?}"));
       self.free(&format!("shortcut {id}"));
+      self.with(|state| state.local.retain(|(held, _)| *held != id));
    }
 
    fn voice_status(&self) -> Result<(), UiRefusal> {
@@ -1081,7 +1123,12 @@ impl Platform for Recorder {
    fn drop_look(&self, id: u64) {
       record(format!("drop_look {id:?}"));
       self.free(&format!("look {id}"));
-      self.with(|state| state.looks.retain(|(known, _)| *known != id));
+      self.with(|state| {
+         state.looks.retain(|(known, _)| *known != id);
+         if state.looks.is_empty() {
+            state.named.clear();
+         }
+      });
    }
 
    fn action_removed(&self, action: &WasmAction) {
@@ -1165,6 +1212,7 @@ impl Platform for Recorder {
       )?;
 
       self.keep(format!("shortcut {id}"));
+      self.with(|state| state.local.push((id, shortcut)));
       Ok(())
    }
 
@@ -1223,8 +1271,18 @@ impl Platform for Recorder {
    }
 
    fn start_gesture(&self, message: u64, gesture: Gesture) -> Result<(), UiRefusal> {
-      record(format!("start_gesture {message} {gesture:?}"));
-      Ok(())
+      self.asked(
+         format!("start_gesture {message} {gesture:?}"),
+         Host::desktop_ui,
+      )?;
+      self.with(|state| {
+         // Discord starts one from the message's row, which has to be there.
+         if !state.drawn.contains_key(&message) {
+            return Err(UiRefusal::Failed);
+         }
+         state.gestures.push((message, gesture));
+         Ok(())
+      })
    }
 
    fn record_voice(&self, channel: u64) -> Result<(), UiRefusal> {
@@ -1238,7 +1296,20 @@ impl Platform for Recorder {
    }
 
    fn command_added(&self, command: &WasmCommand) -> Result<(), CommandRefusal> {
-      record(format!("command_added {command:?}"));
+      self.asked(format!("command_added {command:?}"), |host| {
+         // Desktop opens a picker for every file a command lists and drops the
+         // run when one is cancelled, so a file can't be optional there.
+         let leaves = arguments::leaves(&command.subcommands);
+         let optional_file = leaves
+            .iter()
+            .flat_map(|leaf| &leaf.parameters)
+            .chain(command.parameters.iter().flatten())
+            .any(|parameter| parameter.kind == ParameterKind::Attachment && !parameter.required);
+         if host.desktop() && optional_file {
+            return Err(CommandRefusal::NotOnThisPlatform);
+         }
+         Ok(())
+      })?;
       self.keep(format!("command {}", command.id));
       Ok(())
    }
@@ -1302,6 +1373,17 @@ impl Platform for Recorder {
       self.keep(format!("look {id}"));
       self.with(|state| state.looks.push((id, look.clone())));
       Ok(())
+   }
+
+   fn name_decoration(&self, look: u64, name: &str) -> bool {
+      record(format!("name_decoration {look:?} {name}"));
+      self.with(|state| {
+         let on = state.looks.iter().any(|(id, _)| *id == look);
+         if on {
+            state.named.insert(decoration_number::of(name), name.to_owned());
+         }
+         on
+      })
    }
 
    fn open_themes_folder(&self) -> Result<(), LookError> {

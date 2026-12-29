@@ -1,0 +1,75 @@
+/**
+ * @name Material · Palenight
+ * @description Material, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #292d3e !important;
+    --background-secondary: #232838 !important;
+    --background-secondary-alt: #343a4e !important;
+    --background-tertiary: #232838 !important;
+    --background-floating: #343a4e !important;
+    --background-nested-floating: #343a4e !important;
+    --deprecated-card-bg: #343a4e !important;
+    --background-base-lowest: #232838 !important;
+    --background-base-lower: #232838 !important;
+    --background-base-low: #292d3e !important;
+    --app-frame-background: #232838 !important;
+    --chat-background: #292d3e !important;
+    --chat-background-default: #292d3e !important;
+    --home-background: #292d3e !important;
+    --background-surface-high: #343a4e !important;
+    --background-surface-higher: #414662 !important;
+    --background-surface-highest: #515772 !important;
+    --bg-surface-raised: #343a4e !important;
+    --card-background-default: #343a4e !important;
+    --modal-background: #292d3e !important;
+    --modal-footer-background: #292d3e !important;
+    --channeltextarea-background: #343a4e !important;
+    --input-background: #343a4e !important;
+    --background-code: #343a4e !important;
+    --background-mod-subtle: #414662 !important;
+    --background-mod-normal: #414662 !important;
+    --background-mod-muted: #717cb4 !important;
+    --background-mod-strong: #515772 !important;
+    --background-modifier-hover: #414662 !important;
+    --background-modifier-selected: #717cb4 !important;
+    --background-modifier-active: #515772 !important;
+    --background-modifier-accent: #343a4e !important;
+    --text-primary: #a6accd !important;
+    --text-secondary: #929abe !important;
+    --text-normal: #a6accd !important;
+    --text-default: #a6accd !important;
+    --text-muted: #7e86ae !important;
+    --header-primary: #a6accd !important;
+    --header-secondary: #929abe !important;
+    --channels-default: #7e86ae !important;
+    --interactive-normal: #929abe !important;
+    --interactive-hover: #a6accd !important;
+    --interactive-active: #a6accd !important;
+    --interactive-muted: #717cb4 !important;
+    --text-link: #c792ea !important;
+    --brand-experiment: #c792ea !important;
+    --brand-500: #c792ea !important;
+    --brand-560: #c792ea !important;
+    --brand-360: #c792ea !important;
+    --control-brand-foreground: #c792ea !important;
+    --text-brand: #c792ea !important;
+    --status-positive: #c3e88d !important;
+    --status-warning: #ffcb6b !important;
+    --status-danger: #ff5370 !important;
+    --text-positive: #c3e88d !important;
+    --text-warning: #ffcb6b !important;
+    --text-danger: #ff5370 !important;
+    --info-danger-foreground: #ff5370 !important;
+}

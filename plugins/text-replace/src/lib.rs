@@ -42,11 +42,16 @@ impl FromStr for Rule {
    fn from_str(line: &str) -> Result<Self, Self::Err> {
       let at = line.rfind("=>").ok_or("missing '=>'")?;
       let find = line[..at].trim();
+      if find.is_empty() {
+         return Err("nothing to find".to_owned());
+      }
       let pattern = match find
          .strip_prefix('/')
          .and_then(|rest| rest.rsplit_once('/'))
          .filter(|(source, letters)| {
-            !source.is_empty() && letters.chars().all(|letter| letter.is_ascii_lowercase())
+            // Every flag JavaScript has. Other letters end a path, like
+            // /home/lin.
+            !source.is_empty() && letters.chars().all(|letter| "dgimsuvy".contains(letter))
          }) {
          Some((source, letters)) => Pattern::parse(source, flags(letters)?)?,
          None => Pattern::parse(&escape(find), PatternFlags::GLOBAL)?,
@@ -123,7 +128,7 @@ struct TextReplace;
    settings: Options,
    grants: [messages, http],
    description: "Rewrites your outgoing messages by find and replace rules",
-   version: "0.3.1",
+   version: "0.3.2",
    author: "amaanq",
 )]
 impl Plugin for TextReplace {

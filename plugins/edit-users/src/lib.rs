@@ -34,6 +34,7 @@ use sunbird::plugin::{
    host::{
       current_user,
       defer,
+      sleep,
    },
    json::{
       Kind,
@@ -44,6 +45,7 @@ use sunbird::plugin::{
       write,
    },
    rewrite::{
+      enqueue,
       enqueue_update,
       intercept,
    },
@@ -77,11 +79,13 @@ use sunbird::plugin::{
       Stack,
       UiError,
       add_menu_action,
+      decorate,
       open_dialog,
    },
 };
 use sunbird_sdk::{
    Api,
+   Decoration,
    Event as Gateway,
 };
 
@@ -92,6 +96,7 @@ enum Hook {
    Response,
    Connected,
    Refresh,
+   Redraw,
    Menu,
    Dialog,
    Name,
@@ -104,6 +109,8 @@ enum Hook {
 const STORE_KEY: &str = "edits";
 /// Discord's own limit on display names.
 const NAME_MAX: usize = 32;
+/// Discord takes a name handed to it a moment later, on its own thread.
+const REDRAW_MS: u32 = 500;
 /// Deep enough for a member list update's `ops[].items[].member.user`.
 const DEPTH_MAX: u8 = 8;
 
@@ -382,8 +389,10 @@ async fn cached(user: u64) -> Option<(String, Option<String>)> {
 /// Hands the client one of `user`'s newest cached messages again with `name`
 /// on its author, which its stores take the name from, so it redraws them now
 /// instead of on their next event. The host refuses a message holding a link
-/// off Discord, so the next newest is tried.
-async fn refresh(user: u64, name: Option<String>) {
+/// off Discord, so the next newest is tried. The member list takes a name from
+/// a membership alone, so that is handed over as well. False when the client
+/// holds neither.
+async fn feed(user: u64, name: Option<String>) -> bool {
    let rows = sql(
       "SELECT substr(k, -20) FROM messages WHERE json_extract(CAST(v AS TEXT), '$.author.id') = ? \
        ORDER BY substr(k, -20) DESC LIMIT 8"
@@ -395,9 +404,10 @@ async fn refresh(user: u64, name: Option<String>) {
       Ok(rows) => rows,
       Err(err) => {
          write(Level::Warn, &format!("finding a message to redraw: {err}"));
-         return;
+         return false;
       },
    };
+   let mut fed = false;
    for row in rows.rows {
       let Some(Cell::Text(id)) = row.into_iter().next() else {
          continue;
@@ -416,9 +426,52 @@ async fn refresh(user: u64, name: Option<String>) {
       };
       author.set("global_name", &name.to_json());
       if enqueue_update(&copy).is_ok() {
-         return;
+         fed = true;
+         break;
       }
    }
+   feed_member(user, &name.to_json()).await.is_some() || fed
+}
+
+/// Hands the client `user` in one of their servers again, as the cache holds
+/// both but for `name`, which is JSON.
+async fn feed_member(user: u64, name: &str) -> Option<()> {
+   let rows = sql(
+      "SELECT m.k, CAST(m.v AS TEXT), CAST(u.v AS TEXT) FROM users u JOIN guilds g JOIN members m \
+       ON m.k = g.k || ':' || u.k WHERE u.k = ? LIMIT 1"
+         .to_owned(),
+      vec![format!("{user:020}")],
+   )
+   .await
+   .ok()?;
+   let guild = text(&rows, 0)?.split_once(':')?.0.parse::<u64>().ok()?;
+   let member = Value::parse(&text(&rows, 1)?)?;
+   let person = Value::parse(&text(&rows, 2)?)?;
+   person.set("global_name", name);
+   member.set("user", &person.to_text());
+   member.set("guild_id", &guild.to_string().to_json());
+   enqueue(Gateway::GuildMemberUpdate.name(), &member.to_text()).ok()
+}
+
+/// Shows each user under the name beside them in what is on screen.
+async fn refresh(names: Vec<(u64, Option<String>)>) {
+   let mut fed = false;
+   for (user, name) in names {
+      fed |= feed(user, name).await;
+   }
+   if fed {
+      defer(Hook::Redraw.into(), 0);
+   }
+}
+
+/// Has the member list build its rows again, which it does for a decoration
+/// that comes or goes and not for a name.
+fn redraw_members() {
+   drop(decorate(
+      Hook::Redraw.into(),
+      Decoration::MemberName.name(),
+      0,
+   ));
 }
 
 async fn refresh_all() {
@@ -427,12 +480,10 @@ async fn refresh_all() {
          .edits
          .0
          .iter()
-         .map(|(id, edit)| (*id, edit.name.clone()))
-         .collect::<Vec<_>>()
+         .map(|(id, edit)| (*id, Some(edit.name.clone())))
+         .collect()
    });
-   for (user, name) in edited {
-      refresh(user, Some(name)).await;
-   }
+   refresh(edited).await;
 }
 
 /// Shows `user` as `name` from now on, or as themselves again when `name` is
@@ -456,7 +507,7 @@ async fn save(user: u64, name: &str) -> Option<String> {
       state.edits.save();
       state.arm();
    });
-   refresh(user, Some(name.clone())).await;
+   refresh(vec![(user, Some(name.clone()))]).await;
    Some(name)
 }
 
@@ -470,7 +521,7 @@ async fn reset(user: u64) -> bool {
    let Some(removed) = removed else {
       return false;
    };
-   refresh(user, removed.original).await;
+   refresh(vec![(user, removed.original)]).await;
    true
 }
 
@@ -564,7 +615,7 @@ struct EditUsers;
 #[sunbird_sdk::plugin(
    grants: [rewrite, discord_write],
    description: "Gives people a name only you see, from the menu on them or /editname",
-   version: "0.1.0",
+   version: "0.1.1",
    author: "Bilgi, based on Vencord's EditUsers by V",
    tags: Hook,
 )]
@@ -640,8 +691,13 @@ impl Plugin for EditUsers {
       refresh_all().await;
    }
 
-   async fn deferred(_tag: Hook, _id: u64) {
-      refresh_all().await;
+   async fn deferred(tag: Hook, _id: u64) {
+      if tag == Hook::Redraw {
+         sleep(REDRAW_MS).await;
+         redraw_members();
+      } else {
+         refresh_all().await;
+      }
    }
 
    async fn discord_rewrite_response(

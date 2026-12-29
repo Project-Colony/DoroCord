@@ -6,6 +6,7 @@ use plugin_harness::{
    Event,
    Host,
    Message,
+   User,
    scenario,
 };
 
@@ -199,4 +200,39 @@ scenario!(looks_a_channel_up_again_once_it_is_cached, |app| {
    assert_eq!(server.channel().id(), next);
    app.elapse(Duration::from_millis(1500));
    assert_eq!(shown(app, 900).len(), 1);
+});
+
+scenario!(keeps_counting_past_the_messages_it_remembers, |app| {
+   let server = app.server();
+   let (quiet, user) = (app.user(), app.user());
+   server
+      .member(quiet)
+      .time_out_until("2099-01-01T00:00:00.000000+00:00");
+   server.member(user);
+   let of = |id: u64, by: User| Message::new(id).by(by.id()).in_server(server);
+   let drawn = of(900, quiet);
+   app.gateway(Event::MessageCreate, &drawn);
+   app.cache_message(&of(901, quiet));
+   app.cache_message(&of(902, user));
+   assert_eq!(shown(app, 900).len(), 1);
+   assert_eq!(shown(app, 902), [""; 0]);
+
+   for id in 1000..21_000 {
+      app.gateway(Event::MessageCreate, &of(id, user));
+   }
+
+   assert_eq!(shown(app, 900).len(), 1);
+   assert_eq!(shown(app, 901).len(), 1);
+   assert_eq!(shown(app, 20_999), [""; 0]);
+
+   // One drawn before without a time is read again too.
+   app.gateway_json(
+      Event::GuildMemberUpdate,
+      &format!(
+         r#"{{"guild_id":"{}","user":{{"id":"{}"}},"communication_disabled_until":"2099-01-01T00:00:00.000000+00:00"}}"#,
+         server.id(),
+         user.id()
+      ),
+   );
+   assert_eq!(shown(app, 902).len(), 1);
 });

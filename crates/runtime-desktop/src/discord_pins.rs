@@ -36,8 +36,8 @@ const OS: &str = if cfg!(windows) {
 } else {
    "linux"
 };
-/// This Sunbird's release.
-pub const SUNBIRD: &str = env!("CARGO_PKG_VERSION");
+/// This DoroCord's release.
+pub const SUNBIRD: &str = colony::VERSION;
 /// Points the pins at a server on this machine for testing, as `SUNBIRD_SITE`
 /// does for the launchers. A `{channel}` in it is replaced by the channel's
 /// name, so a test can serve each channel its own pins; without one, every

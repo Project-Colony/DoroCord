@@ -29,3 +29,29 @@ scenario!(leaves_other_code_alone, |app| {
       Some("run `cargo build`")
    );
 });
+
+scenario!(leaves_a_time_in_a_code_block_alone, |app| {
+   assert_eq!(app.send("```9:05pm```").as_deref(), Some("```9:05pm```"));
+
+   let sent = app
+      .send("```9:05pm``` at `13:37`")
+      .expect("the message is sent");
+
+   assert!(
+      sent.starts_with("```9:05pm``` at <t:") && sent.ends_with(":t>"),
+      "{sent:?}"
+   );
+});
+
+scenario!(stamps_a_time_after_stray_backticks, |app| {
+   for stray in ["``", "```"] {
+      let sent = app
+         .send(&format!("{stray} `13:37`"))
+         .expect("the message is sent");
+
+      assert!(
+         sent.starts_with(&format!("{stray} <t:")) && sent.ends_with(":t>"),
+         "{sent:?}"
+      );
+   }
+});

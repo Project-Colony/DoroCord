@@ -80,6 +80,7 @@ static APPEND: OnceLock<AppendFn> = OnceLock::new();
 static MEMBERS_ID: AtomicUsize = AtomicUsize::new(0);
 static ON_CLICK: AtomicUsize = AtomicUsize::new(0);
 static TOOLBAR_SIZE: AtomicUsize = AtomicUsize::new(0);
+static BUTTON_SIZE: AtomicUsize = AtomicUsize::new(0);
 static READY: AtomicBool = AtomicBool::new(false);
 static BUTTONS: RwLock<Vec<HeaderButton>> = RwLock::new(Vec::new());
 static WORKER: OnceLock<mpsc::Sender<u64>> = OnceLock::new();
@@ -113,6 +114,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
    MEMBERS_ID.store(found.members_id, Ordering::Release);
    ON_CLICK.store(found.on_click, Ordering::Release);
    TOOLBAR_SIZE.store(found.toolbar_size, Ordering::Release);
+   BUTTON_SIZE.store(found.button_size, Ordering::Release);
    let built = if found.short_button {
       hook(
          image,
@@ -155,6 +157,12 @@ fn hook<F: Copy>(image: &Image<'static>, slot: &OnceLock<F>, target: usize, deto
 /// Whether header buttons can be drawn on this build.
 pub fn ready() -> bool {
    READY.load(Ordering::Acquire)
+}
+
+/// Whether `append` adds its button to a plain `Div`.
+#[cfg(any(x86_desktop, arm64_desktop))]
+pub fn wraps_in_div() -> bool {
+   gpui::layout().is_some_and(|layout| layout.div.size == TOOLBAR_SIZE.load(Ordering::Acquire))
 }
 
 /// Draws `id`'s button with `icon` and `label`, or changes it.
@@ -236,8 +244,23 @@ unsafe extern "C" fn short_button_detour(
 
 unsafe extern "C" fn append_detour(out: *mut u8, toolbar: *mut u8, button: *mut u8) -> *mut u8 {
    let append = *APPEND.wait();
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   // SAFETY: the button `append` takes, whole, with its handler where the
+   // locator found it.
+   let attach = unsafe {
+      crate::upload_button::take_over(
+         button,
+         BUTTON_SIZE.load(Ordering::Acquire),
+         ON_CLICK.load(Ordering::Acquire),
+      )
+   };
    // SAFETY: forwards the append's own arguments.
    let toolbar = unsafe { append(out, toolbar, button) };
+   #[cfg(any(x86_desktop, arm64_desktop))]
+   if let Some(attach) = attach {
+      // SAFETY: the div `append` just returned, with the button in it.
+      unsafe { crate::upload_button::listen(toolbar, attach) };
+   }
    let cx = APP.replace(0);
    if cx == 0 || toolbar.is_null() || !ready() {
       return toolbar;

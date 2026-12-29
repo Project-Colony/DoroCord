@@ -268,6 +268,13 @@ fn base_language(code: &str) -> String {
    code.split('-').next().unwrap_or(code).to_ascii_lowercase()
 }
 
+/// Whether two codes name one language. Two different regions do not, since
+/// zh-CN and zh-TW are written differently.
+fn same_language(from: &str, target: &str) -> bool {
+   base_language(from) == base_language(target)
+      && (!from.contains('-') || !target.contains('-') || from.eq_ignore_ascii_case(target))
+}
+
 async fn language_names() -> HashMap<String, String> {
    if let Some(map) = LANGUAGE_NAMES.with_borrow(|map| map.clone()) {
       return map;
@@ -477,9 +484,7 @@ async fn translate_message(id: u64, content: &str, automatic: bool) {
          return;
       },
    };
-   if base_language(&translation.from) == base_language(target)
-      || translation.text.trim() == content.trim()
-   {
+   if same_language(&translation.from, target) || translation.text.trim() == content.trim() {
       if !automatic {
          let name = language_name(&base_language(target)).await;
          show_under(id, format!("Already in {name}"));
@@ -524,7 +529,7 @@ struct Translate;
    settings: Options,
    grants: [gateway, http],
    description: "Translates messages from the message menu, or every message in selected servers and channels, using Kagi or Google",
-   version: "0.4.0",
+   version: "0.4.1",
    author: "amaanq",
    // The first loader with ui.add_message_button, newer than settings.set, which
    // the menus write through.

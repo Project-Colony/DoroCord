@@ -1,12 +1,15 @@
-//! The Themes tab: the themes folder's files with a switch each, and the
-//! buttons that import, edit, delete and reveal them. One theme shows at a time, as
-//! `themes.json` keeps one, so turning one on turns the others off. A theme
+//! The Themes tab: the built-in themes and the themes folder's files with a
+//! switch each, and the buttons that import, edit, delete and reveal them. One
+//! theme shows at a time, as `themes.json` keeps one, so turning one on turns
+//! the others off. A built-in theme gets a file once it is turned on or edited,
+//! and deleting that file brings the built-in one back. A theme
 //! with `@param` tags gets a gear, whose dialog saves what is picked in
 //! `themes.json`.
 
 use std::{
    collections::BTreeMap,
    io::Read as _,
+   iter::once,
    sync::{
       Arc,
       Mutex,
@@ -23,6 +26,8 @@ use std::{
 
 use phoenix_runtime::{
    Align,
+   Chosen,
+   Control,
    DialogSize,
    PageControl,
    PageEvent,
@@ -32,13 +37,19 @@ use phoenix_runtime::{
    SelectEntry,
    Space,
    TextStyle,
+   update::{
+      self,
+      Catalog,
+   },
 };
 use phoenix_themes::{
    Param,
    ParamKind,
    Picked,
+   ThemeMode,
    ThemeSpec,
    archive,
+   builtin,
    import::{
       self,
       MAX_THEME_BYTES,
@@ -56,11 +67,14 @@ use super::{
    Builder,
    RawDiv,
    gpui_px,
+   matches_query,
+   page::push_search,
    plugins::{
       GEAR_SVG,
       card_text,
       frame,
       grid,
+      install_on,
    },
    svg_any,
 };
@@ -75,8 +89,16 @@ use crate::{
       Owner,
    },
    mana_theme,
+   modal::PageField,
    theme_links,
 };
+
+/// The plugin turned on for a theme when no theme plugin is.
+const THEME_PLUGIN: &str = "desktop-themes";
+
+/// Said in safe mode, whose plugin switches are forgotten at the next start.
+const SAFE_MODE: &str =
+   "Plugins are off for this start, so no theme shows. Restart Discord to turn one on.";
 
 /// What the last action did, shown above the themes until the next one.
 enum Notice {
@@ -107,9 +129,12 @@ fn report(result: Result<String, String>) {
 /// Turns `file` on, replacing the theme showing, or off, back to Discord's
 /// own colors. Applying writes `themes.json`, so it runs off the UI thread.
 pub(super) fn toggle(file: String, on: bool) {
+   /// A press made while another installs the plugin waits for it.
+   static PRESS: Mutex<()> = Mutex::new(());
    std::thread::spawn(move || {
+      let _press = PRESS.lock().unwrap_or_else(PoisonError::into_inner);
       let result = if on {
-         looks::apply_file(Owner::Settings, &file).map(|()| format!("Theme {file} on"))
+         turn_on(&file)
       } else if looks::active_file().as_deref() == Some(file.as_str()) {
          looks::clear_theme();
          Ok(format!("Theme {file} off"))
@@ -118,6 +143,74 @@ pub(super) fn toggle(file: String, on: bool) {
       };
       report(result);
    });
+}
+
+fn turn_on(file: &str) -> Result<String, String> {
+   let start = !looks::themes_shown();
+   if start && phoenix_runtime::safe_mode() {
+      return Err(SAFE_MODE.to_owned());
+   }
+   theme_links::add_built_in(&looks::themes_dir(), file)?;
+   if start {
+      // A theme that can't show must not leave the plugin on.
+      mana_theme::check_file(file)?;
+      start_theme_plugin()?;
+   }
+   looks::apply_file(Owner::Settings, file)?;
+   Ok(if start {
+      format!("Theme {file} on. The {THEME_PLUGIN} plugin, which shows themes, is now on too")
+   } else {
+      format!("Theme {file} on")
+   })
+}
+
+/// Turns [`THEME_PLUGIN`] on, installing it if needed, and says so.
+fn start_theme_plugin() -> Result<(), String> {
+   let plugin = || {
+      phoenix_runtime::plugins()
+         .into_iter()
+         .find(|plugin| plugin.name == THEME_PLUGIN)
+   };
+   if plugin().is_some() {
+      phoenix_runtime::set_enabled(THEME_PLUGIN, true);
+   } else {
+      phoenix_ui_desktop::toast(&format!(
+         "Installing the {THEME_PLUGIN} plugin, which shows themes..."
+      ));
+      let failed = |err: String| format!("Themes need the {THEME_PLUGIN} plugin: {err}");
+      // The catalog says how to download it.
+      if let Catalog::Failed(err) = update::catalog_now() {
+         return Err(failed(err));
+      }
+      install_on(THEME_PLUGIN).map_err(|err| failed(err.to_string()))?;
+   }
+   if !looks::themes_shown() {
+      return Err(format!("The {THEME_PLUGIN} plugin did not start"));
+   }
+   phoenix_ui_desktop::toast(&format!(
+      "Turned on the {THEME_PLUGIN} plugin, which shows themes"
+   ));
+   // It defines its settings as it starts, then applies the theme its own list
+   // kept from an earlier use, which would replace the one pressed.
+   for _ in 0..40 {
+      let settings = plugin().map_or_else(Vec::new, |plugin| plugin.settings);
+      match settings.iter().find(|setting| setting.key == "theme") {
+         Some(setting) => {
+            if matches!(&setting.control, Control::Select { chosen, .. } if chosen != "off") {
+               phoenix_runtime::set_setting(
+                  THEME_PLUGIN,
+                  "theme",
+                  Chosen::Text("off".to_owned()),
+               );
+               // Time to take its theme down before the pressed one shows.
+               std::thread::sleep(Duration::from_millis(300));
+            }
+            break;
+         },
+         None => std::thread::sleep(Duration::from_millis(50)),
+      }
+   }
+   Ok(())
 }
 
 fn delete(file: String) {
@@ -300,23 +393,37 @@ fn confirm(
    let _ = page_id.set(id);
 }
 
-/// Asks before deleting `file`: only importing it again brings it back.
+/// Asks before deleting `file`: only importing it again brings it back,
+/// unless a built-in theme has its name.
 pub(super) fn confirm_delete(file: &str) {
    let deleted = file.to_owned();
    confirm(
       format!("Delete {file}?"),
-      "The file is removed from the themes folder. Import it again to get it back.",
+      if builtin::text(file).is_some() {
+         "The file is removed from the themes folder, with any changes made to it. The theme that \
+          comes with DoroCord takes its place in the list, turned off."
+      } else {
+         "The file is removed from the themes folder. Import it again to get it back."
+      },
       "Delete",
       move || delete(deleted.clone()),
    );
 }
 
 /// The theme watcher applies what the editor saves to the theme in effect.
-pub(super) fn edit(file: &str) {
-   let Some(path) = phoenix_themes::theme_path(&looks::themes_dir(), file) else {
-      return;
-   };
-   std::thread::spawn(move || gpui_theme::edit_file(&path));
+pub(super) fn edit(file: String) {
+   std::thread::spawn(move || {
+      let dir = looks::themes_dir();
+      if let Err(err) = theme_links::add_built_in(&dir, &file) {
+         return report(Err(err));
+      }
+      crate::settings::refresh();
+      if phoenix_themes::theme_path(&dir, &file).is_some() {
+         // Not the path that gave: on Windows it starts with `\\?\`, which
+         // Explorer doesn't open.
+         gpui_theme::edit_file(&file.split('/').fold(dir, |path, part| path.join(part)));
+      }
+   });
 }
 
 pub(super) fn open_folder() {
@@ -862,31 +969,50 @@ const fn node(key: u32, kind: PageKind) -> PageNode {
    }
 }
 
-/// The import buttons and the last action's result, then a card per theme,
-/// then a card per icon pack.
-pub(super) fn render_tab(b: &Builder, root: RawDiv) -> RawDiv {
+/// The search box, the import buttons and the last action's result, then a
+/// card per theme, the user's own first and the built-in ones by group, then a
+/// card per icon pack.
+pub(super) fn render_tab(b: &Builder, root: RawDiv, search: Option<PageField>) -> RawDiv {
    let supported = mana_theme::is_supported();
-   let root = b.push_div(root, toolbar(b, supported));
-   let active = looks::active_file();
-   let cards = gpui_theme::list(&looks::themes_dir())
-      .into_iter()
-      .map(|theme| card(b, theme, active.as_deref(), supported))
-      .collect();
-   let root = b.push_div(
-      root,
-      grid(
-         b,
-         "Themes",
-         cards,
-         "Import a theme file, ZIP or link, or copy a theme folder into Themes.",
-         None,
-      ),
-   );
+   let (bar, query) = toolbar(b, search, supported);
+   let mut root = b.push_div(root, bar);
+   let active = looks::showing_file();
+   let themes = found(gpui_theme::list_all(&looks::themes_dir()), &query);
+   if themes.is_empty() {
+      root = b.push_div(
+         root,
+         grid(
+            b,
+            "Themes",
+            Vec::new(),
+            "No themes match your search.",
+            None,
+         ),
+      );
+   }
+   let groups = builtin::GROUPS.map(|(_, title)| Some(title));
+   for group in once(None).chain(groups) {
+      let cards: Vec<RawDiv> = themes
+         .iter()
+         .filter(|theme| builtin::group(&theme.file) == group)
+         .map(|theme| card(b, theme, active.as_deref(), supported))
+         .collect();
+      if !cards.is_empty() {
+         root = b.push_div(
+            root,
+            grid(b, group.unwrap_or("Your themes"), cards, "", None),
+         );
+      }
+   }
    let showing = icon_packs::showing();
-   let packs = icon_packs::packs()
+   let packs: Vec<RawDiv> = icon_packs::packs()
       .into_iter()
+      .filter(|pack| matches_query(&pack.name, Some(&pack.description), &query))
       .map(|pack| pack_card(b, &pack, showing.as_deref()))
       .collect();
+   if packs.is_empty() && !query.trim().is_empty() {
+      return root;
+   }
    b.push_div(
       root,
       grid(
@@ -899,16 +1025,49 @@ pub(super) fn render_tab(b: &Builder, root: RawDiv) -> RawDiv {
    )
 }
 
-/// What the switches do, the import and folder buttons, and the last
-/// action's result.
-fn toolbar(b: &Builder, supported: bool) -> RawDiv {
-   let mut bar = b.card(10.0, 12.0, 10.0, 0.22);
+/// The themes that match `query`, by name. "light" and "dark" ask for the
+/// mode, as the text of many themes leaves it out and "One Dark · Light mode"
+/// has both words.
+fn found(mut themes: Vec<ThemeFile>, query: &str) -> Vec<ThemeFile> {
+   let query = query.to_lowercase();
+   let words: Vec<&str> = query.split_whitespace().collect();
+   let light = words.contains(&"light");
+   themes.retain(|theme| {
+      // The file name finds "Rosé Pine" for a search without the accent.
+      let text = [
+         theme.description.as_deref(),
+         theme.author.as_deref(),
+         Some(&theme.file),
+      ]
+      .map(Option::unwrap_or_default)
+      .join(" ");
+      words.iter().all(|&word| {
+         match word {
+            "light" if theme.mode.is_some() => theme.mode == Some(ThemeMode::Light),
+            // Beside "light" it is part of a name.
+            "dark" if !light => theme.mode != Some(ThemeMode::Light),
+            _ => matches_query(&theme.name, Some(&text), word),
+         }
+      })
+   });
+   themes.sort_by_cached_key(|theme| theme.name.to_lowercase());
+   themes
+}
+
+/// The search box, what the switches do, the import and folder buttons, and
+/// the last action's result. Returns what the search box holds too.
+fn toolbar(b: &Builder, search: Option<PageField>, supported: bool) -> (RawDiv, String) {
+   let (mut bar, query) = push_search(b, b.card(10.0, 12.0, 10.0, 0.22), search);
    let mut row = b.h_row(10.0, true);
-   if let Some(about) = b.text_line(
-      "One theme shows at a time. Turning it off brings back Discord's colors.",
-      b.theme.muted,
-      13.0,
-   ) {
+   let about = if looks::themes_shown() {
+      "One theme shows at a time. Turning it off brings back Discord's colors."
+   } else if phoenix_runtime::safe_mode() {
+      SAFE_MODE
+   } else {
+      "One theme shows at a time. Turning one on also turns on the desktop-themes plugin, which \
+       shows it."
+   };
+   if let Some(about) = b.text_line(about, b.theme.muted, 13.0) {
       row = b.push_div(row, about);
    }
    // Icons with tooltips, like the plugins page's.
@@ -972,18 +1131,19 @@ fn toolbar(b: &Builder, supported: bool) -> RawDiv {
          bar = b.push_div(bar, line);
       }
    }
-   bar
+   (bar, query)
 }
 
-/// A theme's name, description, author and file, with its delete button and
-/// switch.
-fn card(b: &Builder, theme: ThemeFile, active: Option<&str>, supported: bool) -> RawDiv {
-   let mut desc = theme.description.unwrap_or_default();
+/// A theme's name, description and author, with its edit button and switch.
+/// One in the themes folder also names its file and has a delete button.
+fn card(b: &Builder, theme: &ThemeFile, active: Option<&str>, supported: bool) -> RawDiv {
+   let mut desc = theme.description.clone().unwrap_or_default();
    for part in theme
       .author
+      .as_ref()
       .map(|author| format!("by {author}"))
       .into_iter()
-      .chain([theme.file.clone()])
+      .chain(theme.saved.then(|| theme.file.clone()))
    {
       if !desc.is_empty() {
          desc.push_str(" · ");
@@ -1003,22 +1163,21 @@ fn card(b: &Builder, theme: ThemeFile, active: Option<&str>, supported: bool) ->
    {
       b.push_any(&mut controls, &mut gear);
    }
-   for (what, svg, label, color, action) in [
-      (
-         "edit",
-         PENCIL_SVG,
-         "Edit",
-         b.theme.muted,
-         Action::EditTheme(theme.file.clone()),
-      ),
-      (
-         "delete",
-         TRASH_SVG,
-         "Delete",
-         b.theme.danger,
-         Action::DeleteTheme(theme.file.clone()),
-      ),
-   ] {
+   let edit = (
+      "edit",
+      PENCIL_SVG,
+      "Edit",
+      b.theme.muted,
+      Action::EditTheme(theme.file.clone()),
+   );
+   let delete = (
+      "delete",
+      TRASH_SVG,
+      "Delete",
+      b.theme.danger,
+      Action::DeleteTheme(theme.file.clone()),
+   );
+   for (what, svg, label, color, action) in once(edit).chain(theme.saved.then_some(delete)) {
       let id = format!("sunbird-theme-{what}-{}", theme.file);
       if let Some(mut icon) = b.tinted_icon_button(&id, svg, label, label, color, action) {
          b.push_any(&mut controls, &mut icon);
@@ -1032,7 +1191,7 @@ fn card(b: &Builder, theme: ThemeFile, active: Option<&str>, supported: bool) ->
             "",
             None,
             active == Some(theme.file.as_str()),
-            Action::ToggleTheme(theme.file),
+            Action::ToggleTheme(theme.file.clone()),
          ),
       );
    }
@@ -1208,12 +1367,63 @@ pub(super) fn delete_icon_pack(folder: String) {
 #[cfg(test)]
 mod tests {
    use super::{
+      ThemeFile,
+      ThemeMode,
       decimals,
+      found,
       slider_fits,
       snap,
       written,
       written_decimals,
    };
+
+   #[test]
+   fn search_finds_themes_by_what_their_card_says() {
+      let nowhere = std::path::Path::new("no-such-folder");
+      let names = |query: &str| -> Vec<String> {
+         let themes: Vec<ThemeFile> = found(super::gpui_theme::list_all(nowhere), query);
+         themes.into_iter().map(|theme| theme.name).collect()
+      };
+      assert_eq!(names("").len(), super::builtin::missing(&[]).count());
+      assert_eq!(names("rose pine"), [
+         "Rosé Pine · Dawn",
+         "Rosé Pine · Main",
+         "Rosé Pine · Moon"
+      ]);
+      assert_eq!(names("rose pine light"), ["Rosé Pine · Dawn"]);
+      assert_eq!(names("stellar blade").len(), 5);
+      assert_eq!(names("no such theme"), [""; 0]);
+      assert_eq!(names("one dark"), ["One Dark · Dark mode"]);
+      assert_eq!(names("One Dark · Light mode"), ["One Dark · Light mode"]);
+   }
+
+   #[test]
+   fn light_and_dark_find_themes_by_their_mode() {
+      let theme = |name: &str, mode| {
+         ThemeFile {
+            file: format!("{name}.theme.css"),
+            name: name.to_owned(),
+            description: Some("Auto-generated.".to_owned()),
+            author: None,
+            mode,
+            settings: false,
+            saved: true,
+         }
+      };
+      let names = |query: &str| -> Vec<String> {
+         let themes = vec![
+            theme("Dawn", Some(ThemeMode::Light)),
+            theme("Mocha", None),
+            theme("Night", Some(ThemeMode::Dark)),
+            theme("Solarized Light", None),
+         ];
+         let themes = found(themes, query).into_iter();
+         themes.map(|theme| theme.name).collect()
+      };
+      assert_eq!(names("Light"), ["Dawn", "Solarized Light"]);
+      assert_eq!(names("dark"), ["Mocha", "Night", "Solarized Light"]);
+      assert_eq!(names("dark mocha"), ["Mocha"]);
+   }
 
    #[test]
    fn fields_write_huge_and_tiny_numbers_short() {

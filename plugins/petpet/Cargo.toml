@@ -1,0 +1,13 @@
+[package]
+name              = "petpet"
+version           = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = [ "cdylib" ]
+
+[dependencies]
+gif         = { version = "0.14", default-features = false, features = [ "color_quant", "std" ] }
+image       = { version = "0.25", default-features = false, features = [ "gif", "jpeg", "png", "webp" ] }
+sunbird-sdk = { workspace = true }

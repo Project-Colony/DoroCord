@@ -38,7 +38,7 @@ interface appearance {
       tooltip: option<string>,
    }
 
-   /// Colors, fonts or timestamps a plugin set. Dropping it brings Discord's back, unless
+   /// Colors, fonts, timestamps, loading lines or decorations a plugin set. Dropping it brings Discord's back, unless
    /// something newer replaced them first.
    resource look;
 
@@ -55,6 +55,22 @@ interface appearance {
    /// screen change when Discord next builds their rows. `<t:..>` timestamps in message text
    /// stay as they are.
    set-timestamps: func(formats: timestamp-formats) -> result<look, look-error>;
+   /// Desktop only. The line Discord's loading screen shows, one of `lines` by chance each time, in
+   /// place of its own. With `keep-discords` about half the screens keep Discord's. `failed` when
+   /// this build's screen was not found.
+   set-loading-lines: func(lines: list<string>, keep-discords: bool) -> result<look, look-error>;
+   /// Desktop only, and needs the `http` grant. Avatar decorations from the plugin's own address:
+   /// `decoration-number` names one, and a user object's `avatar_decoration_data` puts it on
+   /// someone. `base` is an `https` address that ends in `/`. The last source set wins. Discord
+   /// keeps the user objects past the look, and loads no picture for a decoration whose source is
+   /// gone.
+   set-decoration-source: func(base: string) -> result<look, look-error>;
+   /// The product number of the picture `<base><name>.png` of a `set-decoration-source`, for the
+   /// `sku_id` and `asset` of `avatar_decoration_data`, both as text. A `name` that starts with
+   /// `a_` is an animated one, whose still picture is the one without `a_`. It holds letters,
+   /// digits and `_`. The number is the same on every start, but only a call since the last one
+   /// makes its picture load. Discord's servers never get it.
+   decoration-number: func(source: borrow<look>, name: string) -> result<u64, look-error>;
    /// Asks the user for a TTF or OTF file. False when they cancel.
    import-font: async func() -> result<bool, look-error>;
    /// Text already on screen keeps its face until Discord restarts.

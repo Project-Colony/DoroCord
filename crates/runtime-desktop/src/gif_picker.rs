@@ -14,6 +14,7 @@ use std::{
       PoisonError,
       atomic::{
          AtomicBool,
+         AtomicU64,
          Ordering,
       },
    },
@@ -77,6 +78,7 @@ pub fn install(image: &Image<'static>, ix: &crate::located::LazyIndex<'_>) {
       },
    };
    hook_search(image, ix, found.render);
+   locate_tiles(ix);
    // Call-site hooks only rewrite x86 calls, and arm64 keeps the bar hook.
    if let Some(site) = found.header_row.filter(|_| crate::X86_CODE) {
       // SAFETY: runs from `prepare` before Discord's threads, and `row` takes
@@ -137,6 +139,7 @@ unsafe extern "C" fn front_page(out: *mut u64, client: usize, format: usize) -> 
       unsafe { out.write(u64::MAX) };
       return out;
    }
+   PICKER_MADE.store(true, Ordering::Relaxed);
    let orig = *FRONT_PAGE
       .get()
       .expect("the detour only runs once FRONT_PAGE is set");
@@ -286,6 +289,8 @@ unsafe extern "C" fn rendered(
    window: *mut c_void,
    cx: *mut c_void,
 ) -> *mut u8 {
+   // SAFETY: the render's own arguments, before Discord reads them.
+   unsafe { favorites_first(picker, window, cx) };
    if SEARCH_AGAIN.swap(false, Ordering::Relaxed) {
       let again = lock(&SEARCHED)
          .as_ref()
@@ -324,6 +329,82 @@ unsafe extern "C" fn rendered(
       .expect("the detour only runs once RENDER is set");
    // SAFETY: the call's own arguments.
    unsafe { orig(out, picker, window, cx) }
+}
+
+/// `GifPicker::open_tile(&mut self, index, window, cx)`.
+type OpenTileFn = unsafe extern "C" fn(*mut u8, usize, *mut c_void, *mut c_void);
+
+static TILES: OnceLock<(gif_picker::GifTiles, OpenTileFn)> = OnceLock::new();
+/// Whether a new picker opens on its favorites, for `gif-favorites-first`.
+static FAVORITES_FIRST: AtomicBool = AtomicBool::new(false);
+/// Set when Discord reads the front page, which a new picker does while it is
+/// built. Discord also reads it to fill its cache.
+static PICKER_MADE: AtomicBool = AtomicBool::new(false);
+/// The last picker sent to its favorites, by its entity id, so the back arrow
+/// stays on the categories.
+static SENT: AtomicU64 = AtomicU64::new(0);
+
+/// Discord lists the favorites tile first, with or without favorites.
+const FAVORITES_TILE: usize = 0;
+const FRONT: u8 = 0;
+
+fn locate_tiles(ix: &crate::located::LazyIndex<'_>) {
+   match crate::located::get("gif_picker::gif_tiles", || gif_picker::gif_tiles(ix)) {
+      Ok(found) => {
+         // SAFETY: the located opener, whose arguments the locator checked.
+         let open = unsafe { std::mem::transmute::<usize, OpenTileFn>(found.open) };
+         let _ = TILES.set((found, open));
+      },
+      Err(err) => {
+         crate::health::missed(
+            crate::health::LINUX_X64,
+            &format!("gif picker: {err}, it can't open on the favorites"),
+         );
+      },
+   }
+}
+
+/// Whether the picker can open on its favorites.
+pub fn favorites_ready() -> bool {
+   TILES.get().is_some() && RENDER.get().is_some() && FRONT_PAGE.get().is_some()
+}
+
+pub fn open_on_favorites(on: bool) {
+   FAVORITES_FIRST.store(on, Ordering::Relaxed);
+}
+
+/// Opens a new picker's favorites, once, the way a click on their tile does.
+///
+/// # Safety
+///
+/// The picker's render's live `&mut GifPicker`, window and `Context`.
+unsafe fn favorites_first(picker: *mut u8, window: *mut c_void, cx: *mut c_void) {
+   if !FAVORITES_FIRST.load(Ordering::Relaxed) || !PICKER_MADE.load(Ordering::Relaxed) {
+      return;
+   }
+   let Some(&(tiles, open)) = TILES.get() else {
+      return;
+   };
+   // SAFETY: a `Context` holds the app, then its entity's id.
+   let entity = unsafe { cx.cast::<u64>().add(1).read() };
+   // SAFETY: a byte of the live picker, which the locator saw `open_tile` set.
+   let page = || unsafe { picker.add(tiles.page).read() };
+   if SENT.load(Ordering::Relaxed) != entity && page() == FRONT {
+      // SAFETY: the opener's own argument types, from the render that hands
+      // them to the picker's other methods too.
+      unsafe { open(picker, FAVORITES_TILE, window, cx) };
+      if page() == FRONT {
+         // No tile yet: Discord is still loading the front page and draws the
+         // picker again once it has it.
+         return;
+      }
+      if page() != tiles.favorites {
+         log::warn!("gif picker: the first tile is not the favorites, it opens as Discord does");
+         FAVORITES_FIRST.store(false, Ordering::Relaxed);
+      }
+   }
+   SENT.store(entity, Ordering::Relaxed);
+   PICKER_MADE.store(false, Ordering::Relaxed);
 }
 
 /// What a provider change does to the open picker: searches again for what
@@ -482,6 +563,56 @@ fn join(slot: *mut RawDiv) {
    });
 }
 
+/// The key of the search field's text, "Search Klipy" in English.
+#[cfg(x86_desktop)]
+const SEARCH_KEY: &[u8] = b"SEARCH_KLIPY";
+
+/// Names the provider picked in a plugin's select in the search field's text,
+/// which Discord has translated again on every draw.
+///
+/// # Safety
+///
+/// `key` holds `len` readable bytes, and `text` is what Discord's translate
+/// just made for it.
+#[cfg(x86_desktop)]
+pub unsafe fn name_provider(key: *const u8, len: usize, text: *mut gpui::SharedString) {
+   // SAFETY: the caller's `key` and `text`.
+   let made = unsafe {
+      if len != SEARCH_KEY.len() || std::slice::from_raw_parts(key, len) != SEARCH_KEY {
+         return;
+      }
+      gpui::shared_str(text)
+   };
+   let picked = lock(&BUTTONS)
+      .iter()
+      .find_map(|entry| entry.menu.iter().find(|row| row.on))
+      .map(|row| row.label.clone());
+   let Some(named) = made
+      .zip(picked)
+      .and_then(|(made, picked)| renamed(&made, &picked))
+   else {
+      return;
+   };
+   // SAFETY: the caller's `text`, whose owner drops the new one instead.
+   unsafe {
+      let made = text.replace(gpui::SharedString::from_str(&named));
+      crate::folds::release(&made);
+   }
+}
+
+/// `text` with `provider` where it names Klipy, `None` when it does not.
+#[cfg(any(x86_desktop, test))]
+fn renamed(text: &str, provider: &str) -> Option<String> {
+   const KLIPY: &str = "klipy";
+   // Discord's Spanish writes it "KLIPY".
+   let at = text.to_ascii_lowercase().find(KLIPY)?;
+   Some(format!(
+      "{}{provider}{}",
+      &text[..at],
+      &text[at + KLIPY.len()..]
+   ))
+}
+
 /// Replaces the div in `slot` with what `edit` makes of it.
 fn with_div(slot: *mut RawDiv, edit: impl FnOnce(RawDiv) -> RawDiv) {
    // The slot holds only Discord's own `Div`, smaller than `RawDiv` (0x88 of
@@ -574,4 +705,21 @@ unsafe fn select_changed(
          .spawn(move || phoenix_runtime::wasm::imports::menu_toggled(id, tag, true));
       accessories::invalidate_discord_windows();
    });
+}
+
+#[cfg(test)]
+mod tests {
+   use super::renamed;
+
+   #[test]
+   fn the_search_field_names_the_picked_provider() {
+      let named = |text| renamed(text, "Tenor");
+      assert_eq!(named("Search Klipy").as_deref(), Some("Search Tenor"));
+      assert_eq!(named("Buscar en KLIPY").as_deref(), Some("Buscar en Tenor"));
+      assert_eq!(
+         named("\u{641c}\u{7d22} Klipy").as_deref(),
+         Some("\u{641c}\u{7d22} Tenor")
+      );
+      assert_eq!(named("Search"), None);
+   }
 }

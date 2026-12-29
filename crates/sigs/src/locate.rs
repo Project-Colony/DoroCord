@@ -78,6 +78,10 @@ pub mod image;
 #[cfg(desktop_locators)]
 pub mod jump_gate;
 #[cfg(desktop_locators)]
+pub mod layer_fade;
+#[cfg(desktop_locators)]
+pub mod loading_lines;
+#[cfg(desktop_locators)]
 pub mod macos;
 #[cfg(desktop_locators)]
 pub mod media_viewer;
@@ -619,6 +623,20 @@ fn on_role_colors_target(ix: &Index<'_>, found: impl FnOnce() -> Found<String>) 
    }
 }
 
+/// `found` as text, where a miss is only a note off the targets `proven` names:
+/// the locator reads every desktop build but was checked on those alone.
+#[cfg(desktop_locators)]
+fn checked_on(
+   ix: &Index<'_>,
+   proven: &[phoenix_hook::image::Format],
+   found: Found<String>,
+) -> Found<String> {
+   if matches!(ix.isa, Isa::X86_64 { .. }) && proven.contains(&ix.image.format) {
+      return found;
+   }
+   found.or_else(|err| Ok(format!("missed where it was never checked: {err}")))
+}
+
 /// `found` as text where element rules run, and a note elsewhere.
 #[cfg(desktop_locators)]
 fn on_elements_target(ix: &Index<'_>, found: impl FnOnce() -> Found<String>) -> Found<String> {
@@ -655,6 +673,15 @@ pub const LOCATORS: &[Locator] = &[
       name:     "media fetch",
       families: DESKTOP,
       run:      |ix| media_fetch(ix).map(|func| format!("{func:?}")),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "picture fetch",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = picture_fetch(ix).and_then(|func| hookable(ix, func));
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
    },
    Locator {
       name:     "spotify auto pause",
@@ -902,6 +929,15 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "gif tiles",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = gif_picker::gif_tiles(ix).map(|found| format!("{found:x?}"));
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "gif send",
       families: DESKTOP,
       run:      |ix| gif_picker::gif_send(ix).and_then(|func| hookable(ix, func)),
@@ -969,7 +1005,7 @@ pub const LOCATORS: &[Locator] = &[
    Locator {
       name:     "stay after forward",
       families: DESKTOP,
-      run:      |ix| forward::stay_after_forward(ix).map(|patch| format!("{patch:x?}")),
+      run:      |ix| forward::stay_after_forward(ix).map(|patches| format!("{patches:x?}")),
    },
    #[cfg(desktop_locators)]
    Locator {
@@ -982,6 +1018,20 @@ pub const LOCATORS: &[Locator] = &[
             }
             role_colors::mention_style(ix).map(|found| format!("{found:x?}"))
          })
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "chat mentions",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa != (Isa::X86_64 { win64: false })
+            || ix.image.format != phoenix_hook::image::Format::Elf
+         {
+            return Ok("Linux x86-64 only".to_owned());
+         }
+         let style = role_colors::mention_style(ix)?;
+         role_colors::laid_out_runs(ix, &style).map(|found| format!("{found:x?}"))
       },
    },
    #[cfg(desktop_locators)]
@@ -1043,9 +1093,9 @@ pub const LOCATORS: &[Locator] = &[
       name:     "embed script",
       families: DESKTOP,
       run:      |ix| {
-         on_profiles_target(ix, || {
-            embed_script::embed_script(ix).map(|found| format!("{found:x?}"))
-         })
+         use phoenix_hook::image::Format;
+         let found = embed_script::embed_script(ix).map(|found| format!("{found:x?}"));
+         checked_on(ix, &[Format::Pe, Format::Elf], found)
       },
    },
    #[cfg(desktop_locators)]
@@ -1228,6 +1278,19 @@ pub const LOCATORS: &[Locator] = &[
       name:     "voice message recorder",
       families: DESKTOP,
       run:      |ix| on_profiles_target(ix, || chat::record_voice(ix).map(|found| format!("{found:#x}"))),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "open voice recorder",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa != (Isa::X86_64 { win64: false })
+            || ix.image.format != phoenix_hook::image::Format::Elf
+         {
+            return Ok("Linux x86-64 only".to_owned());
+         }
+         chat::voice_recorder(ix, chat::record_voice(ix)?).map(|found| format!("{found:#x}"))
+      },
    },
    #[cfg(desktop_locators)]
    Locator {
@@ -1511,6 +1574,55 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "layer fade",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = layer_fade::layer_fade(ix)
+            .and_then(|found| Ok(format!("{} {found:x?}", hookable(ix, found.animate)?)));
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "settings veil",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = layer_fade::settings_veil(ix).and_then(|card| {
+            card.map_or_else(|| Ok("no card".to_owned()), |card| hookable(ix, card))
+         });
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "loading lines",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = loading_lines::loading_lines(ix).and_then(|found| {
+            let [keys, markup] = found.with;
+            Ok(format!(
+               "translate {}, with keys {}, with markdown {}",
+               hookable(ix, found.translate)?,
+               hookable(ix, keys)?,
+               hookable(ix, markup)?
+            ))
+         });
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "attach button",
+      families: DESKTOP,
+      run:      |ix| {
+         let found = channel::channel_toolbar(ix)
+            .and_then(|toolbar| composer::attach_button(ix, toolbar.append))
+            .map(|found| format!("{found:x?}"));
+         checked_on(ix, &[phoenix_hook::image::Format::Elf], found)
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "message fade",
       families: DESKTOP,
       run:      |ix| {
@@ -1579,6 +1691,22 @@ pub const LOCATORS: &[Locator] = &[
             Ok("arm64 not supported yet".to_owned())
          } else {
             selectable::copy_selection(ix).map(|copy| format!("{copy:#x}"))
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "text copy",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf
+            && matches!(ix.isa, crate::index::Isa::X86_64 { win64: false })
+         {
+            selectable::copy_selection(ix)
+               .and_then(|selection| selectable::copy_text(ix, selection))
+               .map(|copy| format!("{copy:#x}"))
+         } else {
+            Ok("Linux x86-64 only".to_owned())
          }
       },
    },
@@ -1848,6 +1976,24 @@ pub const LOCATORS: &[Locator] = &[
    },
    #[cfg(desktop_locators)]
    Locator {
+      name:     "app-wide redraw",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.image.format == phoenix_hook::image::Format::Elf
+            && matches!(ix.isa, crate::index::Isa::X86_64 { win64: false })
+         {
+            // Only member rows no view of their own draws need it.
+            if rows::member_row(ix)?.window.is_some() {
+               return Ok("member rows are GPUI views".to_owned());
+            }
+            gpui::app_redraw(ix).map(|found| format!("{found:x?}"))
+         } else {
+            Ok("Linux x86-64 only".to_owned())
+         }
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
       name:     "mana theme",
       families: DESKTOP,
       run:      |ix| {
@@ -2107,6 +2253,19 @@ pub const LOCATORS: &[Locator] = &[
          sounds::play(ix)
             .and_then(|play| hookable(ix, play))
             .map(|play| format!("play {play}"))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "ringtone volume",
+      families: DESKTOP,
+      run:      |ix| {
+         if ix.isa != (Isa::X86_64 { win64: false })
+            || ix.image.format != phoenix_hook::image::Format::Elf
+         {
+            return Ok("Linux x86-64 only".to_owned());
+         }
+         sounds::ringtone(ix).map(|found| format!("{found:x?}"))
       },
    },
    #[cfg(desktop_locators)]
@@ -3940,6 +4099,24 @@ pub fn media_fetch<'ix>(ix: &'ix Index<'ix>) -> Found<Func<'ix>> {
       .one("libdiscord_media::fetch")
 }
 
+/// [`media_fetch`] when a hook passing on seven words, `(this, url, url_len,
+/// max_bytes, ..)`, hands it all it reads.
+#[cfg(desktop_locators)]
+pub fn picture_fetch(ix: &Index<'_>) -> Found<usize> {
+   use abi::{
+      Abi,
+      Arg,
+   };
+   const FETCH: Abi = Abi::plain(&[Arg::Ptr, Arg::Ptr, Arg::Scalar, Arg::Scalar]);
+
+   let func = media_fetch(ix)?;
+   FETCH.check(ix, "libdiscord_media::fetch", func.start)?;
+   match args_read(ix, &func) {
+      0..=7 => Ok(func.start),
+      reads => Err(format!("libdiscord_media::fetch takes {reads} arguments, not 7 at most")),
+   }
+}
+
 /// The release Desktop Phoenix names in its crash reports, kept beside its
 /// Sentry DSN.
 const SENTRY_RELEASE: &[u8] = b"discord-desktop-phoenix@";
@@ -4175,6 +4352,46 @@ fn stack_arity_where(
       }
    });
    highest.map(|arg| arg + 1)
+}
+
+/// How many arguments `func` reads up to, by the highest place on the stack it
+/// reads before it returns, 0 when they all fit in registers. The landing pads
+/// after its return are left out, since the walk loses their frame.
+#[cfg(desktop_locators)]
+pub(crate) fn args_read(ix: &Index<'_>, func: &Func<'_>) -> usize {
+   let mut highest = 0;
+   let mut returned = false;
+   flow::walk(ix.isa, &framed_steps(func), |_, step, regs| {
+      returned |= step.op == Op::Ret;
+      if returned {
+         return;
+      }
+      let place = match step.op {
+         Op::Load { base, offset, .. } | Op::VecLoad { base, offset, .. } => Some((base, offset)),
+         Op::LoadPair {
+            base, offset, size, ..
+         } => Some((base, offset + isize::from(size))),
+         // A `push [rsp + n]` hands an argument on.
+         Op::Other if matches!(ix.isa, Isa::X86_64 { .. }) => {
+            ix.image
+               .read(step.at, usize::from(step.len))
+               .and_then(|code| {
+                  let insn =
+                     iced_x86::Decoder::new(64, code, iced_x86::DecoderOptions::NONE).decode();
+                  memory_operand(&insn)
+               })
+               .map(|(base, offset, _)| (base, offset))
+         },
+         _ => None,
+      };
+      if let Some((base, offset)) = place
+         && let Val::Stack(at) = regs[usize::from(base)]
+         && let Some(arg) = stack_arg(ix, at + offset)
+      {
+         highest = highest.max(arg + 1);
+      }
+   });
+   highest
 }
 
 /// Whether a hook that passes eight arguments on, as the element rule hooks

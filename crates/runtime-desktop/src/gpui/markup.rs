@@ -27,6 +27,7 @@ use phoenix_runtime::markup::{
 use super::{
    Builder,
    CURSOR_POINTING_HAND,
+   FLEX_WRAP,
    RawAnyElement,
    RawDiv,
    RcFnVtbl,
@@ -41,7 +42,6 @@ use crate::markup::{
 };
 
 const MONO_FONT: &str = "gg sans mono";
-const FLEX_WRAP: u8 = 1;
 const ALIGN_CENTER: u8 = 4;
 const WHITE_SPACE_NOWRAP: u8 = 1;
 /// `FontStyle::Italic`.

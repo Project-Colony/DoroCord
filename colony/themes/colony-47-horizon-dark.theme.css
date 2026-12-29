@@ -1,0 +1,75 @@
+/**
+ * @name Horizon · Dark mode
+ * @description Horizon, dark
+ * @author Project Colony
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #1c1e26 !important;
+    --background-secondary: #16161c !important;
+    --background-secondary-alt: #2e303e !important;
+    --background-tertiary: #16161c !important;
+    --background-floating: #2e303e !important;
+    --background-nested-floating: #2e303e !important;
+    --deprecated-card-bg: #2e303e !important;
+    --background-base-lowest: #16161c !important;
+    --background-base-lower: #16161c !important;
+    --background-base-low: #1c1e26 !important;
+    --app-frame-background: #16161c !important;
+    --chat-background: #1c1e26 !important;
+    --chat-background-default: #1c1e26 !important;
+    --home-background: #1c1e26 !important;
+    --background-surface-high: #2e303e !important;
+    --background-surface-higher: #3a3c4e !important;
+    --background-surface-highest: #484a60 !important;
+    --bg-surface-raised: #2e303e !important;
+    --card-background-default: #2e303e !important;
+    --modal-background: #1c1e26 !important;
+    --modal-footer-background: #1c1e26 !important;
+    --channeltextarea-background: #2e303e !important;
+    --input-background: #2e303e !important;
+    --background-code: #2e303e !important;
+    --background-mod-subtle: #3a3c4e !important;
+    --background-mod-normal: #3a3c4e !important;
+    --background-mod-muted: #2e303e !important;
+    --background-mod-strong: #484a60 !important;
+    --background-modifier-hover: #3a3c4e !important;
+    --background-modifier-selected: #2e303e !important;
+    --background-modifier-active: #484a60 !important;
+    --background-modifier-accent: #2e303e !important;
+    --text-primary: #d5d8da !important;
+    --text-secondary: #bec0c4 !important;
+    --text-normal: #d5d8da !important;
+    --text-default: #d5d8da !important;
+    --text-muted: #a0a2a8 !important;
+    --header-primary: #d5d8da !important;
+    --header-secondary: #bec0c4 !important;
+    --channels-default: #a0a2a8 !important;
+    --interactive-normal: #bec0c4 !important;
+    --interactive-hover: #d5d8da !important;
+    --interactive-active: #d5d8da !important;
+    --interactive-muted: #888a92 !important;
+    --text-link: #26bbd9 !important;
+    --brand-experiment: #26bbd9 !important;
+    --brand-500: #26bbd9 !important;
+    --brand-560: #26bbd9 !important;
+    --brand-360: #26bbd9 !important;
+    --control-brand-foreground: #26bbd9 !important;
+    --text-brand: #26bbd9 !important;
+    --status-positive: #29d398 !important;
+    --status-warning: #fac29a !important;
+    --status-danger: #e95678 !important;
+    --text-positive: #29d398 !important;
+    --text-warning: #fac29a !important;
+    --text-danger: #e95678 !important;
+    --info-danger-foreground: #e95678 !important;
+}

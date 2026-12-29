@@ -1,6 +1,10 @@
 use std::{
    cell::RefCell,
-   collections::HashMap,
+   collections::{
+      BTreeMap,
+      HashMap,
+      HashSet,
+   },
    sync::LazyLock,
 };
 
@@ -8,6 +12,7 @@ use base64::{
    Engine,
    engine::general_purpose::STANDARD,
 };
+use exports::sunbird::plugin::ui_handler;
 use sunbird::plugin::{
    gateway::{
       Filter,
@@ -23,13 +28,34 @@ use sunbird::plugin::{
       Level,
       write,
    },
+   stores::{
+      Cell,
+      sql,
+   },
+   types::Place,
    ui::{
+      Action,
+      Choice,
+      Component,
       Decorator,
+      Dialog,
+      DialogSize,
       Glyph,
       GlyphArt,
+      MenuAction,
+      MenuTarget,
+      Mounted,
+      Node,
       Piece,
       Rendered,
+      Scroll,
+      Text,
+      TextStyle,
+      UiError,
+      add_menu_action,
       decorate,
+      open_dialog,
+      toast,
    },
 };
 use sunbird_sdk::{
@@ -53,6 +79,15 @@ struct Options {
       default = true
    )]
    message_headers: bool,
+   #[setting(
+      key = "hiddenChannels",
+      title = "List hidden voice channels",
+      description = "Adds a row to the menu of a server that lists who is in its voice channels \
+                     you can't open. Discord no longer sends the names of those channels, and \
+                     only shows who is in them as far as it still sends that",
+      default = true
+   )]
+   hidden_channels: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, sunbird_sdk::Tag)]
@@ -67,7 +102,12 @@ enum Hook {
    CallDelete,
    MemberList,
    MessageHeaders,
+   HiddenChannels,
 }
+
+/// The channel flag Discord sets on a channel the account can't see, whose name
+/// it replaces.
+const OBFUSCATED: u32 = 1 << 17;
 
 const GREEN: u32 = 0xFF23_A55A;
 const RED: u32 = 0xFFF2_3F43;
@@ -106,8 +146,13 @@ struct Call {
 struct State {
    hooks:   Vec<Subscription>,
    calls:   HashMap<u64, Call>,
+   /// What the people in `calls` go by, where the event that put them there
+   /// said.
+   names:   HashMap<u64, String>,
    members: Option<Decorator>,
    headers: Option<Decorator>,
+   row:     Option<Action>,
+   dialog:  Option<Mounted>,
 }
 
 thread_local! {
@@ -126,12 +171,35 @@ impl State {
    }
 
    fn track(&mut self, user: u64, call: Option<Call>) {
-      let before = match call {
-         Some(call) => self.calls.insert(user, call),
-         None => self.calls.remove(&user),
+      let before = if let Some(call) = call {
+         self.calls.insert(user, call)
+      } else {
+         self.names.remove(&user);
+         self.calls.remove(&user)
       };
       if before != call {
          self.invalidate(Some(user));
+      }
+   }
+
+   /// Keeps the name of `member` while they are in a call, since Discord's
+   /// cache lacks people the account never saw in chat.
+   fn learn(&mut self, member: &Value) {
+      let Some(user) = member.get("user") else {
+         return;
+      };
+      let Some(id) = id(&user, "id").filter(|id| self.calls.contains_key(id)) else {
+         return;
+      };
+      let name = [
+         member.get("nick"),
+         user.get("global_name"),
+         user.get("username"),
+      ]
+      .into_iter()
+      .find_map(|name| name?.text());
+      if let Some(name) = name {
+         self.names.insert(id, name);
       }
    }
 
@@ -160,6 +228,9 @@ impl State {
             let guild = id(json, "guild_id").or_else(|| id(json, "id")).or(guild);
             if let Some(user) = id(json, "user_id") {
                self.track(user, call(json, guild));
+            }
+            if let Some(member) = json.get("member") {
+               self.learn(&member);
             }
             if let Some(states) = json.get("voice_states") {
                self.read(&states, guild);
@@ -217,6 +288,174 @@ fn call(state: &Value, guild: Option<u64>) -> Option<Call> {
    })
 }
 
+fn hidden_channels_row() -> Option<Action> {
+   let row = MenuAction {
+      row:         Choice {
+         label:  "Hidden Voice Channels".to_owned(),
+         icon:   None,
+         danger: false,
+      },
+      priority:    0,
+      conditional: false,
+      children:    Vec::new(),
+   };
+   match add_menu_action(Hook::HiddenChannels.into(), MenuTarget::Guild, &row) {
+      Ok(action) => Some(action),
+      Err(UiError::NotOnThisPlatform) => None,
+      Err(err) => {
+         write(
+            Level::Warn,
+            &format!("no row for hidden voice channels: {err:?}"),
+         );
+         None
+      },
+   }
+}
+
+/// The channels of `guild` Discord shows the account, from its cache. A hidden
+/// one is marked there or missing.
+async fn shown_channels(guild: u64) -> Result<HashSet<u64>, String> {
+   let query = format!(
+      "SELECT substr(k, 22) FROM channels WHERE k GLOB ? AND coalesce(json_extract(CAST(v AS \
+       TEXT), '$.flags'), 0) & {OBFUSCATED} = 0"
+   );
+   let found = sql(query, vec![format!("{guild:020}:*")]).await?;
+   Ok(found
+      .rows
+      .iter()
+      .filter_map(|row| {
+         match row.first()? {
+            Cell::Text(id) => id.parse().ok(),
+            _ => None,
+         }
+      })
+      .collect())
+}
+
+/// The names Discord's cache has for `people`.
+async fn cached_names(people: &[u64]) -> Result<HashMap<u64, String>, String> {
+   let marks = vec!["?"; people.len()].join(",");
+   let query = format!(
+      "SELECT k, coalesce(json_extract(CAST(v AS TEXT), '$.global_name'), json_extract(CAST(v AS \
+       TEXT), '$.username')) FROM users WHERE k IN ({marks})"
+   );
+   let keys = people.iter().map(|user| format!("{user:020}")).collect();
+   Ok(sql(query, keys)
+      .await?
+      .rows
+      .into_iter()
+      .filter_map(|row| {
+         match row.as_slice() {
+            [Cell::Text(user), Cell::Text(name)] => Some((user.parse().ok()?, name.clone())),
+            _ => None,
+         }
+      })
+      .collect())
+}
+
+/// `name` with nothing in it for Discord's markup to read.
+fn escaped(name: &str) -> String {
+   let mut text = String::with_capacity(name.len());
+   for letter in name.chars() {
+      if letter.is_ascii_punctuation() {
+         text.push('\\');
+      }
+      text.push(letter);
+   }
+   text
+}
+
+/// Each channel of `calls` between two of `mark`, over the people in it as
+/// `person` writes them.
+fn listed(calls: &BTreeMap<u64, Vec<u64>>, mark: &str, person: impl Fn(&u64) -> String) -> String {
+   calls
+      .iter()
+      .enumerate()
+      .map(|(index, (channel, people))| {
+         let people = people.iter().map(&person).collect::<Vec<_>>().join(", ");
+         format!(
+            "{mark}Hidden channel {} (ID {channel}){mark}\n{people}",
+            index + 1
+         )
+      })
+      .collect::<Vec<_>>()
+      .join("\n\n")
+}
+
+/// The dialog that lists the people `calls` has in each hidden channel, by what
+/// Discord's cache calls them, else by what an event `told`.
+fn hidden_channels_dialog(
+   calls: &BTreeMap<u64, Vec<u64>>,
+   cached: &HashMap<u64, String>,
+   told: &HashMap<u64, String>,
+) -> Result<Mounted, UiError> {
+   let tag = Hook::HiddenChannels.into();
+   let text = |value: String| {
+      Node::create(
+         tag,
+         &Component::Text(Text {
+            value,
+            style: TextStyle::Body,
+            color: None,
+         }),
+      )
+   };
+   let list = if calls.is_empty() {
+      text(
+         "Discord has sent nobody in a voice channel you can't see. They may be empty, or Discord \
+          may have left out who is in them."
+            .to_owned(),
+      )?
+   } else {
+      // One node for the whole list: Discord's thread reads the cache for the
+      // names in each.
+      let mut markup = listed(calls, "**", |user| {
+         match told.get(user) {
+            _ if cached.contains_key(user) => format!("<@{user}>"),
+            Some(name) => format!("{} <@{user}>", escaped(name)),
+            None => format!("ID {user} <@{user}>"),
+         }
+      });
+      if calls
+         .values()
+         .flatten()
+         .any(|user| !cached.contains_key(user))
+      {
+         markup.push_str(
+            "\n\n-# Discord shows people it hasn't loaded as @unknown-user. Press that to open \
+             their profile.",
+         );
+      }
+      // A build without Discord's markup still shows the names.
+      Node::create_markup(tag, &markup).or_else(|_| {
+         text(listed(calls, "", |user| {
+            cached
+               .get(user)
+               .or_else(|| told.get(user))
+               .cloned()
+               .unwrap_or_else(|| format!("ID {user}"))
+         }))
+      })?
+   };
+   let root = Node::create(
+      tag,
+      &Component::Scroll(Scroll {
+         max_height: Some(480),
+         columns:    1,
+      }),
+   )?;
+   root.insert(&list, None);
+   open_dialog(
+      &Dialog {
+         title:    "Hidden Voice Channels".to_owned(),
+         subtitle: Some("Discord doesn't send the names of channels you can't open.".to_owned()),
+         size:     DialogSize::Small,
+      },
+      &root,
+      None,
+   )
+}
+
 fn unavailable(json: &Value) -> bool {
    json.get("unavailable").and_then(|flag| flag.boolean()) == Some(true)
 }
@@ -225,9 +464,13 @@ struct VoiceIndicator;
 
 #[sunbird_sdk::plugin(
    grants: [gateway],
-   description: "Shows a speaker icon next to the name of anyone in a voice channel you can see",
-   version: "0.1.0",
-   author: "Renan Giuliasse, amaanq",
+   description: "Shows a speaker icon next to the name of anyone in a voice channel, and lists who is \
+                 in the voice channels a server hides from you, as far as Discord sends it",
+   version: "0.2.0",
+   author: "Renan Giuliasse, amaanq, MotherSphere, hidden channels based on Vencord's \
+            ShowHiddenChannels",
+   // The first loader with the create-markup WIT function.
+   min_sunbird: "2026.12.17.1451",
    tags: Hook,
    settings: Options,
 )]
@@ -264,6 +507,7 @@ impl Plugin for VoiceIndicator {
          state.hooks = hooks;
          state.show(Hook::MemberList, options.member_list);
          state.show(Hook::MessageHeaders, options.message_headers);
+         state.row = options.hidden_channels.then(hidden_channels_row).flatten();
       });
       Ok(())
    }
@@ -288,6 +532,9 @@ impl Plugin for VoiceIndicator {
                   if let Some(user) = id(&voice, "user_id") {
                      state.track(user, call(&voice, Some(guild)));
                   }
+               }
+               for member in items(&json, "updated_members") {
+                  state.learn(&member);
                }
                for user in items(&json, "removed_voice_states") {
                   if let Some(user) = user.unsigned()
@@ -340,11 +587,54 @@ impl Plugin for VoiceIndicator {
       })
    }
 
+   async fn menu_action(_tag: Hook, _child: Option<u32>, _target: MenuTarget, guild: u64) {
+      let shown = match shown_channels(guild).await {
+         Ok(shown) => shown,
+         Err(err) => {
+            write(Level::Warn, &format!("channels: {err}"));
+            toast("Could not read which channels Discord shows you");
+            return;
+         },
+      };
+      let mut hidden = BTreeMap::<u64, Vec<u64>>::new();
+      STATE.with_borrow(|state| {
+         for (&user, call) in &state.calls {
+            if call.guild == Some(guild) && !shown.contains(&call.channel) {
+               hidden.entry(call.channel).or_default().push(user);
+            }
+         }
+      });
+      for people in hidden.values_mut() {
+         people.sort_unstable();
+      }
+      let people = hidden.values().flatten().copied().collect::<Vec<_>>();
+      let cached = cached_names(&people).await.unwrap_or_else(|err| {
+         write(Level::Warn, &format!("names: {err}"));
+         HashMap::new()
+      });
+      STATE.with_borrow_mut(|state| {
+         match hidden_channels_dialog(&hidden, &cached, &state.names) {
+            Ok(dialog) => state.dialog = Some(dialog),
+            Err(err) => toast(&format!("Could not open the list: {}", err.name())),
+         }
+      });
+   }
+
+   async fn ui_event(_tag: Hook, event: ui_handler::Event, _place: Place) {
+      if matches!(event, ui_handler::Event::Dismissed) {
+         STATE.with_borrow_mut(|state| state.dialog = None);
+      }
+   }
+
    async fn setting_changed(key: OptionsKey, options: Options) {
       STATE.with_borrow_mut(|state| {
          match key {
             OptionsKey::MemberList => state.show(Hook::MemberList, options.member_list),
             OptionsKey::MessageHeaders => state.show(Hook::MessageHeaders, options.message_headers),
+            OptionsKey::HiddenChannels => {
+               state.row = None;
+               state.row = options.hidden_channels.then(hidden_channels_row).flatten();
+            },
          }
       });
    }

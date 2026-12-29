@@ -1,8 +1,17 @@
+use phoenix_runtime::{
+   discord,
+   gateway,
+};
 use plugin_harness::{
+   App,
    Change,
    Event,
    Message,
    scenario,
+};
+use serde_json::{
+   Value,
+   json,
 };
 
 fn post(channel: u64) -> Message {
@@ -109,4 +118,74 @@ scenario!(spoilers_media_in_an_edited_message, |app| {
       .expect("Discord takes the message");
 
    assert_eq!(shown.spoilered(), ["photo.png", "clip.mp4"]);
+});
+
+/// The files hidden in a message that arrives in `channel`.
+fn hidden_in(app: &App, channel: u64) -> usize {
+   app.receive(Event::MessageCreate, &post(channel))
+      .expect("Discord takes the message")
+      .spoilered()
+      .len()
+}
+
+scenario!(spoilers_media_in_a_restricted_channels_threads, |app| {
+   app.change(Change::AgeRestricted { channel: 500 });
+   // A thread names its channel and is not marked itself.
+   let thread =
+      |id: u64, parent: u64| json!({"id": id.to_string(), "parent_id": parent.to_string()});
+   let told = |event: &str, data: &Value| {
+      let id = gateway::event(event).expect("the Discord build has the event");
+      let _ = gateway::intercept(id, &data.to_string());
+      app.elapse(std::time::Duration::ZERO);
+   };
+
+   told(
+      "READY",
+      &json!({"guilds": [{"id": "10", "threads": [thread(601, 500)]}]}),
+   );
+   told(
+      "INITIAL_GUILD",
+      &json!({"id": "10", "threads": [thread(602, 500)]}),
+   );
+   told(
+      "GUILD_CREATE",
+      &json!({"id": "10", "threads": [thread(603, 500)]}),
+   );
+   told("THREAD_CREATE", &thread(604, 500));
+   told(
+      "THREAD_LIST_SYNC",
+      &json!({"guild_id": "10", "threads": [thread(605, 500), thread(700, 501)]}),
+   );
+   let answered = |method: &str, path: &str, answer: &Value| {
+      let url = format!("https://discord.com/api/v9{path}");
+      if let Some(watched) = discord::watch_response(method, &url) {
+         let _ = discord::run_response_hooks(watched, 200, answer.to_string().into_bytes());
+      }
+   };
+   answered(
+      "GET",
+      "/channels/500/threads/search?archived=true",
+      &json!({"threads": [thread(606, 500)]}),
+   );
+   answered(
+      "GET",
+      "/guilds/10/messages/search?content=hi",
+      &json!({"messages": [], "threads": [thread(607, 500)]}),
+   );
+   answered(
+      "POST",
+      "/guilds/10/messages/search/tabs",
+      &json!({"tabs": {"media": {"messages": [], "threads": [thread(608, 500)]}}}),
+   );
+   answered(
+      "GET",
+      "/channels/500/messages?limit=50",
+      &json!([{"id": "609", "channel_id": "500", "thread": thread(609, 500)}]),
+   );
+
+   assert_eq!(
+      [601, 602, 603, 604, 605, 606, 607, 608, 609].map(|id| hidden_in(app, id)),
+      [2; 9]
+   );
+   assert_eq!(hidden_in(app, 700), 0);
 });

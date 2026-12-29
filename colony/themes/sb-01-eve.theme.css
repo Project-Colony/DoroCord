@@ -1,0 +1,76 @@
+/**
+ * @name Stellar Blade · EVE
+ * @description EVE, light. White-grey suit, green ink. Fan-made, unofficial.
+ * @author SphereCord
+ * @mode light
+ * @version 1.0.0
+ */
+
+:root,
+.theme-light,
+.theme-dark,
+.theme-darker,
+.theme-midnight,
+.visual-refresh.theme-light,
+.visual-refresh.theme-dark,
+.visual-refresh .theme-light,
+.visual-refresh .theme-dark {
+    --background-primary: #eceeec !important;
+    --background-secondary: #d3d7d3 !important;
+    --background-secondary-alt: #ffffff !important;
+    --background-tertiary: #d3d7d3 !important;
+    --background-floating: #ffffff !important;
+    --background-nested-floating: #ffffff !important;
+    --deprecated-card-bg: #ffffff !important;
+    --background-base-lowest: #d3d7d3 !important;
+    --background-base-lower: #d3d7d3 !important;
+    --background-base-low: #eceeec !important;
+    --app-frame-background: #d3d7d3 !important;
+    --chat-background: #eceeec !important;
+    --chat-background-default: #eceeec !important;
+    --home-background: #eceeec !important;
+    --background-surface-high: #ffffff !important;
+    --background-surface-higher: #e2e6e2 !important;
+    --background-surface-highest: #d7dcd7 !important;
+    --bg-surface-raised: #ffffff !important;
+    --card-background-default: #ffffff !important;
+    --modal-background: #e7eae7 !important;
+    --modal-footer-background: #e7eae7 !important;
+    --channeltextarea-background: #e0e4e0 !important;
+    --input-background: #e0e4e0 !important;
+    --background-code: #e0e4e0 !important;
+    --background-mod-subtle: #e2e6e2 !important;
+    --background-mod-normal: #e2e6e2 !important;
+    --background-mod-muted: #d9e4da !important;
+    --background-mod-strong: #d7dcd7 !important;
+    --background-modifier-hover: #e2e6e2 !important;
+    --background-modifier-selected: #d9e4da !important;
+    --background-modifier-active: #d7dcd7 !important;
+    --background-modifier-accent: #c0c8c1 !important;
+    --text-primary: #1a6b3b !important;
+    --text-secondary: #2b7d4a !important;
+    --text-normal: #1a6b3b !important;
+    --text-default: #1a6b3b !important;
+    --text-muted: #4e8a63 !important;
+    --header-primary: #1a6b3b !important;
+    --header-secondary: #2b7d4a !important;
+    --channels-default: #4e8a63 !important;
+    --interactive-normal: #2b7d4a !important;
+    --interactive-hover: #1a6b3b !important;
+    --interactive-active: #1a6b3b !important;
+    --interactive-muted: #6fa082 !important;
+    --text-link: #21a04d !important;
+    --brand-experiment: #21a04d !important;
+    --brand-500: #21a04d !important;
+    --brand-560: #21a04d !important;
+    --brand-360: #21a04d !important;
+    --control-brand-foreground: #21a04d !important;
+    --text-brand: #21a04d !important;
+    --status-positive: #2f9e5c !important;
+    --status-warning: #c8861e !important;
+    --status-danger: #d5493c !important;
+    --text-positive: #2f9e5c !important;
+    --text-warning: #c8861e !important;
+    --text-danger: #d5493c !important;
+    --info-danger-foreground: #d5493c !important;
+}

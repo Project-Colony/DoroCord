@@ -3795,7 +3795,7 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
    ui.set(
       "copy",
       Function::new(ctx.clone(), |ctx: Ctx<'js>, text: String| {
-         phoenix_ui_desktop::copy(&text)
+         crate::clipboard::copy(&text)
             .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))
       })?,
    )?;
@@ -3811,6 +3811,9 @@ pub fn desktop_ui_object<'js>(ctx: &Ctx<'js>, plugin: &str) -> rquickjs::Result<
                   url_host(&url).as_deref().unwrap_or("openUrl")
                ),
             ));
+         }
+         if crate::opens_after_page(&url) {
+            return Ok(());
          }
          phoenix_ui_desktop::open_url(&url)
             .map_err(|err| Exception::throw_message(&ctx, &err.to_string()))

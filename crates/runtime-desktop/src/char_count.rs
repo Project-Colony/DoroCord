@@ -2,8 +2,9 @@
 //! ([`phoenix_sigs::locate::char_count`]).
 //!
 //! Hooks the count state Discord draws under the message box. While a plugin
-//! decorates the count and the state comes back `None` (tag 2), which it does
-//! until the text nears the limit, the sibling that always builds a count
+//! decorates the count and the state comes back without one, which it does
+//! until the text nears the limit (tag 2) and with Nitro also past 2000
+//! characters (tag 0, an icon alone), the sibling that always builds a count
 //! fills the same slot for any non-empty text. The call writing that count's
 //! digits then writes what the decorators drew for `limit << 32 | length` in
 //! place of the characters left, while the text is within the limit; over it
@@ -37,8 +38,6 @@ struct Digits {
    len: usize,
 }
 
-/// The tag of `None`.
-const NONE: u64 = 2;
 /// The tag of `Some`.
 const SOME: u64 = 1;
 
@@ -152,7 +151,7 @@ unsafe extern "C" fn state_detour(
    }
    // SAFETY: the state wrote its tag at `out`.
    if len > 0
-      && unsafe { *out } == NONE
+      && unsafe { *out } != SOME
       && let Some(always) = ALWAYS.get()
    {
       // SAFETY: the sibling takes the same arguments and fills the same slot.

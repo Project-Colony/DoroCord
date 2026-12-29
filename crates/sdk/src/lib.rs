@@ -183,8 +183,8 @@ names! {
       YoutubeEmbedAds = "youtube-embed-ads",
       /// Retry refused embeds on `youtube-nocookie.com` on x86-64 Windows and Linux.
       YoutubeEmbedUnblock = "youtube-embed-unblock",
-      /// Wheel scrolling in the message and DM lists goes as far per line as in Settings,
-      /// following Discord's zoom. Linux only.
+      /// Wheel scrolling in the message and DM lists goes further the more Discord is zoomed in,
+      /// and as Discord ships it at 100% and below. Linux only.
       WheelLineHeight = "wheel-line-height",
       /// A middle click scrolls the box under it toward the pointer, faster the further the
       /// pointer goes, until the next click, or until the button is let go after a drag.
@@ -198,6 +198,9 @@ names! {
       NoAnimationMessageFade = "no-animation-message-fade",
       /// Keep the native typing dots still. Windows x86-64 only.
       NoAnimationTypingDots = "no-animation-typing-dots",
+      /// The settings, and any other layer over the whole window, open and close without
+      /// fading. Desktop.
+      NoAnimationLayerFade = "no-animation-layer-fade",
       /// User mentions in messages take the member's role color, text and pill, as
       /// Discord's own mentions of a role do. x86-64 and macOS.
       RoleColorMentions = "role-color-mentions",
@@ -219,6 +222,12 @@ names! {
       /// A GIF chosen in the picker goes into the message box as its link instead of being
       /// sent. Desktop.
       GifPaste = "gif-paste",
+      /// The GIF picker opens on the favorites, with its back arrow leading to the categories.
+      /// Desktop.
+      GifFavoritesFirst = "gif-favorites-first",
+      /// A press on the message box's + button opens the file picker, and a right press the
+      /// button's menu. Desktop.
+      UploadOnClick = "upload-on-click",
       /// Use the Shift layout for hovered messages. Windows x64 only.
       ExpandedMessageToolbar = "expanded-message-toolbar",
       /// Limit the taskbar badge to the active account. Windows x64 only.
@@ -290,6 +299,14 @@ pub fn quick_reactions(count: u8) -> String {
 #[must_use]
 pub fn sound_volume(percent: u8) -> String {
    format!("sound-volume-{percent}")
+}
+
+/// The `tweaks.take` name that plays Spotify embeds at `percent` (0 to 100) of
+/// their volume on Desktop, from the next embed that opens. The lowest any
+/// plugin holds wins.
+#[must_use]
+pub fn spotify_embed_volume(percent: u8) -> String {
+   format!("spotify-embed-volume-{percent}")
 }
 
 /// Suppress a message's desktop alert on Windows x86-64.
@@ -410,7 +427,7 @@ names! {
       /// mixed by its own alpha.
       MessageText = "message-text",
       /// After a name in the member and DM lists, and after the display name on phone
-      /// profiles. The id is the user's.
+      /// profiles. Desktop profiles show its icons but no text. The id is the user's.
       MemberName = "member-name",
       /// After the author's name in message headers. The id is the user's.
       AuthorName = "author-name",
@@ -550,12 +567,59 @@ impl<'a> UserSettings<'a> {
    pub fn disables_stream_previews(&self) -> bool {
       self.wrapped_bool(5, 10).unwrap_or(false)
    }
+
+   /// `guild_folders.folders`, in the server list's order. A server outside
+   /// every folder is an entry of its own without an id.
+   pub fn folders(&self) -> impl Iterator<Item = ServerFolder<'a>> {
+      fields(message(self.0, 14).unwrap_or_default()).filter_map(|(at, field)| {
+         match field {
+            Field::Bytes(folder) if at == 1 => Some(ServerFolder(folder)),
+            _ => None,
+         }
+      })
+   }
+}
+
+/// An entry of [`UserSettings::folders`].
+pub struct ServerFolder<'a>(&'a [u8]);
+
+impl<'a> ServerFolder<'a> {
+   #[must_use]
+   pub fn id(&self) -> Option<u64> {
+      let id = fields(message(self.0, 2)?).find_map(|(at, field)| {
+         match field {
+            Field::Varint(id) if at == 1 => Some(id),
+            _ => None,
+         }
+      });
+      // Protobuf leaves a zero out.
+      Some(id.unwrap_or(0))
+   }
+
+   #[must_use]
+   pub fn name(&self) -> Option<&'a str> {
+      str::from_utf8(message(message(self.0, 3)?, 1)?).ok()
+   }
+
+   /// The ids of its servers, in order.
+   pub fn servers(&self) -> impl Iterator<Item = u64> {
+      fields(self.0)
+         .filter_map(|(at, field)| {
+            match field {
+               // Packed or one field each, both of which a reader takes.
+               Field::Bytes(ids) | Field::Fixed(ids) if at == 1 => Some(ids),
+               _ => None,
+            }
+         })
+         .flat_map(|ids| ids.as_chunks().0)
+         .map(|id| u64::from_le_bytes(*id))
+   }
 }
 
 enum Field<'a> {
    Varint(u64),
    Bytes(&'a [u8]),
-   Fixed,
+   Fixed(&'a [u8]),
 }
 
 /// The last length-delimited field `number` of `proto`, the one a reader
@@ -580,8 +644,9 @@ fn fields(mut proto: &[u8]) -> impl Iterator<Item = (u64, Field<'_>)> {
          0 => Field::Varint(varint(&mut proto)?),
          1 | 5 => {
             let width = if key & 7 == 1 { 8 } else { 4 };
-            proto = proto.get(width..)?;
-            Field::Fixed
+            let (bytes, rest) = proto.split_at_checked(width)?;
+            proto = rest;
+            Field::Fixed(bytes)
          },
          2 => {
             let len = usize::try_from(varint(&mut proto)?).ok()?;
@@ -606,4 +671,36 @@ fn varint(proto: &mut &[u8]) -> Option<u64> {
       }
    }
    None
+}
+
+#[test]
+fn reads_the_server_folders() {
+   let folder = |servers: &[u8]| [servers, b"\x12\x02\x08\x4D\x1A\x07\x0A\x05Fruit"].concat();
+   let entry = |folder: &[u8]| [&[0x0A, u8::try_from(folder.len()).unwrap()], folder].concat();
+   let id = |id: u64| [&[0x09][..], &id.to_le_bytes()].concat();
+   let packed = [&[0x0A, 16][..], &2_u64.to_le_bytes(), &3_u64.to_le_bytes()].concat();
+   let folders = [
+      entry(&id(1)),
+      entry(&folder(&[id(2), id(3)].concat())),
+      entry(&folder(&packed)),
+   ]
+   .concat();
+   let proto = [&[0x72, u8::try_from(folders.len()).unwrap()], &folders[..]].concat();
+
+   let read = UserSettings::new(&proto)
+      .folders()
+      .map(|folder| {
+         (
+            folder.id(),
+            folder.name(),
+            folder.servers().collect::<Vec<_>>(),
+         )
+      })
+      .collect::<Vec<_>>();
+   assert_eq!(read, [
+      (None, None, vec![1]),
+      (Some(77), Some("Fruit"), vec![2, 3]),
+      (Some(77), Some("Fruit"), vec![2, 3]),
+   ]);
+   assert_eq!(UserSettings::new(&[]).folders().count(), 0);
 }
