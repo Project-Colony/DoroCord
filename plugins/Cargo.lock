@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "always-super"
-version = "1.0.1"
+version = "1.0.3"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -69,7 +69,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "better-folders"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -97,7 +97,7 @@ dependencies = [
 
 [[package]]
 name = "bigger-stream-preview"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "blur-nsfw"
-version = "0.3.0"
+version = "0.3.2"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -163,7 +163,7 @@ dependencies = [
 
 [[package]]
 name = "clear-urls"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "collapse-channels"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "dearrow"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-themes"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -291,7 +291,7 @@ dependencies = [
 
 [[package]]
 name = "edit-users"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -372,7 +372,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "font-changer"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -453,7 +453,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hide-composer-buttons"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -480,7 +480,7 @@ checksum = "3d3067d79b975e8844ca9eb072e16b31c3c1c36928edf9c6789548c524d0d954"
 
 [[package]]
 name = "ignore-calls"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -734,14 +734,14 @@ dependencies = [
 
 [[package]]
 name = "no-profile-themes"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "sunbird-sdk",
 ]
 
 [[package]]
 name = "no-reply-mention"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -903,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "read-all"
-version = "1.3.0"
+version = "1.3.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -964,7 +964,7 @@ dependencies = [
 
 [[package]]
 name = "send-timestamps"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1042,7 +1042,7 @@ dependencies = [
 
 [[package]]
 name = "show-me-your-name"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1076,7 +1076,7 @@ checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
 
 [[package]]
 name = "spoiler-mode"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1152,21 +1152,21 @@ dependencies = [
 
 [[package]]
 name = "text-replace"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "sunbird-sdk",
 ]
 
 [[package]]
 name = "translate"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "sunbird-sdk",
 ]
 
 [[package]]
 name = "typing-indicator"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "valid-user"
-version = "1.1.1"
+version = "1.1.2"
 dependencies = [
  "sunbird-sdk",
 ]
@@ -1269,7 +1269,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 
 [[package]]
 name = "who-reacted"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "sunbird-sdk",
 ]
