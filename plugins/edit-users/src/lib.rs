@@ -389,8 +389,9 @@ async fn cached(user: u64) -> Option<(String, Option<String>)> {
 /// Hands the client one of `user`'s newest cached messages again with `name`
 /// on its author, which its stores take the name from, so it redraws them now
 /// instead of on their next event. The host refuses a message holding a link
-/// off Discord, so the next newest is tried, and without one their membership.
-/// False when the client holds neither.
+/// off Discord, so the next newest is tried. The member list takes a name from
+/// a membership alone, so that is handed over as well. False when the client
+/// holds neither.
 async fn feed(user: u64, name: Option<String>) -> bool {
    let rows = sql(
       "SELECT substr(k, -20) FROM messages WHERE json_extract(CAST(v AS TEXT), '$.author.id') = ? \
@@ -406,6 +407,7 @@ async fn feed(user: u64, name: Option<String>) -> bool {
          return false;
       },
    };
+   let mut fed = false;
    for row in rows.rows {
       let Some(Cell::Text(id)) = row.into_iter().next() else {
          continue;
@@ -424,10 +426,11 @@ async fn feed(user: u64, name: Option<String>) -> bool {
       };
       author.set("global_name", &name.to_json());
       if enqueue_update(&copy).is_ok() {
-         return true;
+         fed = true;
+         break;
       }
    }
-   feed_member(user, &name.to_json()).await.is_some()
+   feed_member(user, &name.to_json()).await.is_some() || fed
 }
 
 /// Hands the client `user` in one of their servers again, as the cache holds
