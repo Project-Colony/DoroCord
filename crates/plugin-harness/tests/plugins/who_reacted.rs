@@ -23,6 +23,10 @@ const WITHOUT_AVATAR: Reactor = Reactor {
    id:     "8388608",
    avatar: None,
 };
+const THIRD: Reactor = Reactor {
+   id:     "12582912",
+   avatar: Some("def"),
+};
 
 fn reactors(emoji: &str) -> Api {
    Api::Other {
@@ -52,17 +56,28 @@ scenario!(draws_the_first_reactors_and_how_many_more, |app| {
    app.reply_with(reactors("%F0%9F%91%8D"), 200, &[
       WITH_AVATAR,
       WITHOUT_AVATAR,
+      THIRD,
    ]);
    app.reply_with(reactors("blob%3A77"), 200, &[WITH_AVATAR]);
 
    let avatar = "https://cdn.discordapp.com/avatars/4194304/abc.png?size=32".to_owned();
    let default = "https://cdn.discordapp.com/embed/avatars/2.png".to_owned();
+   let third = "https://cdn.discordapp.com/avatars/12582912/def.png?size=32".to_owned();
    // The second reaction is fetched a moment after the first.
    app.wait_until("both reactions are drawn", |app| !drawn(app).is_empty());
    assert_eq!(drawn(app), [
-      (vec![avatar.clone(), default], "+3".to_owned()),
+      (vec![avatar.clone(), default, third], "+2".to_owned()),
       (vec![avatar], String::new()),
    ]);
+});
+
+scenario!(counts_nobody_more_when_discord_listed_everyone, |app| {
+   // The message still says two when one took the reaction back.
+   app.draw_message(&Message::new(900).reacted("👍", None, 2));
+   app.reply_with(reactors("%F0%9F%91%8D"), 200, &[WITH_AVATAR]);
+
+   app.wait_until("the reaction is drawn", |app| !drawn(app).is_empty());
+   assert_eq!(drawn(app)[0].1, "");
 });
 
 scenario!(asks_again_once_a_reaction_changes, |app| {

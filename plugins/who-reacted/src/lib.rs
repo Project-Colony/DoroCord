@@ -219,7 +219,13 @@ async fn build(id: u64) -> Result<Vec<Piece>, String> {
          .iter()
          .filter_map(avatar)
          .collect();
-      let more = reaction.count.saturating_sub(icons.len() as u64);
+      // Fewer than asked for is everyone, also when the message's own count is
+      // from before a reaction was taken back.
+      let more = if (icons.len() as u64) < SHOWN {
+         0
+      } else {
+         reaction.count.saturating_sub(icons.len() as u64)
+      };
       pieces.push(Piece {
          text: if more > 0 {
             format!("+{more}")
