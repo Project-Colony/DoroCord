@@ -101,7 +101,7 @@ Other `.theme.css` files and ZIP themes can be imported from a link or a file. [
 
 </div>
 
-The Plugins page lists every plugin of the latest release that runs on your system: 99 on Linux x86-64, 103 on Windows x86-64 and about 90 elsewhere, as of 0.8.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
+The Plugins page lists every plugin of the latest release that runs on your system: 107 on Linux x86-64, 111 on Windows x86-64 and 97 or 98 elsewhere, as of 0.8.0. The ones you don't have are off. Turning one on installs it, after a signature check, and most have settings of their own.
 
 DoroCord's releases leave out four of Sunbird's plugins: `global-badges`, which contacts badges.equicord.org when it starts, `no-haptics`, which is for phones only, and `mention-avatars` and `show-all-message-buttons`, which need native libraries that DoroCord does not build. `platform-indicators` is there without its badges on profiles: they need a hook that could let an embed learn your IP address.
 
