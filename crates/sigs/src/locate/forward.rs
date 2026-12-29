@@ -42,16 +42,21 @@ const MOST: usize = 0x80;
 /// The most steps past an inlined switch's branch to its pointer read and
 /// dialog offset.
 const INLINED: usize = 32;
+/// The most functions that open a channel through one closure table, four on
+/// 2.0.101652.
+const MOST_OPENERS: usize = 8;
 
 /// The patches that keep a forward to one destination from opening its channel.
 ///
-/// Linux x64 opens it in two places, `switch_at_press` and `switch_after_send`,
-/// and either alone still does. The second was looked for on no other build, so
-/// there this is the first alone.
+/// Linux x64 opens it in three places, `switch_at_press`, `switch_after_send`
+/// and `switch_at_close`, and any one alone still does. The last two were looked
+/// for on no other build, so there this is the first alone.
 pub fn stay_after_forward(ix: &Index<'_>) -> Found<Vec<CodePatch>> {
-   let mut patches = vec![switch_at_press(ix)?];
+   let press = switch_at_press(ix)?;
+   let mut patches = vec![press];
    if (ix.isa, ix.image.format) == (Isa::X86_64 { win64: false }, Format::Elf) {
       patches.push(switch_after_send(ix)?);
+      patches.push(switch_at_close(ix, press.site)?);
    }
    Ok(patches)
 }
@@ -69,7 +74,11 @@ fn switch_after_send(ix: &Index<'_>) -> Found<CodePatch> {
       .iter()
       .flat_map(|task| jumps_over_switch(ix, &task.steps()))
       .collect::<Vec<_>>();
-   let site = crate::one("channel switch after a sent forward", &jumps)?;
+   always_jump(ix, crate::one("channel switch after a sent forward", &jumps)?)
+}
+
+/// The patch making the `je` at `site` over a switch always jump.
+fn always_jump(ix: &Index<'_>, site: usize) -> Found<CodePatch> {
    // `je rel8` becomes `jmp rel8`, `je rel32` a `nop` and `jmp rel32`, whose
    // two bytes must share an aligned word.
    match ix.image.read(site, 2) {
@@ -81,6 +90,79 @@ fn switch_after_send(ix: &Index<'_>) -> Found<CodePatch> {
          ))
       },
    }
+}
+
+/// The jump over the switch in the closure that closes the dialog once the
+/// forward left, patched to always jump, so the dialog still closes.
+///
+/// The closure takes an `Option` of the channel to open. It opens it through a
+/// sibling of the function called past `press`, the switch as Send is pressed:
+/// Discord has one of them per kind of context, all loading the same closure
+/// table.
+fn switch_at_close(ix: &Index<'_>, press: usize) -> Found<CodePatch> {
+   let dialog = ix.function(press).ok_or("the forward dialog is no function")?;
+   let opener = dialog
+      .flat_steps()
+      .iter()
+      .skip_while(|step| step.at < press)
+      .take(INLINED)
+      .find_map(|step| match step.op {
+         Op::Call(target) => ix.function(target),
+         _ => None,
+      })
+      .ok_or("the forward dialog's switch calls nothing")?;
+   let mut sites = Vec::new();
+   for table in opener.loads() {
+      let openers = ix.loaders(table..table + 1);
+      if !(2..=MOST_OPENERS).contains(&openers.len()) {
+         continue;
+      }
+      let starts = openers.iter().map(|opener| opener.start).collect::<Vec<_>>();
+      sites.extend(
+         openers
+            .callers()
+            .iter()
+            .flat_map(|closure| jumps_over_option(&closure.steps(), &starts)),
+      );
+   }
+   sites.sort_unstable();
+   sites.dedup();
+   always_jump(ix, crate::one("channel switch as the forward dialog closes", &sites)?)
+}
+
+/// Where `steps` jump over a call of one of `openers` when a one-byte `Option`
+/// tag is unset, reading the `Option`'s value on the way.
+fn jumps_over_option(steps: &[Step], openers: &[usize]) -> Vec<usize> {
+   steps
+      .windows(3)
+      .enumerate()
+      .filter_map(|(at, run)| {
+         let (
+            Op::CmpMem {
+               base,
+               offset,
+               size: 1,
+               value: 0,
+            },
+            Op::Branch(over),
+            Op::Load {
+               base: read,
+               offset: value,
+               size: 8,
+               ..
+            },
+         ) = (run[0].op, run[1].op, run[2].op)
+         else {
+            return None;
+         };
+         let calls = steps[at + 3..]
+            .iter()
+            .take_while(|step| step.at < over)
+            .last()
+            .is_some_and(|step| matches!(step.op, Op::Call(to) if openers.contains(&to)));
+         (read == base && value == offset + 8 && calls).then_some(run[1].at)
+      })
+      .collect()
 }
 
 /// Where `steps` jump over a switch unless both flags are set: the jump on the
@@ -516,5 +598,30 @@ mod tests {
       assert_eq!(found(0xF8, 0x0C, 0x30, 0xE8), [0; 0], "another field");
       // mov eax, 0
       assert_eq!(found(0xF8, 0x0C, 0x28, 0xB8), [0; 0], "no call");
+   }
+   #[test]
+   fn the_closing_dialogs_switch_is_told_by_its_option_and_its_opener() {
+      let found = |tag: u8, value: u8, over: u8, opener: usize| {
+         let code = [
+            &[0x41, 0x80, 0x7D, 0, tag][..], // cmp byte ptr [r13], tag
+            &[0x74, over],                   // je over
+            &[0x49, 0x8B, 0x45, value],      // mov rax, [r13 + value]
+            &[0xE8, 0, 0, 0, 0],             // call over
+            &[0xC3],                         // over: ret
+         ]
+         .concat();
+         let end = BASE + code.len();
+         let image = image(Format::Elf, code);
+         jumps_over_option(
+            &op::decode(&image, Isa::X86_64 { win64: false }, BASE, end),
+            &[opener],
+         )
+      };
+      let over = BASE + 16;
+      assert_eq!(found(0, 8, 9, over), [BASE + 5]);
+      assert_eq!(found(1, 8, 9, over), [0; 0], "another tag");
+      assert_eq!(found(0, 16, 9, over), [0; 0], "another field");
+      assert_eq!(found(0, 8, 4, over), [0; 0], "the call is not jumped over");
+      assert_eq!(found(0, 8, 9, BASE), [0; 0], "another function");
    }
 }
