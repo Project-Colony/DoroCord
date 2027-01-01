@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.1](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.8.0...dorocord-v0.8.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **deps:** bump smallvec from 1.16.6 to 1.16.8 ([#37](https://github.com/Project-Colony/DoroCord/issues/37)) ([0ae2af1](https://github.com/Project-Colony/DoroCord/commit/0ae2af1674522de1523286e84de39d067576cda5))
+* **deps:** bump the cargo-minor group with 6 updates ([#36](https://github.com/Project-Colony/DoroCord/issues/36)) ([71826fc](https://github.com/Project-Colony/DoroCord/commit/71826fcaf1acf0214b926678d04e0df104bcf2d7))
+
 ## [0.8.0](https://github.com/Project-Colony/DoroCord/compare/dorocord-v0.7.0...dorocord-v0.8.0) (2026-12-29)
 
 
